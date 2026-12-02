@@ -1,0 +1,56 @@
+# Controls, parameters and application modes
+
+Sources: `hardware.*`, `hardware_pins.h`, `controls.h`, `ui/`, `parameters/` and `Perspective::RegisterEventListeners()`.
+
+## Input pipeline
+
+Hardware polls seven ADC controls (six knobs plus expression), four footswitches, two quadrature encoders, their push buttons and five jack insertion signals. Two LEDs and an active-low true-bypass output provide feedback/control. Display rendering uses DaisySeedGFX2 layers on a 240 x 320 surface, with an effect title, nine parameter layers and a tuner overlay. Actual display bus configuration also depends on the dependency's `UserConfig.h`; the display pin aliases in `hardware_pins.h` are descriptive rather than sufficient configuration.
+
+`ProcessControls()` polls switches and encoders every call and knobs every sixteenth call. Knob events require a raw change greater than 48 counts. Event dispatch filters knobs before invoking listeners. Expression calibration maps the observed approximately 0.30..0.95 physical range into 0..1. This calibration is embedded in `Hardware::InitControls()` rather than stored per pedal.
+
+Footswitch configuration uses inverted polarity with internal pull-ups by default. Encoder GPIO and its switch initializer use NOPULL. These settings must match the hardware revision; changing the footswitch pull macro does not configure every encoder input.
+
+Hold detection uses 1000 ms. A recognized hold suppresses the subsequent ordinary release event. Paired holds mark both switches as handled. Although inputs use nominal 1 kHz configuration values, actual polling is foreground-loop driven; do not infer a measured control rate from those constants.
+
+## Parameter model
+
+| Concept | Meaning |
+| --- | --- |
+| `ParameterKind` | VALUE, ENUM, TIME or INTEGER: interpretation, formatting and edit semantics |
+| `ControlBinding` | NONE, POTENTIOMETER, ENCODER or BUTTON: physical event source |
+| `GetIndex()` | Physical index within the binding's control space |
+| `displayIndex` | -2 auto-assigned by `AddParameter()`, -1 hidden, otherwise zero-based parameter row |
+| `MacroRole` | MIX, DEPTH, RATE, FEEDBACK, SUBDIVISION or NONE; primary flag selects the macro-controlled instance |
+
+Kind and binding are independent. Continuous values support ranges, curves and accelerated stepping; enums store option indices as floats, support wrap policy and include boolean toggles as two-option enums. Integers round to whole values. `TimeParameter` stores milliseconds, derives time/BPM display mode from a linked `EnumParameter` (index 1 means tempo), and supports BPM-aware stepping. An unlinked time parameter stays in time mode; link a toggle when tempo mode is intended.
+
+Use `ApplyPotCurve()` for supported tapers. Names, units, display order and physical binding are distinct from serialized position; presets store only the latter's raw value. Parameter display callbacks update only visible rows, with `Perspective` adding one to reserve the title row.
+
+Knobs 1..5 conventionally map to Mix, Depth, Rate, Feedback and Subdivision. Tagged primary macro parameters use pickup: the pot must approach within 0.1 of the stored normalized value before taking control. Effect/preset changes re-arm pickup. The role-to-knob pairing is a convention in effect initialization, not a type-enforced lookup. Knob 6 and expression may have effect-specific roles.
+
+## Controls and modes
+
+The table describes registered handlers; hold suppression and mode guards determine which events actually execute.
+
+| Control | EFFECT mode | Other behaviour |
+| --- | --- | --- |
+| Switch 1 release | Next effect, wrapping | Next preset; exit settings |
+| Switch 1 hold | Enter PRESET | Exit PRESET unless editing |
+| Switch 2 release | Previous effect, wrapping | Previous preset |
+| Switch 2 hold | Enter TUNER | Only accepted from EFFECT |
+| Switch 1 + 2 hold | Enter SETTINGS | Only accepted from EFFECT |
+| Switch 3 release | Toggle bypass | Also in PRESET |
+| Switch 3 hold | Toggle expression-volume mode if allowed | Also in PRESET |
+| Switch 4 release | Tap tempo | Also in PRESET; taps must be under 2000 ms apart |
+| Switch 4 hold | Toggle metronome | Also in PRESET |
+| Encoder 1 rotation | Select visible parameter, unless editing | PRESET allows tempo-effect encoder-1 bindings; SETTINGS uses direct bindings |
+| Encoder 2 rotation | Edit selected parameter while edit mode is active | PRESET edit action selection; SETTINGS uses direct bindings |
+| Encoder 2 button release | Toggle parameter edit mode | PRESET opens edit actions or confirms selected action |
+
+Time-mode toggle buttons are dispatched through parameter bindings. In EFFECT mode a linked time parameter must be selected for its toggle to act. PRESET restricts ordinary parameter interaction to the tempo effect's encoder-1 path and its toggle, with additional guards during preset editing.
+
+`controls.h` maps encoder-1 button to index 5 and encoder-2 button to index 4. `Hardware::InitControls()` appends encoder switches in array order (first at index 4, second at 5). This discrepancy may reflect physical labeling/wiring, but source review cannot establish that. The documented encoder roles follow handler constants; verify physical buttons before correcting the mapping. Some comments also reverse encoder selection/edit roles.
+
+TUNER bypasses ordinary control dispatch, updates its display every 100 ms, and exits on raw switch 1 after observing a release. Tuner analysis uses input 0 and mutes the main software path. Relay behaviour should be checked physically, particularly when entering tuner from true bypass, because entering tuner clears the bypass flag without explicitly updating the relay there.
+
+SETTINGS applies tuning reference, metronome level/mode and bypass choice on exit. Amp adds cab rolloff, presence and level. Settings are runtime values, not part of the saved preset bank. Expression-volume mode requires an inserted pedal and an effect that does not claim expression; selecting an expression-using effect exits volume mode.

@@ -1,0 +1,21 @@
+# Build output
+build/
+build-*/
+*.o
+*.d
+*.lst
+*.elf
+*.bin
+*.hex
+*.map
+
+# Editor / tooling
+.vscode/
+.claude/
+.claudeignore
+*.svd
+debug.log
+
+# OS
+Thumbs.db
+.DS_Store

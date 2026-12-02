@@ -1,0 +1,28 @@
+# Third-party components
+
+All are pinned as git submodules under `dependencies/` and are not modified here. Check the licence in each submodule before redistributing binaries.
+
+| Component | Used for | Licence | Pinned commit when imported |
+| --- | --- | --- | --- |
+| [libDaisy](https://github.com/electro-smith/libDaisy) | Daisy Seed hardware abstraction | MIT | `9498417add4a4c76bc10737d5e9f43750a4da639` |
+| [DaisySP](https://github.com/electro-smith/DaisySP) | DSP modules (including DaisySP-LGPL) | MIT; DaisySP-LGPL is LGPL | `599511b740f8f3a9b8db72a0642aa45b8a23c3a3` |
+| [DaisySeedGFX2](https://github.com/DADDesign-Projects/DaisySeedGFX2) | TFT display layers | MIT (Copyright 2024 DADDesign-Projects) | `5bf52132ca6fc22baa34c7defadd7f32ecfea509` |
+| [CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP) | DSP headers | Apache-2.0 | `83a2d7bc98c81b4bbe4a6f48b1f2ecf179868a0b` |
+
+These licences are compatible with distributing the combined firmware under GPL-3.0-or-later (Apache-2.0 is compatible with GPLv3; LGPL components may be combined with GPLv3 code).
+
+Display bus settings live in `dependencies/UserConfig.h`, which is part of this repository (not the DaisySeedGFX2 submodule). DaisySeedGFX2's `TFT_SPI.h` includes `../UserConfig.h`, so this file overrides the library's own copy without modifying the submodule. It is derived from DaisySeedGFX2's MIT-licensed `UserConfig.h` (Copyright 2024 DADDesign-Projects).
+
+Pinned commits above are those used by the previous DaisyPlatform repository. The submodules were re-added in December 2026 at newer upstream commits for libDaisy, DaisySP and CMSIS-DSP; see `git submodule status` for the current pins.
+
+Removed since the DaisyPlatform repository: NeuralAmpModelerCore, cycfi/q, cycfi/infra, CloudSeedCore and DaisyCloudSeed (none were linked into the build).
+
+## Fonts
+
+The display uses bitmap-font headers generated from outline fonts and stored in `fonts/` (see [fonts/README.md](../fonts/README.md)). Record each font used, its licence and its source here when the headers are added:
+
+| Header | Font | Licence | Source |
+| --- | --- | --- | --- |
+| `font_body_14.h` | DaisyFX Body: Liberation Sans Regular, with note glyphs from Bravura Text | SIL OFL 1.1 (both) | [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts), [Bravura](https://github.com/steinbergmedia/bravura); built by `fonts/build_body_font.py` |
+| `font_display_72.h` | _to be added_ | | |
+

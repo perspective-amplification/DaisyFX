@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2025-2026 Oliver Gardiner
+
+#ifndef PERSPECTIVE_PERSPECTIVE_H
+#define PERSPECTIVE_PERSPECTIVE_H
+
+#include "platform.h"
+#include "hardware.h"
+#include "controls.h"
+#include "parameters/effectparameter.h"
+#include "ui/ui.h"
+#include "effects/tunereffect.h"
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+#include "effects/cabsimeffect.h"
+#endif
+#include "preset.h"
+
+#include <vector>
+
+namespace perspective {
+
+class Effect;  // Forward declaration
+
+enum class BypassType {
+    TRUE_BYPASS,    // Hardware bypass via relay (drive pin low)
+    PASSTHROUGH     // Pass audio through unprocessed
+};
+
+enum class PerspectiveMode {
+    EFFECT,
+    TUNER,
+    SETTINGS,
+    PRESET
+};
+
+
+class Perspective : public UI {
+public:
+    Perspective();
+    ~Perspective() override;
+
+    int GetMetronomeMode() const { return metronomeMode_; }
+
+    void Init() override;
+    void Exec() override;
+    void AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size);
+    void SetCurrentEffect(size_t index);
+
+protected:
+    void RegisterEventListeners();
+    void LoadEffects();
+    void ToggleBypass();
+    void HandleTapTempo();
+    void ToggleMetronome();
+    void EnterVolumeMode();
+    void ExitVolumeMode();
+    void UpdateVolumeLevel();
+    bool CanEnterVolumeMode() const;
+    void EnterTunerMode();
+    void ExitTunerMode();
+    void UpdateTunerDisplay();
+    void EnterSettingsMode();
+    void ExitSettingsMode();
+    void EnterPresetMode();
+    void ExitPresetMode();
+    void UpdatePresetDisplay();
+    void LoadPresetAtIndex(size_t slot);
+    void CacheCurrentEffect();
+    void RestoreCachedEffect();
+    void EnterPresetEditMode();
+    void ExitPresetEditMode();
+    void ExecutePresetEditAction();
+    void UpdateParameterDisplay(EffectParameter* param, size_t displayIndex);
+    void UpdateParameterDisplayHighlighted(EffectParameter* param, size_t displayIndex);
+    void UpdateParameterDisplayEditing(EffectParameter* param, size_t displayIndex);
+    void UpdateParameterRow(EffectParameter* param, size_t displayIndex);
+    void UpdateStatusDisplay();
+    void LoadPresetsFromFlash();
+    void SavePresetsToFlash();
+    void SeedFactoryPresets();
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+    void ApplyCabSettings();
+#endif
+
+    // Parameter select/edit (Encoder 2 = select + click to toggle edit, Encoder 1 = set value while editing)
+    void SelectAdjacentParameter(int direction);
+    void ToggleParameterEditMode();
+    void AdjustSelectedParameter(int steps);
+    void RefreshParameterDisplays();
+    void ResetParameterSelection();
+    // Finds the TimeParameter (if any) in currentEffect_ whose mode toggle is
+    // exactly this parameter, so button presses only fire while that time
+    // parameter is selected.
+    EffectParameter* FindTimeParameterForModeToggle(EffectParameter* toggle) const;
+
+    // Macro knob (Mix/Depth/Rate/Feedback) soft take-over
+    void ArmMacroKnobCatch();
+    static int MacroKnobSlotForControlIndex(int controlIndex);
+
+    Hardware hardware;
+    Effect* currentEffect_ = nullptr;
+    std::vector<Effect*> effects_;
+    size_t currentEffectIndex_ = 0;
+
+    // Settings parameters (unified model)
+    std::vector<EffectParameter*> settingsParameters_;
+    // Indices for settings parameters
+    static constexpr int kSettingsParamTuningReference = 0;
+    static constexpr int kSettingsParamMetronomeLevel = 1;
+    static constexpr int kSettingsParamMetronomeMode = 2;
+    static constexpr int kSettingsParamBypassType = 3;
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+    // The cab sim is a platform fixture on channel 2 rather than a chain
+    // effect, so its controls live in settings alongside the other globals.
+    static constexpr int kSettingsParamCabRolloff = 4;
+    static constexpr int kSettingsParamCabPresence = 5;
+    static constexpr int kSettingsParamCabLevel = 6;
+#endif
+
+    // Metronome mode (0 = Bass, 1 = Snare, 2 = High, 3 = Click)
+    int metronomeMode_ = 0;
+
+    bool bypassMode_ = false;
+    BypassType bypassType_ = BypassType::PASSTHROUGH;
+    bool volumeMode_ = false;       // Expression pedal controls overall volume
+    float volumeLevel_ = 1.0f;      // Current volume (0-1), written by Exec, read by audio ISR
+    bool switchingEffect_ = false;
+    PerspectiveMode mode_ = PerspectiveMode::EFFECT;
+    TunerEffect* tunerEffect_ = nullptr;
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+    // Channel 1 carries the mono FX chain; channel 2 carries that same signal
+    // through the cab sim, so one output can feed a real amp and the other a
+    // desk or interface. Not part of effects_ — it is always in circuit.
+    CabSimEffect* cabSimEffect_ = nullptr;
+#endif
+    bool tunerSw1ReleasedOnce_ = false;  // true once sw1 has been released after hold-to-enter
+    uint32_t lastTunerDisplayTime_ = 0;  // timestamp of last tuner display update
+    bool metronomeEnabled_ = false;  // Global metronome state
+    float metronomeLevel_ = 0.7f;    // Global metronome volume (0.0 - 1.0)
+
+    // Tap tempo state
+    uint32_t lastTapTime_ = 0;
+    uint32_t tapInterval_ = 0;
+    static constexpr uint32_t TAP_TIMEOUT_MS = 2000;  // Reset if no tap within 2 seconds
+
+    // Preset state
+    enum class PresetEditOption { SAVE, OVERWRITE, DELETE, CANCEL, COUNT };
+    PresetBank presetBank_;
+    size_t currentPresetSlot_ = 0;
+    size_t cachedEffectIndex_ = 0;
+    float cachedParamValues_[PRESET_MAX_PARAMS] = {};
+    size_t cachedParamCount_ = 0;
+    bool presetMuted_ = true;       // Mute when empty preset selected
+    bool presetEditMode_ = false;   // Encoder 2 edit sub-mode
+    int presetEditSelection_ = 0;   // Current edit option index
+    bool pendingFlashSave_ = false; // Set by preset actions; serviced in Exec() to avoid audio glitch
+
+    // Parameter select/edit state (EFFECT mode)
+    int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none
+    bool paramEditMode_ = false;    // true while the selected parameter is being edited via Encoder 1
+
+    // Macro knob (Mix/Depth/Rate/Feedback) soft take-over "catch" state, one per macro slot (0..3)
+    bool macroKnobCaught_[NUM_MACRO_KNOBS] = {false, false, false, false};
+    static constexpr float kMacroKnobCatchThreshold = 0.1f; // 10% proximity required to take control
+};
+
+} // namespace perspective
+
+#endif // PERSPECTIVE_PERSPECTIVE_H

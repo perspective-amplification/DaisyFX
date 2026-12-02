@@ -1,0 +1,14 @@
+# Perspective design documentation
+
+Implementation baseline reviewed on 9 November 2026. These documents describe the current source, with limitations distinguished from proposed improvements. They are a starting point for maintaining working firmware, not a specification for a replacement architecture.
+
+| Document | Scope |
+| --- | --- |
+| [Architecture](architecture.md) | Modules, startup, ownership and execution contexts |
+| [Audio and effects](audio-and-effects.md) | Routing, lifecycle, composition and real-time constraints |
+| [Controls and parameters](controls-and-parameters.md) | Input processing, parameter model and modes |
+| [Presets and storage](presets-and-storage.md) | Flash layout, compatibility and failure modes |
+| [Build and validation](build-and-validation.md) | Platforms, toolchain, programming and hardware checks |
+| [Roadmap](../../roadmap.md) | Uncommitted future work and open decisions |
+
+Some source comments predate current behaviour. In particular, use the actual callback for amp routing, listeners for encoder roles, and factory implementation for registration. The application source list and linker settings in `Makefile` determine what is actually built.

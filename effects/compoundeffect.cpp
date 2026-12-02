@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2025-2026 Oliver Gardiner
+#include "compoundeffect.h"
+#include <cstring>
+#include <algorithm>
+
+using namespace perspective;
+
+CompoundEffect::CompoundEffect(const char* name, RoutingMode mode)
+    : Effect(name)
+    , routingMode_(mode)
+    , passClean_(true)
+    , scaleParallel_(false)
+    , tempBufferL_(nullptr)
+    , tempBufferR_(nullptr)
+    , bufferSize_(0)
+    , initialized_(false)
+{}
+
+CompoundEffect::~CompoundEffect() {
+    // Clean up child effects
+    for (Effect* effect : effects_) {
+        delete effect;
+    }
+    effects_.clear();
+    
+    // Clean up temporary buffers
+    if (tempBufferL_) {
+        delete[] tempBufferL_;
+        tempBufferL_ = nullptr;
+    }
+    if (tempBufferR_) {
+        delete[] tempBufferR_;
+        tempBufferR_ = nullptr;
+    }
+}
+
+bool CompoundEffect::UsesExpressionPedal() const {
+    for (const Effect* eff : effects_) {
+        if (eff && eff->UsesExpressionPedal()) return true;
+    }
+    return false;
+}
+
+void CompoundEffect::Init(float sampleRate) {
+    sampleRate_ = sampleRate;
+    
+    // Initialize all child effects
+    for (Effect* effect : effects_) {
+        if (effect) {
+            effect->Init(sampleRate);
+        }
+    }
+    
+    // Allocate temporary buffers (assuming max 128 samples per block)
+    bufferSize_ = 128;
+    tempBufferL_ = new float[bufferSize_];
+    tempBufferR_ = new float[bufferSize_];
+
+    initialized_ = true;
+}
+
+void CompoundEffect::EnsureBufferSize(size_t size) {
+    if (size <= bufferSize_) return;
+
+    if (tempBufferL_) delete[] tempBufferL_;
+    if (tempBufferR_) delete[] tempBufferR_;
+    bufferSize_ = size;
+    tempBufferL_ = new float[bufferSize_];
+    tempBufferR_ = new float[bufferSize_];
+}
+
+void CompoundEffect::Process(const float* in, float* out, size_t size) {
+    if (!enabled_ || effects_.empty()) {
+        // Bypass - pass through dry signal
+        std::memcpy(out, in, size * sizeof(float));
+        return;
+    }
+
+    EnsureBufferSize(size);
+
+    if (routingMode_ == RoutingMode::SERIES) {
+        // Series processing: output of one effect feeds into next
+        // First effect processes input
+        if (effects_[0]) {
+            effects_[0]->Process(in, out, size);
+        }
+        
+        // Subsequent effects use temp buffer for ping-pong processing
+        for (size_t i = 1; i < effects_.size(); i++) {
+            if (effects_[i]) {
+                // Copy current output to temp buffer
+                std::memcpy(tempBufferL_, out, size * sizeof(float));
+                // Process temp buffer to output
+                effects_[i]->Process(tempBufferL_, out, size);
+            }
+        }
+    } else {
+        // Parallel processing: all effects process same input, outputs are mixed
+        // Clear output buffer
+        std::memset(out, 0, size * sizeof(float));
+        
+        // Add clean signal if enabled
+        if (passClean_) {
+            std::memcpy(out, in, size * sizeof(float));
+        }
+        
+        // Process each effect and accumulate
+        float gain = scaleParallel_ ? (1.0f / static_cast<float>(effects_.size())) : 1.0f;
+        for (Effect* effect : effects_) {
+            if (effect) {
+                effect->Process(in, tempBufferL_, size);
+                
+                // Mix into output
+                for (size_t i = 0; i < size; i++) {
+                    out[i] += tempBufferL_[i] * gain;
+                }
+            }
+        }
+    }
+}
+
+void CompoundEffect::ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) {
+    if (!enabled_ || effects_.empty()) {
+        // Bypass - pass through dry signal
+        std::memcpy(outL, inL, size * sizeof(float));
+        std::memcpy(outR, inR, size * sizeof(float));
+        return;
+    }
+    
+    EnsureBufferSize(size);
+
+
+    if (routingMode_ == RoutingMode::SERIES) {
+        // Series processing: output of one effect feeds into next
+        // First effect processes input
+        if (effects_[0]) {
+            effects_[0]->ProcessStereo(inL, inR, outL, outR, size);
+        }
+        
+        // Subsequent effects use temp buffer for ping-pong processing
+        for (size_t i = 1; i < effects_.size(); i++) {
+            if (effects_[i]) {
+                // Copy current output to temp buffers
+                std::memcpy(tempBufferL_, outL, size * sizeof(float));
+                std::memcpy(tempBufferR_, outR, size * sizeof(float));
+                // Process temp buffers to output
+                effects_[i]->ProcessStereo(tempBufferL_, tempBufferR_, outL, outR, size);
+            }
+        }
+    } else {
+        // Parallel processing: all effects process same input, outputs are mixed
+        // Clear output buffers
+        std::memset(outL, 0, size * sizeof(float));
+        std::memset(outR, 0, size * sizeof(float));
+        
+        // Add clean signal if enabled
+        if (passClean_) {
+            std::memcpy(outL, inL, size * sizeof(float));
+            std::memcpy(outR, inR, size * sizeof(float));
+        }
+        
+        // Process each effect and accumulate
+        float gain = scaleParallel_ ? (1.0f / static_cast<float>(effects_.size())) : 1.0f;
+        for (Effect* effect : effects_) {
+            if (effect) {
+                effect->ProcessStereo(inL, inR, tempBufferL_, tempBufferR_, size);
+                
+                // Mix into output
+                for (size_t i = 0; i < size; i++) {
+                    outL[i] += tempBufferL_[i] * gain;
+                    outR[i] += tempBufferR_[i] * gain;
+                }
+            }
+        }
+    }
+}
+
+void CompoundEffect::Update() {
+    // Update all child effects
+    for (Effect* effect : effects_) {
+        if (effect) {
+            effect->Update();
+        }
+    }
+}
+
+void CompoundEffect::SetKeyInput(const float* key, size_t size) {
+    keyInput_ = key;
+    keySize_ = size;
+
+    // Children need the pedal input, not this compound's input — the whole
+    // point is that a nested gate keys off the dry guitar regardless of how
+    // many effects sit ahead of it in the chain.
+    for (Effect* effect : effects_) {
+        if (effect) {
+            effect->SetKeyInput(key, size);
+        }
+    }
+}
+
+void CompoundEffect::SetTempo(float tempoHz) {
+    tempo_ = tempoHz;
+    
+    // Propagate tempo to all child effects
+    for (Effect* effect : effects_) {
+        if (effect) {
+            effect->SetTempo(tempoHz);
+        }
+    }
+}
+
+void CompoundEffect::SetMetronomeEnabled(bool enabled) {
+    metronomeEnabled_ = enabled;
+    
+    // Propagate metronome state to all child effects
+    for (Effect* effect : effects_) {
+        if (effect) {
+            effect->SetMetronomeEnabled(enabled);
+        }
+    }
+}
+
+void CompoundEffect::SetMetronomeLevel(float level) {
+    for (Effect* effect : effects_) {
+        if (effect) {
+            effect->SetMetronomeLevel(level);
+        }
+    }
+}
+
+float CompoundEffect::GetTempoPulseBrightness() const {
+    float maxBrightness = 0.0f;
+    for (const Effect* effect : effects_) {
+        if (effect) {
+            maxBrightness = std::max(maxBrightness, effect->GetTempoPulseBrightness());
+        }
+    }
+    return maxBrightness;
+}
+
+void CompoundEffect::OnSelected() {
+    for (Effect* effect : effects_) {
+        if (effect) {
+            effect->OnSelected();
+        }
+    }
+}
+
+void CompoundEffect::OnDeselected() {
+    for (Effect* effect : effects_) {
+        if (effect) {
+            effect->OnDeselected();
+        }
+    }
+}
+
+void CompoundEffect::AddEffect(Effect* effect) {
+    if (effect) {
+        effects_.push_back(effect);
+
+        // Only initialize here if Init() has already run — otherwise Init()
+        // will pick this effect up, and doing it twice would duplicate the
+        // child's parameter list.
+        if (initialized_) {
+            effect->Init(sampleRate_);
+        }
+    }
+}
+
+const std::vector<Effect*>& CompoundEffect::GetEffects() const {
+    return effects_;
+}
+
+void CompoundEffect::SetPassClean(bool passClean) {
+    passClean_ = passClean;
+}
+
+bool CompoundEffect::GetPassClean() const {
+    return passClean_;
+}
+
+void CompoundEffect::SetScaleParallel(bool scaleParallel) {
+    scaleParallel_ = scaleParallel;
+}
+
+bool CompoundEffect::GetScaleParallel() const {
+    return scaleParallel_;
+}
+
+bool CompoundEffect::HasTempoMode() const {
+    for (const auto* effect : effects_) {
+        if (effect->HasTempoMode()) return true;
+    }
+    return false;
+}
