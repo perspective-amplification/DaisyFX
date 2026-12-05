@@ -87,6 +87,16 @@ public:
     float GetValue() const;
     float GetNormalizedValue() const;
     virtual const char* GetName() const;
+    // The name without a leading physical control label such as "K1 ", "E2 "
+    // or "EP ", for the control app; the display keeps GetName().
+    const char* GetPlainName() const;
+    float GetDefault() const;
+
+    // Stable identifier, unique within the owning effect. Set by
+    // Effect::AddParameter(); presets and the control protocol use it
+    // instead of the parameter's position.
+    uint8_t GetId() const;
+    void SetId(uint8_t id);
     float GetMin() const;
     float GetMax() const;
     int GetDisplayIndex() const;
@@ -143,6 +153,8 @@ public:
 
 protected:
     char* name_;
+    uint8_t id_;
+    float defaultValue_;
     float minValue_;
     float maxValue_;
     float currentValue_;

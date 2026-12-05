@@ -78,6 +78,10 @@ protected:
     void LoadPresetsFromFlash();
     void SavePresetsToFlash();
     void SeedFactoryPresets();
+    // Index of the selectable effect with this type key, or -1
+    int FindEffectByKey(const char* key) const;
+    // Save the cached effect and values (CacheCurrentEffect) to a preset slot
+    void SaveCachedEffectToPreset(size_t slot);
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     void ApplyCabSettings();
 #endif

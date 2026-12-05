@@ -11,7 +11,7 @@
 using namespace perspective;
 
 FlyEffect::FlyEffect()
-    : CompoundEffect("Fly", RoutingMode::SERIES)
+    : CompoundEffect("fly", "Fly", RoutingMode::SERIES)
     , autowahV2Effect_(nullptr)
     , delayEffect_(nullptr)
     , timeParamIndex_(-1)
@@ -40,28 +40,28 @@ void FlyEffect::Init(float sampleRate) {
     auto* wahMixParam = new ValueParameter("K1 Wah Mix", 0.0f, 1.0f, 0.88f);
     wahMixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     wahMixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(wahMixParam);
+    AddParameter(0, wahMixParam);
 
-    AddParameter(new ValueParameter("Sweep Hz", 250.0f, 1600.0f, 680.0f));
-    AddParameter(new ValueParameter("Sens", 300.0f, 2200.0f, 1200.0f));
+    AddParameter(1, new ValueParameter("Sweep Hz", 250.0f, 1600.0f, 680.0f));
+    AddParameter(2, new ValueParameter("Sens", 300.0f, 2200.0f, 1200.0f));
 
     auto* echoMixParam = new ValueParameter("Echo Mix", 0.0f, 0.8f, 0.58f);
     echoMixParam->SetMacroRole(MacroRole::MIX, /*isPrimary=*/false);
-    AddParameter(echoMixParam);
+    AddParameter(3, echoMixParam);
 
-    AddParameter(new ValueParameter("Echo Fdbk", 0.0f, 0.65f, 0.26f));
+    AddParameter(4, new ValueParameter("Echo Fdbk", 0.0f, 0.65f, 0.26f));
 
     // Add E1 Time/Tempo parameter (defaults to 556ms ≈ 108 BPM)
     // TimeParameter with milliseconds range (10-2000 ms), 1ms step in time mode, 0.5 BPM in tempo mode
     TimeParameter* timeParam = new TimeParameter("E1 Time", 10.0f, 2000.0f, 556.0f, "E1 Tempo");
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f, /*reversed=*/true);
-    AddParameter(timeParam);
+    AddParameter(5, timeParam);
     timeParamIndex_ = 5;
 
     // Add E1 Button toggle for Tempo Mode (starts in tempo mode = index 1)
     auto* tempoModeParam = new EnumParameter("Tempo Mode", {"Time", "Tempo"}, 1, -1);
     tempoModeParam->BindButton(ENCODER_1_BUTTON_IDX);
-    AddParameter(tempoModeParam);
+    AddParameter(6, tempoModeParam);
     // TimeParameter's display mode derives from this toggle, so linking it
     // also puts timeParam in tempo mode immediately (toggle defaults to index 1).
     timeParam->SetModeToggle(tempoModeParam);

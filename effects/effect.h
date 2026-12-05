@@ -10,10 +10,19 @@
 
 namespace perspective {
 
+// How a compound effect combines its children.
+enum class RoutingMode {
+    SERIES,    // Effects process in sequence (output of one feeds into next)
+    PARALLEL   // Effects process in parallel (same input, outputs mixed)
+};
+
 // Base class for audio effects
 class Effect {
 public:
-    Effect(const char* name);
+    // key is the effect type's stable identifier (lower case, digits and
+    // underscores, at most 15 characters). Presets and the control protocol
+    // refer to the effect type by key, so never change an existing key.
+    Effect(const char* key, const char* name);
     virtual ~Effect();
 
     // Initialize the effect (called once during setup)
@@ -57,6 +66,15 @@ public:
     // Get effect name
     const char* GetName() const;
 
+    // Stable type key and the version of its parameter schema (see AddParameter)
+    const char* GetTypeKey() const;
+    uint16_t GetSchemaVersion() const;
+
+    // Child effects, for compound effects; none for a primitive effect
+    virtual size_t GetChildCount() const;
+    virtual Effect* GetChild(size_t index) const;
+    virtual RoutingMode GetRoutingMode() const;
+
     // Enable/disable the effect
     void SetEnabled(bool enabled);
     bool IsEnabled() const;
@@ -68,17 +86,28 @@ public:
     // Get parameter by index
     EffectParameter* GetParameter(size_t index);
     size_t GetParameterCount() const;
+
+    // Get parameter by its stable ID, or nullptr
+    EffectParameter* FindParameterById(uint8_t id);
     
     // Set callback for display updates
     void SetDisplayUpdateCallback(std::function<void(EffectParameter*, size_t)> callback);
 
 protected:
-    void AddParameter(EffectParameter* param);
+    // Adds a parameter with a stable ID, unique within this effect. Presets
+    // store values by ID, so never reuse or renumber an ID: give a new
+    // parameter a new ID. If an existing parameter's meaning or range changes,
+    // bump the schema version instead; presets saved with another schema
+    // version are not loaded.
+    void AddParameter(uint8_t id, EffectParameter* param);
+    void SetSchemaVersion(uint16_t version);
     
     // Request a parameter display update (calls the callback if set)
     void RequestParameterDisplayUpdate(size_t parameterIndex);
 
+    const char* key_;
     const char* name_;
+    uint16_t schemaVersion_;
     std::vector<EffectParameter*> parameters_;
     bool enabled_;
     bool wetOnly_;  // If true, output wet signal only (for parallel compound effects)

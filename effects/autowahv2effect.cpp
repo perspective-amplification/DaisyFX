@@ -66,11 +66,11 @@ static float DetectorGainFromAttack(float attackTimeSec) {
 } // namespace
 
 AutowahV2Effect::AutowahV2Effect()
-    : AutowahV2Effect("Autowah V2") {
+    : AutowahV2Effect("autowah_v2", "Autowah V2") {
 }
 
-AutowahV2Effect::AutowahV2Effect(const char* name)
-    : Effect(name)
+AutowahV2Effect::AutowahV2Effect(const char* key, const char* name)
+    : Effect(key, name)
     , envelope_(0.0f)
     , detectorInput_(0.0f)
     , detectorLpStateL_(0.0f)
@@ -156,32 +156,32 @@ void AutowahV2Effect::Init(float sampleRate) {
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.5f);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
-    AddParameter(new ValueParameter("Resonance", 0.0f, 1.0f, 0.85f));
-    AddParameter(new ValueParameter("Frequency", 400.0f, 2000.0f, 1000.0f));
+    AddParameter(1, new ValueParameter("Resonance", 0.0f, 1.0f, 0.85f));
+    AddParameter(2, new ValueParameter("Frequency", 400.0f, 2000.0f, 1000.0f));
 
     auto* attackParam = new ValueParameter("Attack ms", 0.001f, 1.0f, 0.2f);
     attackParam->SetDisplayType(DisplayType::SCALED);
     attackParam->SetScaleFactor(1000.0f);
-    AddParameter(attackParam);
+    AddParameter(3, attackParam);
 
     auto* releaseParam = new ValueParameter("Release ms", 0.001f, 0.5f, 0.01f);
     releaseParam->SetDisplayType(DisplayType::SCALED);
     releaseParam->SetScaleFactor(1000.0f);
-    AddParameter(releaseParam);
+    AddParameter(4, releaseParam);
 
     auto* sensitivityParam = new ValueParameter("K6 Sensitivity", -3000.0f, 3000.0f, 1600.0f);
     sensitivityParam->BindPotentiometer(KNOB_6_IDX, PotCurve::LIN);
-    AddParameter(sensitivityParam);
+    AddParameter(5, sensitivityParam);
 
     auto* voiceParam = new EnumParameter("E1 Voice", kVoiceLabels, 4, kVoiceRefined);
     voiceParam->BindEncoder(ENCODER_1_IDX);
-    AddParameter(voiceParam);
+    AddParameter(6, voiceParam);
 
     auto* downBoostParam = new EnumParameter("E2 Down+", kDownBoostLabels, 4, 1);
     downBoostParam->BindEncoder(ENCODER_2_IDX);
-    AddParameter(downBoostParam);
+    AddParameter(7, downBoostParam);
 
     Update();
 }

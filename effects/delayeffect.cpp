@@ -38,7 +38,7 @@ static void FreeDelayInstance(int id) {
 
 
 DelayEffect::DelayEffect() 
-    : TempoEffect("Delay")
+    : TempoEffect("delay", "Delay")
     , delayL_(nullptr)
     , delayR_(nullptr)
     , instanceId_(-1)
@@ -121,30 +121,31 @@ void DelayEffect::Init(float sampleRate) {
     mixParam->SetDisplayType(DisplayType::SCALED);
     mixParam->SetScaleFactor(100.0f); // Display mix as percentage
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
     auto* feedbackParam = new ValueParameter("K4 Feedback", 0.0f, 0.95f, 0.5f);
     feedbackParam->BindPotentiometer(MACRO_KNOB_FEEDBACK_IDX, PotCurve::LIN);
     feedbackParam->SetDisplayType(DisplayType::SCALED);
     feedbackParam->SetScaleFactor(100.0f); // Display feedback as percentage
     feedbackParam->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedbackParam);
+    AddParameter(1, feedbackParam);
 
     auto* subdivisionParam = new EnumParameter("K5 Subdivision", kSubdivisionGlyphs, 8, 3);
+    subdivisionParam->SetOptionLabels(TempoEffect::kSubdivisionLabels);
     subdivisionParam->BindPotentiometer(MACRO_KNOB_SUBDIVISION_IDX);
     subdivisionParam->SetMacroRole(MacroRole::SUBDIVISION);
-    AddParameter(subdivisionParam);
+    AddParameter(2, subdivisionParam);
     subdivisionParamIndex_ = 2;  // Track subdivision parameter index
 
     // TimeParameter with milliseconds range (10-2000 ms), 1ms step in time mode, 0.5 BPM in tempo mode
     auto* timeParam = new TimeParameter("E1 Time", 10.0f, 2000.0f, 500.0f, "E1 Tempo");
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
-    AddParameter(timeParam);
+    AddParameter(3, timeParam);
     timeParamIndex_ = 3;  // Track time parameter index
 
     auto* tempoModeParam = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1);  // Hidden - tempo mode toggle
     tempoModeParam->BindButton(ENCODER_1_BUTTON_IDX);
-    AddParameter(tempoModeParam);
+    AddParameter(4, tempoModeParam);
     timeParam->SetModeToggle(tempoModeParam);
 
     // Set default delay parameters

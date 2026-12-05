@@ -28,7 +28,7 @@ static inline float DbToLin(float db) {
 // ---------------------------------------------------------------------------
 
 NoiseGateEffect::NoiseGateEffect()
-    : Effect("Noise Gate")
+    : Effect("noise_gate", "Noise Gate")
     , openLevel_(DbToLin(-52.0f))
     , closeLevel_(DbToLin(-58.0f))
     , attackCoeff_(0.0f)
@@ -51,19 +51,19 @@ void NoiseGateEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
 
     // Threshold — level at which the gate opens
-    AddParameter(new ValueParameter("Threshold", -80.0f, -20.0f, -52.0f));
+    AddParameter(0, new ValueParameter("Threshold", -80.0f, -20.0f, -52.0f));
 
     // Hysteresis — how far below the open threshold the gate closes again
-    AddParameter(new ValueParameter("Hyst", 0.0f, 18.0f, 6.0f));
+    AddParameter(1, new ValueParameter("Hyst", 0.0f, 18.0f, 6.0f));
 
     // Attack — how fast the gate opens once triggered
-    AddParameter(new ValueParameter("Attack", 0.1f, 20.0f, 1.0f));
+    AddParameter(2, new ValueParameter("Attack", 0.1f, 20.0f, 1.0f));
 
     // Hold — minimum time the gate stays open after falling below threshold
-    AddParameter(new ValueParameter("Hold", 0.0f, 250.0f, 40.0f));
+    AddParameter(3, new ValueParameter("Hold", 0.0f, 250.0f, 40.0f));
 
     // Release — how fast the gate closes; short for tight chugs
-    AddParameter(new ValueParameter("Release", 5.0f, 500.0f, 80.0f));
+    AddParameter(4, new ValueParameter("Release", 5.0f, 500.0f, 80.0f));
 
     Update();
 }

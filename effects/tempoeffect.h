@@ -13,7 +13,7 @@ namespace perspective {
 // Abstract base class for effects that use tempo and subdivision
 class TempoEffect : public Effect {
 public:
-    TempoEffect(const char* name);
+    TempoEffect(const char* key, const char* name);
     virtual ~TempoEffect();
     float GetTempoPulseBrightness() const override;
     bool HasTempoMode() const override { return true; }
@@ -21,6 +21,8 @@ public:
 
     // Canonical subdivision glyph strings (shared by all delay-based effects)
     static const char* kSubdivisionGlyphs[8];
+    // Plain-text names for the same subdivisions, for the control app
+    static const char* const kSubdivisionLabels[8];
 
 protected:
     // Tempo-related state

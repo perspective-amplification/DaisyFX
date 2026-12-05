@@ -75,7 +75,7 @@ static inline float ReadDelayInterpolated(const float* buffer, int size, float r
 } // namespace
 
 FlangerEffect::FlangerEffect()
-    : Effect("Flanger")
+    : Effect("flanger", "Flanger")
     , writeIndex_(0)
     , lfoPhaseL_(0.0f)
     , lfoPhaseR_(0.33f)
@@ -97,29 +97,29 @@ void FlangerEffect::Init(float sampleRate) {
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.45f);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
     auto* depthParam = new ValueParameter("K2 Depth", 0.0f, 1.0f, 0.7f);
     depthParam->BindPotentiometer(MACRO_KNOB_DEPTH_IDX, PotCurve::LIN);
     depthParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(depthParam);
+    AddParameter(1, depthParam);
 
     auto* rateParam = new ValueParameter("K3 Rate", 0.02f, 2.0f, 0.25f);
     rateParam->BindPotentiometer(MACRO_KNOB_RATE_IDX, PotCurve::LOG);
     rateParam->SetMacroRole(MacroRole::RATE);
-    AddParameter(rateParam);
+    AddParameter(2, rateParam);
 
     auto* feedbackParam = new ValueParameter("K4 Feedback", -0.95f, 0.95f, 0.35f);
     feedbackParam->BindPotentiometer(MACRO_KNOB_FEEDBACK_IDX, PotCurve::LIN);
     feedbackParam->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedbackParam);
+    AddParameter(3, feedbackParam);
 
-    AddParameter(new ValueParameter("Manual ms", 0.2f, 4.0f, 1.2f));
+    AddParameter(4, new ValueParameter("Manual ms", 0.2f, 4.0f, 1.2f));
 
     static const char* kWaveNames[] = {"Sine", "Tri", "Saw", "Square"};
     auto* waveParam = new EnumParameter("E2 Wave", kWaveNames, 4, 0);
     waveParam->BindEncoder(ENCODER_2_IDX);
-    AddParameter(waveParam);
+    AddParameter(5, waveParam);
 
     Update();
 }

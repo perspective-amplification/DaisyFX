@@ -23,7 +23,7 @@ static constexpr float kPresenceQ = 1.10f;
 // ---------------------------------------------------------------------------
 
 CabSimEffect::CabSimEffect()
-    : Effect("Cab Sim")
+    : Effect("cab_sim", "Cab Sim")
     , lowCut_hz_(85.0f)
     , resonance_db_(3.0f)
     , presence_db_(4.0f)
@@ -41,11 +41,11 @@ CabSimEffect::~CabSimEffect() {
 void CabSimEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
 
-    AddParameter(new ValueParameter("Low Cut", 40.0f, 200.0f, 85.0f));
-    AddParameter(new ValueParameter("Reso", -6.0f, 9.0f, 3.0f));
-    AddParameter(new ValueParameter("Presence", -6.0f, 9.0f, 4.0f));
-    AddParameter(new ValueParameter("Rolloff", 2500.0f, 7000.0f, 4200.0f));
-    AddParameter(new ValueParameter("Level", -12.0f, 12.0f, 0.0f));
+    AddParameter(0, new ValueParameter("Low Cut", 40.0f, 200.0f, 85.0f));
+    AddParameter(1, new ValueParameter("Reso", -6.0f, 9.0f, 3.0f));
+    AddParameter(2, new ValueParameter("Presence", -6.0f, 9.0f, 4.0f));
+    AddParameter(3, new ValueParameter("Rolloff", 2500.0f, 7000.0f, 4200.0f));
+    AddParameter(4, new ValueParameter("Level", -12.0f, 12.0f, 0.0f));
 
     // Force an initial design pass
     lowCut_hz_ = resonance_db_ = presence_db_ = rolloff_hz_ = 1e9f;

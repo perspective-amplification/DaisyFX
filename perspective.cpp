@@ -1112,8 +1112,10 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     }
     
     const PresetData& preset = presetBank_.Get(slot);
-    
-    if (preset.effectIndex >= effects_.size()) {
+    int effectIndex = FindEffectByKey(preset.effectKey);
+
+    // An effect that no longer exists, or whose parameter schema has changed
+    if (effectIndex < 0 || effects_[effectIndex]->GetSchemaVersion() != preset.schemaVersion) {
         presetMuted_ = true;
         hardware.ClearDisplay();
         char title[32];
@@ -1125,17 +1127,20 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     // Switch to the preset's effect
     switchingEffect_ = true;
     
-    Effect* presetEffect = effects_[preset.effectIndex];
+    Effect* presetEffect = effects_[effectIndex];
     if (currentEffect_) {
         currentEffect_->OnDeselected();
     }
     presetEffect->OnSelected();
     
-    // Restore parameter values from preset
-    size_t count = presetEffect->GetParameterCount();
-    if (count > preset.paramCount) count = preset.paramCount;
-    for (size_t i = 0; i < count; i++) {
+    // Restore parameter values by ID. A parameter the preset does not mention
+    // (added after it was saved) takes its default; unknown IDs are ignored.
+    for (size_t i = 0; i < presetEffect->GetParameterCount(); i++) {
         EffectParameter* p = presetEffect->GetParameter(i);
+        if (p) p->SetValue(p->GetDefault());
+    }
+    for (size_t i = 0; i < preset.paramCount && i < PRESET_MAX_PARAMS; i++) {
+        EffectParameter* p = presetEffect->FindParameterById(preset.params[i].id);
         if (p) p->SetValue(preset.params[i].value);
     }
     
@@ -1143,7 +1148,7 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     presetEffect->SetMetronomeLevel(metronomeLevel_);
     presetEffect->Update();
     
-    currentEffectIndex_ = preset.effectIndex;
+    currentEffectIndex_ = static_cast<size_t>(effectIndex);
     currentEffect_ = presetEffect;
     switchingEffect_ = false;
 
@@ -1214,16 +1219,14 @@ void Perspective::ExecutePresetEditAction() {
     switch (action) {
         case PresetEditOption::SAVE: {
             if (!presetBank_.IsOccupied(currentPresetSlot_)) {
-                presetBank_.Save(currentPresetSlot_, cachedEffectIndex_,
-                    effects_[cachedEffectIndex_]->GetName(), cachedParamValues_, cachedParamCount_);
+                SaveCachedEffectToPreset(currentPresetSlot_);
                 pendingFlashSave_ = true;
                 LoadPresetAtIndex(currentPresetSlot_);
             }
             break;
         }
         case PresetEditOption::OVERWRITE: {
-            presetBank_.Save(currentPresetSlot_, cachedEffectIndex_,
-                effects_[cachedEffectIndex_]->GetName(), cachedParamValues_, cachedParamCount_);
+            SaveCachedEffectToPreset(currentPresetSlot_);
             pendingFlashSave_ = true;
             LoadPresetAtIndex(currentPresetSlot_);
             break;
@@ -1271,7 +1274,10 @@ void Perspective::UpdateTunerDisplay() {
 
 static constexpr uint32_t kPresetFlashOffset = 0x7FF000; // last 4 KB of 8 MB IS25LP064A
 static constexpr uint32_t kPresetMagic       = 0x50525354; // "PRST"
-static constexpr uint32_t kPresetVersion     = 1;
+// Version 2 stores effects by type key and parameters by ID. Bumping the
+// version clears every saved preset.
+static constexpr uint32_t kPresetVersion     = 2;
+static constexpr size_t   kPresetSectorSize  = 4096;
 
 struct PresetFlashHeader {
     uint32_t magic;
@@ -1294,8 +1300,21 @@ void Perspective::LoadPresetsFromFlash() {
     const auto* src = reinterpret_cast<const PresetData*>(hdr + 1);
     for (size_t i = 0; i < PRESET_COUNT; ++i) {
         if (src[i].occupied) {
-            presetBank_.Save(i, src[i].effectIndex, src[i].name,
-                             &src[i].params[0].value, src[i].paramCount);
+            uint8_t ids[PRESET_MAX_PARAMS];
+            float values[PRESET_MAX_PARAMS];
+            size_t count = src[i].paramCount < PRESET_MAX_PARAMS ? src[i].paramCount : PRESET_MAX_PARAMS;
+            for (size_t p = 0; p < count; ++p) {
+                ids[p] = src[i].params[p].id;
+                values[p] = src[i].params[p].value;
+            }
+            // Copy the key and name through bounded buffers: flash contents are untrusted
+            char key[PRESET_KEY_LEN];
+            char name[PRESET_NAME_LEN];
+            strncpy(key, src[i].effectKey, PRESET_KEY_LEN - 1);
+            key[PRESET_KEY_LEN - 1] = '\0';
+            strncpy(name, src[i].name, PRESET_NAME_LEN - 1);
+            name[PRESET_NAME_LEN - 1] = '\0';
+            presetBank_.Save(i, key, src[i].schemaVersion, name, ids, values, count);
         } else {
             presetBank_.ClearSlot(i);
         }
@@ -1307,44 +1326,67 @@ void Perspective::LoadPresetsFromFlash() {
 // parameter values, so the tone lives with the effect rather than being
 // duplicated as a table of magic numbers here.
 //
-// Effects are looked up by name, not index: the factory appends new effects
-// over time, so a hardcoded index would eventually point at the wrong one.
+// Effects are looked up by type key, which never changes.
 void Perspective::SeedFactoryPresets() {
     struct FactoryPreset {
-        const char* effectName;
+        const char* effectKey;
         const char* presetName;
         size_t slot;
     };
 
     static const FactoryPreset kFactoryPresets[] = {
-        {"Sandman", "Sandman", 0},
+        {"sandman", "Sandman", 0},
     };
 
     for (const auto& factory : kFactoryPresets) {
-        for (size_t i = 0; i < effects_.size(); ++i) {
-            Effect* effect = effects_[i];
-            if (!effect || std::strcmp(effect->GetName(), factory.effectName) != 0) {
-                continue;
-            }
+        int index = FindEffectByKey(factory.effectKey);
+        if (index < 0) continue;
+        Effect* effect = effects_[index];
 
-            size_t count = effect->GetParameterCount();
-            if (count > PRESET_MAX_PARAMS) count = PRESET_MAX_PARAMS;
+        size_t count = effect->GetParameterCount();
+        if (count > PRESET_MAX_PARAMS) count = PRESET_MAX_PARAMS;
 
-            float values[PRESET_MAX_PARAMS];
-            for (size_t p = 0; p < count; ++p) {
-                EffectParameter* param = effect->GetParameter(p);
-                values[p] = param ? param->GetValue() : 0.0f;
-            }
+        uint8_t ids[PRESET_MAX_PARAMS];
+        float values[PRESET_MAX_PARAMS];
+        for (size_t p = 0; p < count; ++p) {
+            EffectParameter* param = effect->GetParameter(p);
+            ids[p] = param ? param->GetId() : 0;
+            values[p] = param ? param->GetValue() : 0.0f;
+        }
 
-            presetBank_.Save(factory.slot, i, factory.presetName, values, count);
-            break;
+        presetBank_.Save(factory.slot, effect->GetTypeKey(), effect->GetSchemaVersion(),
+                         factory.presetName, ids, values, count);
+    }
+}
+
+int Perspective::FindEffectByKey(const char* key) const {
+    for (size_t i = 0; i < effects_.size(); ++i) {
+        if (effects_[i] && std::strcmp(effects_[i]->GetTypeKey(), key) == 0) {
+            return static_cast<int>(i);
         }
     }
+    return -1;
+}
+
+void Perspective::SaveCachedEffectToPreset(size_t slot) {
+    if (cachedEffectIndex_ >= effects_.size()) return;
+    Effect* effect = effects_[cachedEffectIndex_];
+
+    // The cache holds values by position in this firmware's parameter list
+    uint8_t ids[PRESET_MAX_PARAMS];
+    size_t count = cachedParamCount_;
+    for (size_t p = 0; p < count; ++p) {
+        EffectParameter* param = effect->GetParameter(p);
+        ids[p] = param ? param->GetId() : 0;
+    }
+    presetBank_.Save(slot, effect->GetTypeKey(), effect->GetSchemaVersion(),
+                     effect->GetName(), ids, cachedParamValues_, count);
 }
 
 void Perspective::SavePresetsToFlash() {
     // Build the sector image in a static buffer to avoid a large stack allocation.
     static constexpr size_t kBufSize = sizeof(PresetFlashHeader) + sizeof(PresetData) * PRESET_COUNT;
+    static_assert(kBufSize <= kPresetSectorSize, "Presets must fit their flash sector");
     static uint8_t buf[kBufSize];
 
     auto* hdr = reinterpret_cast<PresetFlashHeader*>(buf);

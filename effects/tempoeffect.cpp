@@ -12,9 +12,13 @@ const char* TempoEffect::kSubdivisionGlyphs[8] = {
     "_", "^", "^ `", "]", "] _", "] `", "] ` `", "\\"
 };
 
+const char* const TempoEffect::kSubdivisionLabels[8] = {
+    "1/16", "1/8", "1/8 dotted", "1/4", "5/16", "1/4 dotted", "1/4 double-dotted", "1/2"
+};
 
-TempoEffect::TempoEffect(const char* name)
-    : Effect(name) {
+
+TempoEffect::TempoEffect(const char* key, const char* name)
+    : Effect(key, name) {
     // All metronome sound generators will be initialized in derived class Init()
     clickEnv_ = 0.0f;
     clickDecay_ = 0.0f;

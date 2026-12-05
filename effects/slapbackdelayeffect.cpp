@@ -16,7 +16,7 @@ static DelayLine<float, MAX_DELAY> DSY_SDRAM_BSS slapbackDelayR_;
 static constexpr float DELAY_EPSILON = 0.5f;
 
 SlapbackDelayEffect::SlapbackDelayEffect() 
-    : Effect("Slapback") {
+    : Effect("slapback", "Slapback") {
 }
 
 SlapbackDelayEffect::~SlapbackDelayEffect() {
@@ -36,7 +36,7 @@ void SlapbackDelayEffect::Init(float sampleRate) {
     mixParam->SetDisplayType(DisplayType::SCALED);
     mixParam->SetScaleFactor(100.0f);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
     // Feedback: 0-70% (slapback typically has minimal feedback)
     auto* feedbackParam = new ValueParameter("K4 Feedback", 0.0f, 0.70f, 0.25f);
@@ -44,14 +44,14 @@ void SlapbackDelayEffect::Init(float sampleRate) {
     feedbackParam->SetDisplayType(DisplayType::SCALED);
     feedbackParam->SetScaleFactor(100.0f);
     feedbackParam->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedbackParam);
+    AddParameter(1, feedbackParam);
 
     // Time: 50-300ms (typical slapback range)
     auto* timeParam = new ValueParameter("E1 Time", 10.0f, 200.0f, 50.0f);
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
     timeParam->SetDisplayType(DisplayType::SCALED);
     timeParam->SetScaleFactor(1.0f);
-    AddParameter(timeParam);
+    AddParameter(2, timeParam);
 
     Update();
 }

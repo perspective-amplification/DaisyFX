@@ -10,7 +10,7 @@ using namespace perspective;
 
 
 ParallelDelayEffect::ParallelDelayEffect()
-    : CompoundEffect("Parallel Delay", RoutingMode::PARALLEL)
+    : CompoundEffect("parallel_delay", "Parallel Delay", RoutingMode::PARALLEL)
     , delay1_(nullptr)
     , delay2_(nullptr)
 {
@@ -43,58 +43,60 @@ void ParallelDelayEffect::Init(float sampleRate) {
     mix1Param->SetDisplayType(DisplayType::SCALED);
     mix1Param->SetScaleFactor(100.0f); // Display mix as percentage
     mix1Param->SetMacroRole(MacroRole::MIX);
-    AddParameter(mix1Param);
+    AddParameter(0, mix1Param);
 
     auto* feedback1Param = new ValueParameter("K4 Feedback", 0.0f, 0.95f, 0.5f);
     feedback1Param->BindPotentiometer(MACRO_KNOB_FEEDBACK_IDX, PotCurve::LIN);
     feedback1Param->SetDisplayType(DisplayType::SCALED);
     feedback1Param->SetScaleFactor(100.0f); // Display feedback as percentage
     feedback1Param->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedback1Param);
+    AddParameter(1, feedback1Param);
 
     auto* subdivision1Param = new EnumParameter("K5 Subdivision 1", TempoEffect::kSubdivisionGlyphs, 8, 3);
+    subdivision1Param->SetOptionLabels(TempoEffect::kSubdivisionLabels);
     subdivision1Param->BindPotentiometer(MACRO_KNOB_SUBDIVISION_IDX);
     subdivision1Param->SetMacroRole(MacroRole::SUBDIVISION);
-    AddParameter(subdivision1Param);
+    AddParameter(2, subdivision1Param);
 
     // Add parameters for Delay 2 (second instance - not macro-pot controllable)
     auto* mix2Param = new ValueParameter("Mix 2", 0.0f, 1.0f, 0.50f);
     mix2Param->SetDisplayType(DisplayType::SCALED);
     mix2Param->SetScaleFactor(100.0f); // Display mix as percentage
     mix2Param->SetMacroRole(MacroRole::MIX, /*isPrimary=*/false);
-    AddParameter(mix2Param);
+    AddParameter(3, mix2Param);
 
     auto* feedback2Param = new ValueParameter("Feedback 2", 0.0f, 0.95f, 0.5f);
     feedback2Param->SetDisplayType(DisplayType::SCALED);
     feedback2Param->SetScaleFactor(100.0f); // Display feedback as percentage
     feedback2Param->SetMacroRole(MacroRole::FEEDBACK, /*isPrimary=*/false);
-    AddParameter(feedback2Param);
+    AddParameter(4, feedback2Param);
 
     auto* subdivision2Param = new EnumParameter("K6 Subdivision 2", TempoEffect::kSubdivisionGlyphs, 8, 3);
+    subdivision2Param->SetOptionLabels(TempoEffect::kSubdivisionLabels);
     subdivision2Param->BindPotentiometer(KNOB_6_IDX);
     subdivision2Param->SetMacroRole(MacroRole::SUBDIVISION, /*isPrimary=*/false);
-    AddParameter(subdivision2Param);
+    AddParameter(5, subdivision2Param);
 
     // Add delay 1 time parameter (Encoder 1) - TimeParameter with ms range (250-2000 ms = 240-30 BPM)
     auto* timeParam1 = new TimeParameter("E1 Time 1", 250.0f, 2000.0f, 500.0f, "E1 Tempo 1");
     timeParam1->BindEncoder(ENCODER_1_IDX, 1.0f);
-    AddParameter(timeParam1);
+    AddParameter(6, timeParam1);
 
     // Add delay 2 time parameter (Encoder 2) - TimeParameter with ms range (250-2000 ms = 240-30 BPM)
     auto* timeParam2 = new TimeParameter("E2 Time 2", 250.0f, 2000.0f, 500.0f, "E2 Tempo 2");
     timeParam2->BindEncoder(ENCODER_2_IDX, 1.0f);
-    AddParameter(timeParam2);
+    AddParameter(7, timeParam2);
 
     // Add delay 1 tempo mode toggle (Encoder 1 button)
     auto* tempoMode1Param = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1);  // Hidden - tempo mode toggle
     tempoMode1Param->BindButton(ENCODER_1_BUTTON_IDX);
-    AddParameter(tempoMode1Param);
+    AddParameter(8, tempoMode1Param);
     timeParam1->SetModeToggle(tempoMode1Param);
 
     // Add delay 2 tempo mode toggle (Encoder 2 button)
     auto* tempoMode2Param = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1);  // Hidden - tempo mode toggle
     tempoMode2Param->BindButton(ENCODER_2_BUTTON_IDX);
-    AddParameter(tempoMode2Param);
+    AddParameter(9, tempoMode2Param);
     timeParam2->SetModeToggle(tempoMode2Param);
 
     // Note: Metronome is now controlled globally by Perspective via SetMetronomeEnabled()

@@ -17,13 +17,8 @@ void PresetBank::Clear() {
 
 void PresetBank::ClearSlot(size_t slot) {
     if (slot >= PRESET_COUNT) return;
-    presets_[slot].occupied = false;
-    presets_[slot].effectIndex = 0;
-    presets_[slot].name[0] = '\0';
-    presets_[slot].paramCount = 0;
-    for (size_t i = 0; i < PRESET_MAX_PARAMS; i++) {
-        presets_[slot].params[i].value = 0.0f;
-    }
+    // Zero the whole slot, padding included, so saved sectors are deterministic
+    std::memset(&presets_[slot], 0, sizeof(PresetData));
 }
 
 bool PresetBank::IsOccupied(size_t slot) const {
@@ -35,15 +30,18 @@ const PresetData& PresetBank::Get(size_t slot) const {
     return presets_[slot < PRESET_COUNT ? slot : 0];
 }
 
-void PresetBank::Save(size_t slot, size_t effectIndex, const char* name, const float* paramValues, size_t paramCount) {
+void PresetBank::Save(size_t slot, const char* effectKey, uint16_t schemaVersion, const char* name,
+                      const uint8_t* paramIds, const float* paramValues, size_t paramCount) {
     if (slot >= PRESET_COUNT) return;
+    ClearSlot(slot);
     PresetData& p = presets_[slot];
     p.occupied = true;
-    p.effectIndex = effectIndex;
+    strncpy(p.effectKey, effectKey, PRESET_KEY_LEN - 1);
+    p.schemaVersion = schemaVersion;
     strncpy(p.name, name, PRESET_NAME_LEN - 1);
-    p.name[PRESET_NAME_LEN - 1] = '\0';
-    p.paramCount = paramCount < PRESET_MAX_PARAMS ? paramCount : PRESET_MAX_PARAMS;
+    p.paramCount = static_cast<uint8_t>(paramCount < PRESET_MAX_PARAMS ? paramCount : PRESET_MAX_PARAMS);
     for (size_t i = 0; i < p.paramCount; i++) {
+        p.params[i].id = paramIds[i];
         p.params[i].value = paramValues[i];
     }
 }

@@ -16,6 +16,7 @@ EnumParameter::EnumParameter(const char* name, const char** options, int count, 
     : EffectParameter(name, 0.0f, count > 1 ? static_cast<float>(count - 1) : 0.0f,
                        static_cast<float>(ClampIndex(defaultIndex, count)), displayIndex)
     , options_(options)
+    , labels_(nullptr)
     , optionCount_(count)
     , wrap_(true)
     , ownsOptions_(false)
@@ -25,6 +26,7 @@ EnumParameter::EnumParameter(const char* name, std::initializer_list<const char*
     : EffectParameter(name, 0.0f, options.size() > 1 ? static_cast<float>(options.size() - 1) : 0.0f,
                        static_cast<float>(ClampIndex(defaultIndex, static_cast<int>(options.size()))), displayIndex)
     , options_(nullptr)
+    , labels_(nullptr)
     , optionCount_(static_cast<int>(options.size()))
     , wrap_(true)
     , ownsOptions_(true)
@@ -110,4 +112,18 @@ void EnumParameter::Decrement(int steps) {
 
 void EnumParameter::OnButtonPress() {
     MoveBy(1);
+}
+
+const char* EnumParameter::GetOptionName(int index) const {
+    if (options_ == nullptr || index < 0 || index >= optionCount_) return "";
+    return options_[index];
+}
+
+void EnumParameter::SetOptionLabels(const char* const* labels) {
+    labels_ = labels;
+}
+
+const char* EnumParameter::GetOptionLabel(int index) const {
+    if (labels_ != nullptr && index >= 0 && index < optionCount_) return labels_[index];
+    return GetOptionName(index);
 }

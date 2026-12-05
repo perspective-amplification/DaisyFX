@@ -57,7 +57,7 @@ static inline float ComputeAllpassCoeff(float freqHz, float sampleRate) {
 } // namespace
 
 PhaserEffect::PhaserEffect()
-    : Effect("Phaser")
+    : Effect("phaser", "Phaser")
     , lfoPhaseL_(0.0f)
     , lfoPhaseR_(0.25f)
     , feedbackStateL_(0.0f)
@@ -80,33 +80,33 @@ void PhaserEffect::Init(float sampleRate) {
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.5f);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
     auto* depthParam = new ValueParameter("K2 Depth", 0.0f, 1.0f, 0.75f);
     depthParam->BindPotentiometer(MACRO_KNOB_DEPTH_IDX, PotCurve::LIN);
     depthParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(depthParam);
+    AddParameter(1, depthParam);
 
     auto* rateParam = new ValueParameter("K3 Rate", 0.02f, 4.0f, 0.3f);
     rateParam->BindPotentiometer(MACRO_KNOB_RATE_IDX, PotCurve::LOG);
     rateParam->SetMacroRole(MacroRole::RATE);
-    AddParameter(rateParam);
+    AddParameter(2, rateParam);
 
     auto* feedbackParam = new ValueParameter("K4 Feedback", -0.95f, 0.95f, 0.35f);
     feedbackParam->BindPotentiometer(MACRO_KNOB_FEEDBACK_IDX, PotCurve::LIN);
     feedbackParam->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedbackParam);
+    AddParameter(3, feedbackParam);
 
-    AddParameter(new ValueParameter("Center Hz", 150.0f, 1200.0f, 450.0f));
+    AddParameter(4, new ValueParameter("Center Hz", 150.0f, 1200.0f, 450.0f));
 
     auto* stagesParam = new IntegerParameter("E1 Stages", 2, 8, 4);
     stagesParam->BindEncoder(ENCODER_1_IDX);
-    AddParameter(stagesParam);
+    AddParameter(5, stagesParam);
 
     static const char* kWaveNames[] = {"Sine", "Tri", "Saw", "Square"};
     auto* waveParam = new EnumParameter("E2 Wave", kWaveNames, 4, 0);
     waveParam->BindEncoder(ENCODER_2_IDX);
-    AddParameter(waveParam);
+    AddParameter(6, waveParam);
 
     Update();
 }

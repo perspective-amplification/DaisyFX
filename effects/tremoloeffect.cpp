@@ -44,7 +44,7 @@ static inline float LfoGain(float phase, int shape) {
 } // namespace
 
 TremoloEffect::TremoloEffect()
-    : Effect("Tremolo")
+    : Effect("tremolo", "Tremolo")
     , lfoPhaseL_(0.0f)
     , lfoPhaseR_(0.25f)
     , depth_(0.75f)
@@ -64,25 +64,25 @@ void TremoloEffect::Init(float sampleRate) {
     auto* depthParam = new ValueParameter("K2 Depth", 0.0f, 1.0f, 0.75f);
     depthParam->BindPotentiometer(MACRO_KNOB_DEPTH_IDX, PotCurve::LIN);
     depthParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(depthParam);
+    AddParameter(0, depthParam);
 
     // K3: Rate — LFO frequency in Hz
     auto* rateParam = new ValueParameter("K3 Rate", 0.1f, 10.0f, 5.0f);
     rateParam->BindPotentiometer(MACRO_KNOB_RATE_IDX, PotCurve::LOG);
     rateParam->SetMacroRole(MacroRole::RATE);
-    AddParameter(rateParam);
+    AddParameter(1, rateParam);
 
     // E1: Wave shape — Sine / Triangle / Square
     static const char* kWaveNames[] = {"Sine", "Tri", "Square"};
     auto* waveParam = new EnumParameter("E1 Wave", kWaveNames, 3, 0);
     waveParam->BindEncoder(ENCODER_1_IDX);
-    AddParameter(waveParam);
+    AddParameter(2, waveParam);
 
     // K5: Stereo offset — phase difference between L and R LFOs (0 = mono, 0.5 = full anti-phase)
     auto* stereoParam = new ValueParameter("Stereo", 0.0f, 0.5f, 0.25f);
     stereoParam->SetDisplayType(DisplayType::SCALED);
     stereoParam->SetScaleFactor(200.0f); // shows 0–100 (%)
-    AddParameter(stereoParam);
+    AddParameter(3, stereoParam);
 
     Update();
 }

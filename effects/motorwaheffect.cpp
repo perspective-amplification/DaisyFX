@@ -20,7 +20,7 @@ static const char* lfoWaveShapes[8] = {
 } // namespace
 
 MotorWahEffect::MotorWahEffect()
-    : AutowahV2Effect("Motor Wah") {
+    : AutowahV2Effect("motor_wah", "Motor Wah") {
 }
 
 MotorWahEffect::~MotorWahEffect() {
@@ -37,24 +37,24 @@ void MotorWahEffect::Init(float sampleRate) {
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.6f);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
-    AddParameter(new ValueParameter("Resonance", 0.0f, 1.0f, 0.9f));
-    AddParameter(new ValueParameter("Frequency", 250.0f, 2000.0f, 850.0f));
+    AddParameter(1, new ValueParameter("Resonance", 0.0f, 1.0f, 0.9f));
+    AddParameter(2, new ValueParameter("Frequency", 250.0f, 2000.0f, 850.0f));
 
     auto* rateParam = new ValueParameter("K3 Rate Hz", 0.05f, 12.0f, 0.8f);
     rateParam->BindPotentiometer(MACRO_KNOB_RATE_IDX, PotCurve::LOG);
     rateParam->SetMacroRole(MacroRole::RATE);
-    AddParameter(rateParam);
+    AddParameter(3, rateParam);
 
     auto* depthParam = new ValueParameter("K2 Depth", 0.0f, 3000.0f, 1800.0f);
     depthParam->BindPotentiometer(MACRO_KNOB_DEPTH_IDX, PotCurve::LIN);
     depthParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(depthParam);
+    AddParameter(4, depthParam);
 
     auto* waveParam = new EnumParameter("E2 Wave", lfoWaveShapes, 8, 0);
     waveParam->BindEncoder(ENCODER_2_IDX);
-    AddParameter(waveParam);
+    AddParameter(5, waveParam);
 
     Update();
 }

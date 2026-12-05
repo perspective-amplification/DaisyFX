@@ -31,6 +31,14 @@ public:
     void SetSelectedIndex(int index);
     int GetOptionCount() const;
 
+    // Option text as shown on the pedal (may be display-font glyphs).
+    const char* GetOptionName(int index) const;
+    // Plain-text option labels for the control app, for options whose names
+    // are glyphs. labels must outlive the parameter and have one entry per
+    // option. Without labels, GetOptionLabel() returns the option name.
+    void SetOptionLabels(const char* const* labels);
+    const char* GetOptionLabel(int index) const;
+
     void SetWrap(bool wrap);
     bool GetWrap() const;
 
@@ -43,6 +51,7 @@ private:
     void MoveBy(int steps);
 
     const char** options_;
+    const char* const* labels_;
     int optionCount_;
     bool wrap_;
     bool ownsOptions_;

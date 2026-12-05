@@ -22,7 +22,7 @@ public:
     float GetEnvelopeBrightness() const override;
 
 protected:
-    explicit AutowahV2Effect(const char* name);
+    AutowahV2Effect(const char* key, const char* name);
 
     void InitFilterState(float sampleRate, float initialCutoffHz);
     void ProcessWahSample(float input, float mix, float resonance, float targetCutoffHz, float& output, bool useCompensatedResonance = true);
