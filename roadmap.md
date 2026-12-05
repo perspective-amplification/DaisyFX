@@ -55,7 +55,7 @@ Use a short-lived branch for each phase and merge it once it works on hardware. 
 - [x] Add a minimal test page, served from `localhost`.
 - [ ] Check physical access to the USB socket, and how USB power interacts with the pedal supply.
 
-Done when the page connects, reads the version and puts the pedal into bootloader mode, with audio unaffected. Implemented and host-tested; not yet checked on hardware.
+Done when the page connects, reads the version and puts the pedal into bootloader mode, with audio unaffected. Checked on stereo hardware (December 2026): connect and version, startup logs, ping, log level, bootloader entry and recovery, and audio and controls unaffected while connected, during a preset save and after closing the page. Still to check: USB socket access and power. The amp build's hardware check is deferred; do it before relying on the link with the amp.
 
 #### 2. Firmware update from the app
 
