@@ -79,9 +79,21 @@ This can start before the app, using a description compiled into the firmware.
 - [ ] Drag and drop editor that works with mouse and touch.
 - [ ] Upload, validate, store, restart and build.
 - [ ] Keep factory chains as files in the repository and build them in as defaults.
-- [ ] Build only what the configured chains need; report memory limits clearly and fall back safely.
-- [ ] Measure CPU cost per effect and warn about chains that are too heavy.
+- [ ] Allow the same effect more than once in a chain, with at least 3 delays.
+- [ ] Claim delay buffers when a chain is selected (as the reverb does), so the pool need only cover the largest chain. Check the time taken to clear them and mute cleanly while switching.
+- [ ] Report limits clearly and fall back safely if a chain cannot be built.
 - [ ] Keep user chains working across firmware updates.
+
+##### Capacity limits
+
+The pedal reports a cost table and its limits; the app totals them and warns before upload. The firmware checks again when building.
+
+- [ ] Maximum instances per effect type. Today: 8 stereo delay pairs, 1 reverb; slapback, mod delay and the 12-string pitch shifter each use one shared buffer, so allow only one of each per chain until changed.
+- [ ] External RAM and heap bytes per instance, tracked separately. Check heap headroom (the linker script suggests 256 KB; each chorus holds about 64 KB).
+- [ ] CPU cost per effect at its most demanding settings, measured for both builds (for example with libDaisy `CpuLoadMeter`).
+- [ ] Starting thresholds, to be tuned on hardware: warn at 70% CPU, refuse at 85%.
+
+##### Controls
 
 Controls have two layers. The app can edit every parameter in a chain. The pedal exposes a chosen subset: knobs 1-5 keep the Mix, Depth, Rate, Feedback and Subdivision roles; knob 6 and the encoders take what matters most for the chain. The app proposes a mapping and the user can change it. Deeper edits are saved with the chain or preset.
 
@@ -93,7 +105,6 @@ Controls have two layers. The app can edit every parameter in a chain. The pedal
 
 ### Open questions
 
-- May a chain use the same effect twice?
 - Does the web app live in this repository or its own?
 - Are presets migrated or reset when IDs change?
 - How do amp-build specifics (mono FX loop, cab simulator) appear in the app?
