@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 Oliver Gardiner -->
 <!--
-  Minimal test page for the DaisyFX control link (docs/protocol.md).
+  Minimal test page for the DaisyFX control link (docs/protocol.md) and
+  firmware update (docs/firmware-update.md).
   Web Serial needs Chrome or Edge and a secure context, so serve it locally:
     python -m http.server 8000 --bind 127.0.0.1 --directory tools/link-test
   then open http://localhost:8000/
@@ -26,7 +27,15 @@
          font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
   .lvl-0 { color: var(--err); } .lvl-1 { color: var(--warn); } .lvl-3 { color: var(--muted); }
   .sys { color: var(--muted); font-style: italic; }
+  fieldset { border: 1px solid var(--border); margin: 0 0 12px; padding: 8px 12px 0; }
+  legend { padding: 0 4px; }
+  #fwChecks div { margin-bottom: 6px; }
+  .err { color: var(--err); } .warn { color: var(--warn); }
+  progress { width: 200px; }
 </style>
+<script src="vendor/webdfu/dfu.js"></script>
+<script src="vendor/webdfu/dfuse.js"></script>
+<script src="dfu-update.js"></script>
 </head>
 <body>
 <h1>DaisyFX link test</h1>
@@ -58,6 +67,23 @@
   <button id="clear">Clear log</button>
   <button id="selftest">Codec self-test</button>
 </div>
+
+<fieldset>
+  <legend>Firmware update</legend>
+  <div class="row">
+    <input type="file" id="fwFile" accept=".bin">
+    <button id="fwLatest" disabled>Latest release</button>
+    <span id="fwSummary">No file selected</span>
+  </div>
+  <div class="row">
+    <button id="fwUpdate" disabled>Update pedal</button>
+    <button id="fwRecover" disabled>Recover pedal</button>
+    <button id="fwSelect" hidden>Select pedal in update mode</button>
+    <button id="fwCancel" hidden>Cancel</button>
+    <progress id="fwProgress" max="1" value="0" hidden></progress>
+  </div>
+  <div id="fwChecks"></div>
+</fieldset>
 
 <div id="log"></div>
 
@@ -253,10 +279,14 @@ async function connect() {
   }
 }
 
+let pedalInfo = null;   // {name, version, platform, bootloader} from INFO
+
 function showInfo(p) {
   const version = p[0] | (p[1] << 8);
   const [name, pos] = readString(p, 6);
   const [fw] = readString(p, pos);
+  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3] };
+  refreshUpdate();
   document.getElementById("fw").textContent = `${name} ${fw}`;
   document.getElementById("platform").textContent = PLATFORMS[p[2]] ?? `unknown (${p[2]})`;
   document.getElementById("bootloader").textContent = BOOTLOADERS[p[3]] ?? `unknown (${p[3]})`;
@@ -308,7 +338,9 @@ function setConnected(on) {
   if (!on) {
     for (const id of ["fw", "platform", "bootloader", "protocol"]) document.getElementById(id).textContent = "-";
     bootloaderAvailable = false;
+    pedalInfo = null;
   }
+  refreshUpdate();
 }
 
 document.getElementById("connect").onclick = () => { setStatus("Connecting..."); connect(); };
@@ -332,12 +364,150 @@ document.getElementById("level").onchange = async (e) => {
 };
 
 document.getElementById("bootloaderBtn").onclick = async () => {
-  if (!confirm("Restart the pedal into the bootloader? Audio stops until it is programmed or power-cycled.")) return;
+  if (!confirm("Restart the pedal into the bootloader? Audio stops until it is programmed, or until USB and the power supply are both disconnected.")) return;
   try {
     await request(T.ENTER_BOOTLOADER);
     addLine("Pedal acknowledged; restarting into the bootloader.", "sys");
   } catch (err) { addLine(`Enter bootloader failed: ${err.message}`, "sys"); }
 };
+
+// ---- Firmware update (docs/firmware-update.md) -----------------------------
+
+// The published release index. Override with ?index=<url> for testing.
+const RELEASE_INDEX = new URLSearchParams(location.search).get("index") ??
+  "https://perspective-amplification.github.io/DaisyFX/firmware/index.json";
+
+let fwBytes = null, fwIdentity = null, fwBusy = false, fwAbort = null;
+const $ = id => document.getElementById(id);
+
+function setFirmware(bytes, sourceText) {
+  fwBytes = null; fwIdentity = null;
+  try {
+    fwIdentity = daisyUpdate.parseIdentity(bytes);
+    fwBytes = bytes;
+    $("fwSummary").textContent =
+      `${fwIdentity.name} ${fwIdentity.version} for ${fwIdentity.platformName}, ${bytes.length} bytes (${sourceText})`;
+  } catch (err) {
+    $("fwSummary").textContent = err.message;
+  }
+  refreshUpdate();
+}
+
+function refreshUpdate() {
+  const checksEl = $("fwChecks");
+  if (!checksEl) return;
+  checksEl.textContent = "";
+  let errors = [], warnings = [];
+  if (fwIdentity) {
+    ({ errors, warnings } = daisyUpdate.checkFile(fwBytes, fwIdentity, pedalInfo));
+    const show = (text, cls) => {
+      const div = document.createElement("div");
+      div.className = cls;
+      div.textContent = text;
+      checksEl.appendChild(div);
+    };
+    errors.forEach(e => show(e, "err"));
+    warnings.forEach(w => show(w, "warn"));
+  }
+  const usb = "usb" in navigator;
+  $("fwUpdate").disabled = fwBusy || !usb || !fwIdentity || !pedalInfo || errors.length > 0;
+  // Recovery cannot ask the pedal, so only file-level errors block it.
+  const fileErrors = fwIdentity ? daisyUpdate.checkFile(fwBytes, fwIdentity, null).errors : ["no file"];
+  $("fwRecover").disabled = fwBusy || !usb || fileErrors.length > 0;
+  $("fwLatest").disabled = fwBusy || !pedalInfo;
+  $("fwFile").disabled = fwBusy;
+}
+
+function setBusy(on) {
+  fwBusy = on;
+  $("fwCancel").hidden = !on;
+  if (!on) { $("fwSelect").hidden = true; $("fwProgress").hidden = true; fwAbort = null; }
+  refreshUpdate();
+}
+
+// Resolves with the DFU device: one already allowed as soon as it appears,
+// or one the user selects (needed the first time).
+function obtainDevice(signal) {
+  return new Promise((resolve, reject) => {
+    $("fwSelect").hidden = false;
+    $("fwSelect").onclick = async () => {
+      try { resolve(await daisyUpdate.requestDevice()); }
+      catch (err) { addLine(`No device selected: ${err.message}`, "sys"); }
+    };
+    daisyUpdate.waitForAllowedDevice(signal).then(resolve, reject);
+  });
+}
+
+async function flashDevice(device) {
+  $("fwSelect").hidden = true;
+  $("fwProgress").hidden = false;
+  addLine("Writing firmware. Do not unplug or power off the pedal.", "sys");
+  await daisyUpdate.flash(device, fwBytes,
+    (level, text) => addLine(`DFU: ${text}`, level === "error" ? "lvl-0" : level === "warn" ? "lvl-1" : "sys"),
+    (done, total) => { $("fwProgress").max = total || 1; $("fwProgress").value = done; });
+}
+
+$("fwFile").onchange = async e => {
+  const file = e.target.files[0];
+  if (file) setFirmware(new Uint8Array(await file.arrayBuffer()), file.name);
+};
+
+$("fwLatest").onclick = async () => {
+  const platformName = daisyUpdate.PLATFORM_NAMES[pedalInfo?.platform];
+  if (!platformName) { addLine("Connect to the pedal first, so the right platform is chosen.", "sys"); return; }
+  try {
+    $("fwSummary").textContent = "Downloading...";
+    const { bytes, release } = await daisyUpdate.fetchLatest(RELEASE_INDEX, platformName);
+    setFirmware(bytes, `release ${release.version}, hash checked`);
+  } catch (err) {
+    $("fwSummary").textContent = `Latest release: ${err.message}`;
+  }
+};
+
+$("fwCancel").onclick = () => fwAbort?.abort();
+
+$("fwUpdate").onclick = async () => {
+  if (!confirm(`Update the pedal to ${fwIdentity.name} ${fwIdentity.version}? Audio stops until it restarts.`)) return;
+  setBusy(true);
+  fwAbort = new AbortController();
+  try {
+    await request(T.ENTER_BOOTLOADER);
+    addLine("Pedal is restarting into update mode. If asked, select the pedal in update mode.", "sys");
+    await teardown();
+    const timeout = setTimeout(() => fwAbort.abort(), 60000);
+    const device = await obtainDevice(fwAbort.signal);
+    clearTimeout(timeout);
+    await flashDevice(device);
+    addLine("Update complete. Wait for the pedal to start, then click Connect.", "sys");
+  } catch (err) {
+    addLine(`Update failed: ${err.message}. See "Recovery" in docs/firmware-update.md.`, "lvl-0");
+  } finally {
+    setBusy(false);
+  }
+};
+
+$("fwRecover").onclick = async () => {
+  if (!confirm(`Recover the pedal with ${fwIdentity.name} ${fwIdentity.version} for the ${fwIdentity.platformName} platform?\n\n` +
+               "Make sure this matches the pedal: it cannot be checked. " +
+               "Unplug the USB cable and switch off the pedal's power supply (the Seed runs from either), " +
+               "click OK, then plug the USB cable back in.")) return;
+  setBusy(true);
+  fwAbort = new AbortController();
+  try {
+    if (port) await teardown();
+    addLine("Waiting for the pedal: plug the USB cable back in now. If it never appears, click \"Select pedal in update mode\" while it is starting.", "sys");
+    const device = await obtainDevice(fwAbort.signal);
+    await flashDevice(device);
+    addLine("Recovery complete. Wait for the pedal to start, then click Connect.", "sys");
+  } catch (err) {
+    addLine(`Recovery failed: ${err.message}`, "lvl-0");
+  } finally {
+    setBusy(false);
+  }
+};
+
+if (!("usb" in navigator)) addLine("WebUSB is not available, so firmware update is disabled. Use Chrome or Edge.", "sys");
+refreshUpdate();
 
 // Checks this page's codec against reference frames printed by the
 // firmware's host tests (tests/host/linktests.cpp).

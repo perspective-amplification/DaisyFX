@@ -11,7 +11,7 @@ make PLATFORM=amp
 
 `PLATFORM` defaults to stereo and accepts only stereo or amp. `platform.h` requires exactly one build define; its IntelliSense-only fallback must not be used to select actual firmware. Build outputs are `build-stereo/Perspective.*` and `build-amp/Perspective.*`. The Makefile re-invokes itself with a command-line `BUILD_DIR` so the included libDaisy core rules cannot overwrite it. Avoid manually sharing one object directory between platforms.
 
-The Makefile passes `git describe --tags --always --dirty` to `version.cpp`, which it rebuilds on every build; the result is reported to the control app as the firmware version, after the release number in `version.cpp`. As a result, every build relinks.
+The Makefile passes `git describe --tags --match "v*" --always --dirty` to `version.cpp`, which it rebuilds on every build; the result is the firmware version, reported to the control app and stored in the binary's identity record. Release versions come only from `vMAJOR.MINOR.PATCH` tags. As a result, every build relinks. Releases are built and published by GitHub Actions: see [firmware update](../firmware-update.md).
 
 The application uses C++20, `-O3`, no RTTI and no exceptions. Application and graphics sources are explicitly enumerated. `libs` builds libDaisy, DaisySP and DaisySP-LGPL; dependency sub-makes pin their own `BUILD_DIR=build` rather than inheriting the platform directory.
 
@@ -44,6 +44,7 @@ Host tests cover the control link's pure logic (COBS, CRC, framing, connection a
 | Modes | Tuner exit; preset entry/restore; empty-slot mute; settings apply-on-exit; bypass relay interaction |
 | Expression | Calibrated sweep; insertion; volume mode eligibility; change to wah/expression effects |
 | Persistence | Save/overwrite/delete; restart; invalid version; unchanged old preset layout |
+| Firmware update | Update from `tools/link-test` (file and latest release); presets kept; wrong-platform file refused; recovery by unplugging USB and the supply, then reconnecting USB; Windows driver step |
 | Control link | Connect from `tools/link-test`; version and platform shown; logs stream; ping; bootloader entry and recovery; audio and controls unaffected while connected, during a preset save and after closing the page |
 | Timing/resources | Worst-case compound CPU load; rapid edits and switching; flash save under audio; pool exhaustion and memory fit |
 
@@ -51,7 +52,7 @@ For persistence format changes, add meaningful host tests for bounds, invalid fi
 
 ## Control link test page
 
-`tools/link-test/index.html` connects over Web Serial (Chrome or Edge) and shows firmware information and live logs, pings, sets the log level and enters the bootloader. Web Serial needs a secure context, so serve it locally:
+`tools/link-test/index.html` connects over Web Serial (Chrome or Edge) and shows firmware information and live logs, pings, sets the log level and enters the bootloader. It also updates firmware over WebUSB ([firmware update](../firmware-update.md)); it is published with each release at `https://perspective-amplification.github.io/DaisyFX/link-test/`. Web Serial needs a secure context, so serve it locally:
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory tools/link-test
