@@ -1,151 +1,79 @@
-* Mon 12 Jan 2009 Caius Chance <cchance@redhat.com>
-- Fixed copyright holder name typo for Sans Regular font (rhbz#479521).
+* Thu Sep 30 2021 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Releasing liberation-fonts 2.1.5 version
+- Resolves #40: More fixes to Superscript and subscript Numbers missing issues
+-- fixed inconsistent weight, missing glyphs and GSUB issues
 
-* Tue 09 Dec 2008 Caius Chance <cchance@redhat.com>
-- Changed cent sign glyph (U+00A2) to be coressed in Sans and Mono
-  (rhbz#474522).
+* Tue May 04 2021 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Releasing liberation-fonts 2.1.4 version
+- Resolves #40: Superscript and subscript Numbers missing 
+- Resolves #24: Gender symbol are inconsistent in Sans
 
-* Wed 03 Dec 2008 Caius Chance <cchance@redhat.com>
-- Started 1.04.93.devel.
-- Fixed blurriness of U+03BC for Sans Regular font (rhbz#473481).
-- Fixed src tarball mis-inclusion of dist files in Makefile.
+* Tue Feb 23 2021 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Releasing liberation-fonts 2.1.3 version
+- Resolves #37: U+2262,2669,266C too wide
+- Resolves Bugzilla #1464310: Tilded G not works with Liberation Sans and Serif
 
-* Fri 28 Nov 2008 Caius Chance <cchance@redhat.com>
-- Corrected version number in Makefile.
-- Fixed make target of source tarball.
-- Uploaded 1.04.92 source tarball to release area.
+* Mon Dec 21 2020 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Releasing liberation-fonts 2.1.2 version
+- Resolves #25: liberation-fonts doesn't have proper <==> symbol
+- Resolves #33: Liberation Mono: U+20BF is too wide
+- Resolves #14: Liberation mono fonts are not recognized as monospace by fontconfig and cairo
 
-* Wed 15 Oct 2008 Caius Chance <cchance@redhat.com>
-- Fixed blurred 'u' and 'W' for Sans Bold font (rhbz#463036).
-- Released as version 1.04.92
+* Wed Jun 03 2020 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Releasing liberation-fonts 2.1.1 version
+- Few more fixes to Bugzilla #1072095: Liberation Sans renders most Latin combining characters incorrectly
 
-* Wed 17 Sep 2008 Caius Chance <cchance@redhat.com>
-- Fixed missing hinting instructions for all Mono fonts (rhbz#460090).
-- Fixed missing hinting instructions for all Sans fonts (rhbz#460090).
-- Fixed missing hinting instructions for all Serif fonts (rhbz#460090).
-- Released as version 1.04.91
+* Mon Feb 10 2020 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Releasing liberation-fonts 2.1.0 version
+- Updated release versioning scheme 
+- Resolved Bugzilla #1072095: 	Liberation Sans renders most Latin combining characters incorrectly
+- Resolved Pagure issue-11: 	Combining diaerasis below does not work except U 
+- Resolved GitHub issue-19: 	Incorrect glyph name mapped to unicode
+- Resolved Pagure issue-5: 	Incorrect glyph of Cent sign (U+00A2) in Sans and Mono style  
+- Resolved Pagure issue-28 : 	U+25D2 and U+25D3 circle with lower / upper half black are backwards
 
-* Tue 09 Sep 2008 Caius Chance <cchance@redhat.com>
-- Backed up all released files in ./dist directory.
+* Mon Mar 4 2019 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Releasing liberation-fonts 2.00.5 version
+- Resolved issue-10: Improving lowercase Cyrillic glyps localized for Macedonian and Serbian, Patch fix by Dimitrij Mijoski
+- Resolved #1014357: U+266B incorrect glyph with extra beam
+-- Added two new glyphs U+266C and U+2669
+- Resolved issue-13: COMBINING LONG SOLIDUS OVERLAY (U+0338) not centred on base character.
+- Validated Missing Points at Extrema, Non-integral coordinates, Wrong Direction issues for newly added and existing glyphs  
 
-* Fri 05 Sep 2008 Caius Chance <cchance@redhat.com>
-- Fixed incorrect glyph points and missing hinting instructions for:
-  Mono Bold Italic (up to U+2012) (rhbz#460090).
+* Mon Nov 05 2018 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Releasing liberation-fonts 2.00.4 version, it includes few bug fixes and enhancements as follows:
+-- Added Bitcoin sign #1533798 
+-- Fixed Incorrect lowercase Cyrillic BE for Macedonian language in liberation v2 (look like Greek delta), Patch fix by Dimitrij Mijoski #1574410
+-- Fixed Liberation Sans Mono Enhancement Request: Modification needed for "l" Character, Patch fix by Nikolaus Waxweiler #1574410 
 
-* Mon 25 Aug 2008 Caius Chance <cchance@redhat.com>
-- Fixed incorrect glyph points and missing hinting instructions for:
-  U+0079, U+03BC, U+0431, U+2010..2012, U+1114117 (rhbz#458592).
-- Released as version 1.04.90.
+* Tue Sep 18 2018 Vishal Vijayraghavan <vishalvijayraghavan@gmail.com>
+- Resolved #1574410:  Incorrect lowercase Cyrillic BE for Macedonian language in liberation v2 (look like Greek delta)
+- Patch fix by Dimitrij Mijoski: https://pagure.io/liberation-fonts/pull-request/21
+- Updated LiberationMono-Bold, LiberationMono-Regular, LiberationSans-Bold, LiberationSans-Regular, LiberationSerif-Bold, LiberationSerif-Regular
 
-* Thu 13 Jul 2008 Caius Chance <cchance@redhat.com>
-- Released as version 1.04.
+* Thu May 17 2018 Pravin Satpute <psatpute AT redhat DOT com> - 2.00.3
+- Releasing liberation-fonts 2.00.3 version, it includes fix for few bugs.
+- This release was pending from long time, will work on other open bugs
+  post this release.
 
-* Thu 12 Jun 2008 Caius Chance <cchance@redhat.com>
-- Released as version 1.04.beta2 (1.03.99).
-- Added ZIP package building for non-tar users.
-- rhbz#440992:
-  - Created Romanian "T/t/S/s with comma below" (U+0218..021B) on all fonts.
-  - Fixed "T/s with cedilla below" (U+0162/0163) on all fonts.
-  - Created "Hyphen" and "Non-Breaking Hyphen" (U+2010..2011) on all fonts.
+* Tue Oct 14 2014 Pravin Satpute <psatpute AT redhat DOT com>
+- Resolved #1096336:  Liberation 2.00.x missing unicode hyphen (U+2010)
+- Added U+2007 character in Liberation Mono
+- Imported missing gpos tables from Arimo #1072095
+- Missing MIDDLE DOT (u+00B7) glyph for Liberation Sans Italic #1084493
+- Rendering of Unicode tie bars could be improved #1076190
 
-* Wed 11 Jun 2008 Caius Chance <cchance@redhat.com>
-- Added last Version 1.03 from original manufacturer.
-- Renamed directory 'archive' to 'sandbox'.
-- Added directory description in hosting home directory.
-- Created ZIP packages for Version 1.03 and 1.04.beta.
+* Thu Oct 04 2012 Pravin Satpute <psatpute AT redhat DOT com>
+- Resolved "Glyphs with multiple unicode encodings inhibit subsetting" #851790
+- Resolved #851791, #854601 and #851825
+- Following GASP table version as per Liberation old version. (Anti-aliasing disabled)
+- Added support for Serbian glyphs for wikipedia #657849
+- In Monospace fonts, isFixedPitch bit set via script for getting it recognized as Monospace in putty.exe
 
-* Tue 04 Jun 2008 Caius Chance <cchance@redhat.com>
-- rhbz#440992:
-  - Created "Hyphen" and "Non-Breaking Hyphen" (U+2010..2011) on Sans Regular.
+* Fri Jul 06 2012 Pravin Satpute <psatpute AT redhat DOT com>
+- Initial version of Liberation fonts based on croscore fonts version 1.21.0
+- Converted TTF files into SFD files to be open source.
+- Update Copyright and License file
+- set fsType bit to 0, Installable Embedding is allowed.
+- Absolute value in HHeadAscent/Descent values for maintaining Metric compatibility.
 
-* Mon 03 Jun 2008 Caius Chance <cchance@redhat.com>
-- rhbz#440992:
-  - Created Romanian "T/t/S/s with comma below" (U+0218..021B) on Sans Regular. 
-  - Fixed "T/s with cedilla below" (U+0162/0163) on Sans Regular.
-
-* Fri 30 May 2008 Caius Chance <cchance@redhat.com>
-- Release Version 1.04.beta (liberation-fonts-1_04_beta).
-
-* Thu 29 May 2008 Caius Chance <cchance@redhat.com>
-- Correct SFD version numbers in "TTF Info" categor for correct version 
-  number during export to TTFs.
-
-* Wed 28 May 2008 Caius Chance <cchance@redhat.com>
-- Reencoded with "Glyph Order" by FontForge.
-- Corrected font name for all Regular fonts.
-- Generated TTFs (experimantal, in "archive") with old stle kern and dummy 
-  DSIG table.
-- Updated README in 1.04b TTFs (experimental, in "archive").
-
-* Tue 27 May 2008 Caius Chance <cchance@redhat.com>
-- Fixed Unicode name mis-mapping of Sans and Serif TTF files.
-- Regenerate SFD files from Unicode name mis-mapping fixed Sans and Serif TTF 
-  files.
-
-* Mon 26 May 2008 Caius Chance <cchance@redhat.com>
-- Fixed Unicode name mis-mapping of Mono TTF files.
-- Regenerate SFD files from Unicode name mis-mapping fixed Mono TTF files.
-==========
-- Applied following patches submitted by Nicolas Spalinger
-  <nicolas_spalinger sil org>:
-  - We-need-versioned-tarballs.
-  - Add-ignore-file-so-the-VCS-does-not-track-the-folder.
-  - Adjust-path-for-various-Makefile-targets-subfolders.
-  - Fix-versionning-mismatch-in-the-binary-font-metadata.
-  - Add-some-description-and-extra-lines-to-the-build-ta.
-  - Reword-and-restructure-maintainers-recommendations.
-  - Some-rewording-of-the-readme-file.
-==========
-	
-* Thu May 22 2008 Caius Chance <cchance@redhat.com>
-- Added latest (1.03) TTF files from Ascender. (in 'archive')
-
-* Fri May 16 2008 Caius Chance <cchance@redhat.com>
-- Change source tree as 'trunk', 'tags', 'branches'.
-==========
-- Applied following patches submitted by Nicolas Spalinger
-  <nicolas_spalinger sil org>:
-  - Add-more-information-about-the-upstream-designer.
-  - Minor-typo-and-layout-fixes.
-  - Adjust-fontforge-path-with-env-as-a-source-build.
-==========
-
-* Wed May 14 2008 Caius Chance <cchance@redhat.com>
-- Renamed target 'ttf' to 'build'.
-- Removed 'Re-Package' chapter from README and refine contents.
-- Changed AUTHORS contents.
-- Created maintainer documentation MAINTAINER.
-
-* Tue May 06 2008 Caius Chance <cchance@redhat.com>
-- Refined clean target.
-- Removed TTFs from git.
-
-* Fri May 02 2008 Caius Chance <cchance@redhat.com>
-- Imported into fedorahosted.org repository and be hosted.
-    https://fedorahosted.org/liberation-fonts/
-- Modified source root directory name definition in Makefile.
-- Created 'dist' target for binary TTF tarball and 'src' for source tarball.
-- Corrected Regular fonts filenames.
-- Added TTF -> SFD make target.
-
-* Thu May 01 2008 Caius Chance <cchance@redhat.com>
-- Converted previous TTF files into SFD files to be open source.
-- Created fontforge SFD -> TTF scripts.
-- Created Makefile.
-- Added documentations: AUTHORS, ChangeLog, README.
-
-* Thu Apr 10 2008 Caius Chance <cchance@redhat.com>
-- Fixed exchanged and incomplete glyphs (from Ascender).
-- Repacked source tarball.
-- Released version 1.03.
-
-* Tue Mar 25 2008 Caius Chance <cchance@redhat.com>
-- Fixed alignment mismatch of dot accents (from Ascender).
-- Released version 1.02.
-
-* Mon Jan 14 2008 Caius Chance <cchance@redhat.com>
-- Updated new source tarball from Ascender.
-- Released version 1.0.
-
-* Thu Jun 14 2007 Caius Chance <cchance@redhat.com>
-- Updated new source tarball from Ascender.

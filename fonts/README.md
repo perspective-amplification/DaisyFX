@@ -1,6 +1,6 @@
 # Display fonts
 
-The display code expects two generated bitmap-font headers in this directory. They are not committed until fonts with a redistributable licence have been chosen and generated:
+The display code uses two generated bitmap-font headers in this directory:
 
 | File | Symbol | Size | Used for |
 | --- | --- | --- | --- |
@@ -29,7 +29,9 @@ The eight labels (1 to 8 sixteenths) are built from these characters: sixteenth,
 
 `font_body.ttf` is built by `build_body_font.py` (needs `pip install fonttools`): it takes `Liberation Sans/LiberationSans-Regular.ttf`, replaces those five glyphs with note and dot glyphs from `Bravura/BravuraText.otf` (SMuFL code points `U+E1D3`, `U+E1D5`, `U+E1D7`, `U+E1D9` and `U+E1E7`), scales and positions them for 14 pt text, and renames the result "DaisyFX Body" as the OFL requires of a modified version. Run `python build_body_font.py` from this directory; an optional argument changes the note scale (default 1.15). Then generate `font_body_14.h` from `font_body.ttf` with TTFont2Bitmap at 14 pt.
 
-Licences: Liberation Sans (`Liberation Sans/License.txt`) and Bravura (`Bravura/OFL.txt`, taken from the font's own metadata) are both SIL OFL 1.1, so the merged font stays under the OFL.
+Licences: Liberation Sans 2.x (`Liberation Sans/LICENSE`) and Bravura (`Bravura/OFL.txt`, taken from the font's own metadata) are both SIL OFL 1.1, so the merged font stays under the OFL. Liberation Sans 1.x was GPLv2 with exceptions; do not use it.
+
+The display font `font_display.ttf` is Cabin Bold, unmodified (`Cabin/OFL.txt`). `font_display_72.h` is generated from it at 72 pt for characters 35-71.
 
 ## Choosing fonts
 

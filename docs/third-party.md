@@ -23,6 +23,10 @@ The display uses bitmap-font headers generated from outline fonts and stored in 
 
 | Header | Font | Licence | Source |
 | --- | --- | --- | --- |
-| `font_body_14.h` | DaisyFX Body: Liberation Sans Regular, with note glyphs from Bravura Text | SIL OFL 1.1 (both) | [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts), [Bravura](https://github.com/steinbergmedia/bravura); built by `fonts/build_body_font.py` |
-| `font_display_72.h` | _to be added_ | | |
+| `font_body_14.h` | DaisyFX Body: Liberation Sans Regular 2.1.5, with note glyphs from Bravura Text | SIL OFL 1.1 (both) | [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts), [Bravura](https://github.com/steinbergmedia/bravura); built by `fonts/build_body_font.py`; licences in `fonts/Liberation Sans/LICENSE` and `fonts/Bravura/OFL.txt` |
+| `font_display_72.h` | Cabin Bold 1.005 (`fonts/font_display.ttf`), characters 35-71 | SIL OFL 1.1, Reserved Font Name Cabin | [Cabin](https://github.com/impallari/Cabin); licence in `fonts/Cabin/OFL.txt` |
+
+Liberation Sans before version 2.0 was licensed under GPLv2 with exceptions, which does not suit this GPL-3.0-or-later firmware. Use 2.x only.
+
+The OFL requires each copy of the fonts, including embedded ones, to carry their copyright notices and licence. Published firmware binaries must be accompanied by these licence files.
 
