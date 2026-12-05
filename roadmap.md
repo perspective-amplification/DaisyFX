@@ -1,6 +1,106 @@
 # Perspective roadmap
 
-Placeholder for agreed development priorities. The items below are suggestions from the 9 November 2026 source review, not approved work or scheduled commitments. The current pedal is functional; preserve its sounds and controls while addressing specific needs.
+Development priorities. The USB control section is the agreed direction; the sections after it are suggestions from the 9 November 2026 source review, not approved work. Nothing here is a scheduled commitment. The current pedal is functional; preserve its sounds and controls while addressing specific needs.
+
+## USB control and configurable chains
+
+Agreed direction (December 2026). Nothing in this section is implemented yet.
+
+### Goal
+
+- A browser app, published with GitHub Pages, that talks to the pedal over USB serial (Web Serial).
+- Show and select the current effect, whether a single effect or a nested chain, and edit its parameters.
+- Create chains by drag and drop. The app uploads a description; the pedal restarts and builds it.
+- Built-in compounds use the same description format as user chains. The firmware keeps the primitive effects and series/parallel routing.
+- Update firmware from the app, without build tools.
+
+Targets: Chrome or Edge on Windows first, then Android tablets.
+
+Not planned: Apple devices, USB MIDI or DAW control. Generating C++ from a chain is a possible later addition.
+
+Keep the message format independent of the transport.
+
+### Phases
+
+Use a short-lived branch for each phase and merge it once it works on hardware. The tag `pre-usb-control` marks the starting point.
+
+#### 1. USB serial link (`usb-control`)
+
+- [ ] Define message framing, a protocol version and error replies.
+- [ ] Report firmware version and platform (stereo or amp).
+- [ ] Restart into the Daisy bootloader on request (see `System::ResetToBootloader` in libDaisy).
+- [ ] Decide how serial logging coexists with the protocol (`StartLog` is believed to use the same port).
+- [ ] Add a minimal test page, served from `localhost`.
+- [ ] Check physical access to the USB socket, and how USB power interacts with the pedal supply.
+
+Done when the page connects, reads the version and puts the pedal into bootloader mode, with audio unaffected.
+
+#### 2. Firmware update from the app
+
+- [ ] Prove DFU from the browser (WebUSB), including any Windows driver step.
+- [ ] Publish versioned binaries for both platforms where the app can fetch them.
+- [ ] Refuse or warn on the wrong platform; document recovery from a failed update.
+- [ ] Check that the display fonts' licence allows distributing binaries.
+
+Installing the bootloader on a blank Seed stays a separate step.
+
+#### 3. Stable identifiers and effect description
+
+- [ ] Give effects and parameters stable IDs, with schema versions.
+- [ ] Decide whether to migrate or reset existing presets before merging to `main`.
+- [ ] Describe the loaded effect as a tree, with each parameter's name, type, range and value. Design it with chains in mind.
+
+#### 4. Show, select and edit
+
+- [ ] Keep app and pedal in step in both directions.
+- [ ] Apply changes outside the audio callback, with a safe handoff to it.
+- [ ] Knob pickup: a physical knob takes over only when moved to or through the current value.
+
+#### 5. Preset backup and restore
+
+- [ ] Read and write presets from the app, with validation.
+- [ ] Plan storage for chains, deeper parameter edits and more than 16 parameters (presets now use one 4 KiB sector).
+
+#### 6. Chain description format (`chain-format`)
+
+This can start before the app, using a description compiled into the firmware.
+
+- [ ] Series and parallel groups, nested, including routing options such as pass-clean.
+- [ ] Fixed child settings; exposed controls with name, range, default and binding.
+- [ ] One control to many parameters, with scale and offset (including inversion).
+- [ ] Time/tempo switching and subdivisions.
+- [ ] Make everything a compound sets an ordinary parameter (for example the reverb setters and slapback `SetWetOnly`).
+- [ ] Forward display feedback generically (for example the drive envelope).
+- [ ] Convert one at a time, A/B against `pre-usb-control`: Sandman, Fly, Mysterious, Streets. Review `ParallelDelayEffect` too.
+- [ ] Remove each C++ compound only after its replacement is accepted by ear.
+
+#### 7. User chains
+
+- [ ] Drag and drop editor that works with mouse and touch.
+- [ ] Upload, validate, store, restart and build.
+- [ ] Keep factory chains as files in the repository and build them in as defaults.
+- [ ] Build only what the configured chains need; report memory limits clearly and fall back safely.
+- [ ] Measure CPU cost per effect and warn about chains that are too heavy.
+- [ ] Keep user chains working across firmware updates.
+
+Controls have two layers. The app can edit every parameter in a chain. The pedal exposes a chosen subset: knobs 1-5 keep the Mix, Depth, Rate, Feedback and Subdivision roles; knob 6 and the encoders take what matters most for the chain. The app proposes a mapping and the user can change it. Deeper edits are saved with the chain or preset.
+
+#### 8. Android tablets and offline use
+
+- [ ] Test wired Web Serial on the target tablet; add a WebUSB connection if needed.
+- [ ] Touch-sized controls; installable, cached app.
+- [ ] Test firmware update on a tablet separately.
+
+### Open questions
+
+- May a chain use the same effect twice?
+- Does the web app live in this repository or its own?
+- Are presets migrated or reset when IDs change?
+- How do amp-build specifics (mono FX loop, cab simulator) appear in the app?
+
+### First task
+
+On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate phase 1: how logging uses USB, what framing to use and how to enter the bootloader. Propose a plan before changing code. Build both platforms; do not flash unless asked.
 
 ## Suggested first priorities
 
@@ -8,7 +108,6 @@ Placeholder for agreed development priorities. The items below are suggestions f
 - [ ] Verify physical encoder-button labels against `controls.h` and the switch array. Reconcile the index discrepancy and stale comments only after confirming wiring.
 - [ ] Check tuner entry from true bypass on hardware, including relay state and expected mute behaviour.
 - [ ] Harden preset reads/writes: validate counts, identifiers, finite/ranged values and strings; add sector-fit assertions, error reporting and readback/CRC checks.
-- [ ] Define stable effect/parameter identifiers and per-effect schema versions before changing saved layouts. Decide whether existing presets need migration or deliberate reset.
 - [ ] Add interruption-safe persistence (for example two reserved sectors with sequence numbers and commit validation), with a deliberate flash reservation and wear policy.
 
 ## Real-time and maintainability work
@@ -26,9 +125,7 @@ Placeholder for agreed development priorities. The items below are suggestions f
 
 - [ ] Persist selected global settings separately from effect presets; decide desired startup behaviour and write frequency.
 - [ ] Make expression calibration configurable for different pedals.
-- [ ] Explore user-defined effect chains only after defining CPU/SDRAM budgets, stereo contracts and a versioned preset schema.
 - [ ] Consider spillover/crossfades when switching effects, accounting for retained buffers, concurrent DSP cost and preset semantics.
-- [ ] Consider MIDI tempo/program changes or external preset management if useful to the playing workflow; these are not current capabilities.
 
 ## Decisions to make with the owner
 
