@@ -20,13 +20,35 @@ Not planned: Apple devices, USB MIDI or DAW control. Generating C++ from a chain
 
 Keep the message format independent of the transport.
 
+The app lives in its own repository, DaisyControl. This repository holds the firmware side of the protocol.
+
+### Project structure
+
+The target is three projects:
+
+| Project | Contents |
+| --- | --- |
+| Core (C++ library) | Hardware layer, input events, parameters, `Effect` base classes and primitive effects, series/parallel routing, link layer and logger, message handlers, preset and chain storage, and the description format. Also the protocol specification. |
+| FX (this repository) | The pedal application (`application.cpp`, `Perspective`), factory chains and macro mapping. Uses Core as a submodule. |
+| Control (DaisyControl) | The web app. |
+
+- The protocol is specified in a language-neutral document (message types, framing, protocol version, description schema), because Control cannot share C++ headers. Both firmware and app follow the document. Control states which protocol versions it supports, and each firmware reports its version.
+- Core does not pin its own libDaisy or DaisySP. Each firmware project supplies them, so two firmwares cannot end up with conflicting versions.
+- The amp build stays a `PLATFORM=amp` variant of FX while it tracks the pedal closely. It can become its own project on Core if it diverges.
+
+Do not split yet: during phases 1-4 the interfaces change often, and three repositories would turn each change into three commits. Meanwhile:
+
+- [ ] Put new shared code in a self-contained `core/` folder that does not depend on `Perspective` or the application.
+- [ ] Write the protocol specification in `docs/` so app work can start in DaisyControl in parallel.
+- [ ] Extract Core once the protocol has settled (around phase 3 or 4) or when a second firmware project starts, whichever comes first.
+
 ### Phases
 
 Use a short-lived branch for each phase and merge it once it works on hardware. The tag `pre-usb-control` marks the starting point.
 
 #### 1. USB serial link (`usb-control`)
 
-- [ ] Define message framing, a protocol version and error replies.
+- [ ] Define message framing, a protocol version and error replies, in the protocol specification.
 - [ ] Report firmware version and platform (stereo or amp).
 - [ ] Restart into the Daisy bootloader on request (see `System::ResetToBootloader` in libDaisy).
 - [ ] Add a link layer (framing, TX queue, receive) as the only writer to the port, and a levelled logger that sends `log` messages through it. Buffer startup messages until the app connects.
@@ -47,7 +69,7 @@ Installing the bootloader on a blank Seed stays a separate step.
 #### 3. Stable identifiers and effect description
 
 - [ ] Give effects and parameters stable IDs, with schema versions.
-- [ ] Decide whether to migrate or reset existing presets before merging to `main`.
+- [ ] Clear existing presets when the layout changes (bump `kPresetVersion`); no migration is needed.
 - [ ] Describe the loaded effect as a tree, with each parameter's name, type, range and value. Design it with chains in mind.
 
 #### 4. Show, select and edit
@@ -103,11 +125,16 @@ Controls have two layers. The app can edit every parameter in a chain. The pedal
 - [ ] Touch-sized controls; installable, cached app.
 - [ ] Test firmware update on a tablet separately.
 
+### Decisions
+
+- The web app lives in its own repository, DaisyControl.
+- Presets are cleared whenever their format or an effect's layout changes. They are not migrated.
+- Code is split into Core, FX and Control (see Project structure), with Core extracted from this repository later. Different uses of the platform become separate firmware projects on Core.
+
 ### Open questions
 
-- Does the web app live in this repository or its own?
-- Are presets migrated or reset when IDs change?
-- How do amp-build specifics (mono FX loop, cab simulator) appear in the app?
+- How the amp build's specifics (mono FX loop, cab simulator) appear in the app.
+- Whether user chains must survive firmware updates, or may be cleared like presets.
 
 ### First task
 
