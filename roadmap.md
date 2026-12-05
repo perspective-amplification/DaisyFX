@@ -4,7 +4,7 @@ Development priorities. The USB control section is the agreed direction; the sec
 
 ## USB control and configurable chains
 
-Agreed direction (December 2026). Nothing in this section is implemented yet.
+Agreed direction (December 2026). Phases 1 and 2 are done and phase 3 is implemented; each item says what has been checked on hardware.
 
 ### Goal
 
@@ -68,9 +68,11 @@ Installing the bootloader on a blank Seed stays a separate step.
 
 #### 3. Stable identifiers and effect description
 
-- [ ] Give effects and parameters stable IDs, with schema versions.
-- [ ] Clear existing presets when the layout changes (bump `kPresetVersion`); no migration is needed.
-- [ ] Describe the loaded effect as a tree, with each parameter's name, type, range and value. Design it with chains in mind.
+- [x] Give effects and parameters stable IDs, with schema versions. Effects have type keys (`delay`, `sandman`) and parameters IDs given to `AddParameter()`; presets store keys and IDs, so adding a parameter no longer clears presets.
+- [x] Clear existing presets when the layout changes (bump `kPresetVersion`); no migration is needed. Version 2 clears presets once on update.
+- [x] Describe the loaded effect as a tree, with each parameter's name, type, range and value. Design it with chains in mind. Read-only messages `GET_STATE`, `LIST_EFFECTS`, `DESCRIBE_EFFECT` and `GET_VALUES` (protocol version 2), shown on the test page. Compound children are nodes with derived parameters.
+
+Covered by host tests (`tests/host/describetests.cpp`). Not yet checked on hardware: presets cleared and reseeded after the update, saving and loading presets, and the effect messages for every built-in effect.
 
 #### 4. Show, select and edit
 

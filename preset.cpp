@@ -1,9 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "preset.h"
+#include "effects/effect.h"
 #include <cstring>
 
 using namespace perspective;
+
+void perspective::ApplyPresetValues(const PresetData& preset, Effect* effect) {
+    if (!effect) return;
+    for (size_t i = 0; i < effect->GetParameterCount(); i++) {
+        EffectParameter* p = effect->GetParameter(i);
+        if (p) p->SetValue(p->GetDefault());
+    }
+    size_t count = preset.paramCount < PRESET_MAX_PARAMS ? preset.paramCount : PRESET_MAX_PARAMS;
+    for (size_t i = 0; i < count; i++) {
+        EffectParameter* p = effect->FindParameterById(preset.params[i].id);
+        if (p) p->SetValue(preset.params[i].value);
+    }
+}
 
 PresetBank::PresetBank() {
     Clear();

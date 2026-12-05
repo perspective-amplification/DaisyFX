@@ -34,7 +34,7 @@ These are hardware-changing commands, not verification steps. Enter the installe
 
 ## Validation strategy
 
-Host tests cover the control link's pure logic (COBS, CRC, framing, connection and message handling): `tests/host/linktests.cpp`. Build commands for g++ and MSVC are at the top of that file; it needs no Daisy headers. There is no other application-owned test suite in this source tree. For shared code changes, build both platform variants and inspect compiler/linker diagnostics and memory usage. Do not infer audio quality or timing safety from successful compilation. Documentation-only work should check paths, links and agreement with source without adding implementation-mirroring tests.
+Host tests cover the control link's pure logic (COBS, CRC, framing, connection and message handling) in `tests/host/linktests.cpp`, which needs no Daisy headers, and parameter IDs, presets by ID and the effect description serialiser in `tests/host/describetests.cpp`, which builds the effect and parameter base classes against a minimal libDaisy stand-in in `tests/host/stubs/`. Build commands for g++ and MSVC are at the top of each file. Real effects need DaisySP and are not host-tested. There is no other application-owned test suite in this source tree. For shared code changes, build both platform variants and inspect compiler/linker diagnostics and memory usage. Do not infer audio quality or timing safety from successful compilation. Documentation-only work should check paths, links and agreement with source without adding implementation-mirroring tests.
 
 | Area changed | Useful hardware checks |
 | --- | --- |

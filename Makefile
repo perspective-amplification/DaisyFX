@@ -11,6 +11,7 @@ CPP_SOURCES += effects/autowaheffect.cpp effects/autowahv2effect.cpp effects/mot
 CPP_SOURCES += effects/noisegateeffect.cpp effects/driveeffect.cpp effects/tonestackeffect.cpp effects/cabsimeffect.cpp effects/sandmaneffect.cpp
 CPP_SOURCES += version.cpp
 CPP_SOURCES += core/link/cobs.cpp core/link/crc16.cpp core/link/link.cpp core/link/log.cpp core/link/usbport.cpp
+CPP_SOURCES += core/describe/description.cpp
 CPP_SOURCES += dependencies/DaisySeedGFX2/TFT_SPI.cpp dependencies/DaisySeedGFX2/GFX.cpp dependencies/DaisySeedGFX2/cDisplay.cpp
 
 OPT = -O3

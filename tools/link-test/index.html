@@ -32,6 +32,8 @@
   #fwChecks div { margin-bottom: 6px; }
   .err { color: var(--err); } .warn { color: var(--warn); }
   progress { width: 200px; }
+  #effectOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
+               margin: 0 0 12px; }
 </style>
 <script src="vendor/webdfu/dfu.js"></script>
 <script src="vendor/webdfu/dfuse.js"></script>
@@ -85,6 +87,17 @@
   <div id="fwChecks"></div>
 </fieldset>
 
+<fieldset>
+  <legend>Effects</legend>
+  <div class="row">
+    <button id="stateBtn" disabled>State</button>
+    <button id="listBtn" disabled>List effects</button>
+    <button id="describeBtn" disabled>Describe current effect</button>
+    <button id="valuesBtn" disabled>Current values</button>
+  </div>
+  <div id="effectOut"></div>
+</fieldset>
+
 <div id="log"></div>
 
 <script>
@@ -92,11 +105,13 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
-  ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83, ERROR: 0xFF,
+  GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13,
+  ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
 const ERROR_NAMES = { 1: "BAD_FRAME", 2: "TOO_LONG", 3: "UNKNOWN_TYPE", 4: "BAD_PAYLOAD", 5: "NOT_SUPPORTED" };
@@ -334,6 +349,7 @@ function setConnected(on) {
   document.getElementById("disconnect").disabled = !on;
   document.getElementById("ping").disabled = !on;
   document.getElementById("level").disabled = !on;
+  for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("bootloaderBtn").disabled = !on || !bootloaderAvailable;
   if (!on) {
     for (const id of ["fw", "platform", "bootloader", "protocol"]) document.getElementById(id).textContent = "-";
@@ -534,6 +550,143 @@ document.getElementById("selftest").onclick = () => {
   addLine(`Codec self-test ${ok ? "passed" : "FAILED"}`, "sys");
   return ok;
 };
+
+// ---- Effects (protocol version 2) ----------------------------------------
+
+const MODES = ["effect", "preset", "tuner", "settings"];
+const KINDS = ["value", "enum", "time", "integer"];
+const BINDINGS = ["", "pot", "encoder", "button"];
+const MACROS = ["", "mix", "depth", "rate", "feedback", "subdivision"];
+const ROUTINGS = ["", "series", "parallel"];
+const NONE = 0xFF;
+
+class PayloadReader {
+  constructor(p) { this.p = p; this.pos = 0; this.view = new DataView(p.buffer, p.byteOffset, p.byteLength); }
+  u8() { return this.p[this.pos++]; }
+  u16() { const v = this.view.getUint16(this.pos, true); this.pos += 2; return v; }
+  f32() { const v = this.view.getFloat32(this.pos, true); this.pos += 4; return v; }
+  str() { const [s, pos] = readString(this.p, this.pos); this.pos = pos; return s; }
+}
+
+const effectOut = document.getElementById("effectOut");
+function showEffects(lines) { effectOut.textContent = lines.join("\n"); }
+
+async function getState() {
+  const r = new PayloadReader((await request(T.GET_STATE)).payload);
+  const mode = r.u8(), effect = r.u8(), slot = r.u8(), flags = r.u8();
+  return { mode, effect, slot, flags };
+}
+
+async function listEffects() {
+  const effects = [];
+  let total = 0;
+  do {
+    const r = new PayloadReader((await request(T.LIST_EFFECTS, Uint8Array.of(effects.length))).payload);
+    total = r.u8(); r.u8();
+    const count = r.u8();
+    if (count === 0) break;
+    for (let i = 0; i < count; i++) effects.push({ key: r.str(), name: r.str(), compound: r.u8() !== 0, schema: r.u16() });
+  } while (effects.length < total);
+  return effects;
+}
+
+// Pages through a description; returns its node and parameter records
+async function describeEffect(index) {
+  const nodes = [], params = [];
+  let start = 0, total = 0;
+  do {
+    const r = new PayloadReader((await request(T.DESCRIBE_EFFECT, Uint8Array.of(index, start & 0xFF, start >> 8))).payload);
+    r.u8(); total = r.u16(); r.u16();
+    const count = r.u8();
+    if (count === 0) break;
+    for (let i = 0; i < count; i++) {
+      const tag = r.u8();
+      if (tag === 1) {
+        nodes.push({ index: r.u8(), parent: r.u8(), routing: r.u8(), schema: r.u16(), key: r.str(), name: r.str() });
+      } else if (tag === 2) {
+        const p = { node: r.u8(), id: r.u8(), kind: r.u8(), flags: r.u8(), display: r.u8(), binding: r.u8(),
+                    control: r.u8(), macro: r.u8(), min: r.f32(), max: r.f32(), def: r.f32(), value: r.f32(),
+                    step: r.f32(), plain: r.str(), name: r.str() };
+        if (p.kind === 1) { p.options = []; for (let n = r.u8(); n > 0; n--) p.options.push(r.str()); }
+        if (p.kind === 2) p.toggle = r.u8();
+        params.push(p);
+      } else {
+        throw new Error(`unknown record tag ${tag}`);
+      }
+    }
+    start += count;
+  } while (start < total);
+  return { nodes, params };
+}
+
+async function getValues(index) {
+  const values = [];
+  let total = 0;
+  do {
+    const start = values.length;
+    const r = new PayloadReader((await request(T.GET_VALUES, Uint8Array.of(index, start & 0xFF, start >> 8))).payload);
+    r.u8(); total = r.u16(); r.u16();
+    const count = r.u8();
+    if (count === 0) break;
+    for (let i = 0; i < count; i++) values.push({ node: r.u8(), id: r.u8(), value: r.f32() });
+  } while (values.length < total);
+  return values;
+}
+
+function formatValue(p, value) {
+  if (p.kind === 1) return p.options[Math.round(value)] ?? String(value);
+  if (p.kind === 3) return String(Math.round(value));
+  return Number(value.toPrecision(4)).toString();
+}
+
+function describeLines(d) {
+  const lines = [];
+  const depth = (n) => n.parent === NONE ? 0 : depth(d.nodes[n.parent]) + 1;
+  for (const node of d.nodes) {
+    const indent = "  ".repeat(depth(node));
+    lines.push(`${indent}${node.name} [${node.key}, schema ${node.schema}${node.routing ? ", " + ROUTINGS[node.routing] : ""}]`);
+    for (const p of d.params.filter((q) => q.node === node.index)) {
+      const notes = [KINDS[p.kind] ?? p.kind];
+      if (p.binding) notes.push(`${BINDINGS[p.binding]} ${p.control}`);
+      if (p.macro) notes.push(MACROS[p.macro] + (p.flags & 2 ? "" : " (secondary)"));
+      if (p.display === NONE) notes.push("hidden");
+      if (p.flags & 1) notes.push("derived");
+      if (p.kind === 2 && p.toggle !== NONE) notes.push(`mode toggle id ${p.toggle}`);
+      const range = p.kind === 1 ? p.options.join(" | ") : `${formatValue(p, p.min)}..${formatValue(p, p.max)}`;
+      lines.push(`${indent}  #${p.id} ${p.plain.padEnd(16)} = ${formatValue(p, p.value).padEnd(10)} ` +
+                 `default ${formatValue(p, p.def)}, ${range}  (${notes.join(", ")}; shown as "${p.name}")`);
+    }
+  }
+  return lines;
+}
+
+async function currentEffectIndex() {
+  const state = await getState();
+  if (state.effect === NONE) throw new Error("no current effect");
+  return state.effect;
+}
+
+async function runEffectCommand(fn) {
+  try { showEffects(await fn()); }
+  catch (err) { showEffects([`Failed: ${err.message}`]); }
+}
+
+document.getElementById("stateBtn").onclick = () => runEffectCommand(async () => {
+  const s = await getState();
+  const flags = ["bypassed", "empty preset", "metronome", "volume"].filter((_, i) => s.flags & (1 << i));
+  return [`Mode ${MODES[s.mode] ?? s.mode}, effect ${s.effect === NONE ? "none" : s.effect}, ` +
+          `preset slot ${s.slot + 1}${flags.length ? ", " + flags.join(", ") : ""}`];
+});
+
+document.getElementById("listBtn").onclick = () => runEffectCommand(async () =>
+  (await listEffects()).map((e, i) => `${String(i).padStart(2)}  ${e.name.padEnd(16)} ${e.key.padEnd(16)} ` +
+                                       `schema ${e.schema}${e.compound ? "  compound" : ""}`));
+
+document.getElementById("describeBtn").onclick = () => runEffectCommand(async () =>
+  describeLines(await describeEffect(await currentEffectIndex())));
+
+document.getElementById("valuesBtn").onclick = () => runEffectCommand(async () =>
+  (await getValues(await currentEffectIndex())).map((v) => `node ${v.node}  #${v.id}  ${v.value}`));
 </script>
 </body>
 </html>

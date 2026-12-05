@@ -23,36 +23,38 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 
 ## Effect registration and lifecycle
 
-`PopulateEffects()` currently registers the same 22 selectable effects on both platforms, in this persisted order:
+`PopulateEffects()` currently registers the same 22 selectable effects on both platforms, in this order. The index is the selection order on the pedal and in the control protocol's effect list; presets and the protocol identify an effect type by its key, which must never change.
 
-| Index | Class |
-| --- | --- |
-| 0 | `DelayEffect` |
-| 1 | `ModDelayEffect` |
-| 2 | `SlapbackDelayEffect` |
-| 3 | `ReverbEffect` |
-| 4 | `ParallelDelayEffect` |
-| 5 | `ChorusEffect` |
-| 6 | `FlangerEffect` |
-| 7 | `PhaserEffect` |
-| 8 | `TremoloEffect` |
-| 9 | `AutowahEffect` |
-| 10 | `AutowahV2Effect` |
-| 11 | `MotorWahEffect` |
-| 12 | `WahEffect` |
-| 13 | `TwelveStringEffect` |
-| 14 | `DriveEffect` |
-| 15 | `CompressorEffect` |
-| 16 | `NoiseGateEffect` |
-| 17 | `ToneStackEffect` |
-| 18 | `StreetsEffect` |
-| 19 | `FlyEffect` |
-| 20 | `MysteriousEffect` |
-| 21 | `SandmanEffect` |
+| Index | Class | Key |
+| --- | --- | --- |
+| 0 | `DelayEffect` | `delay` |
+| 1 | `ModDelayEffect` | `mod_delay` |
+| 2 | `SlapbackDelayEffect` | `slapback` |
+| 3 | `ReverbEffect` | `reverb` |
+| 4 | `ParallelDelayEffect` | `parallel_delay` |
+| 5 | `ChorusEffect` | `chorus` |
+| 6 | `FlangerEffect` | `flanger` |
+| 7 | `PhaserEffect` | `phaser` |
+| 8 | `TremoloEffect` | `tremolo` |
+| 9 | `AutowahEffect` | `autowah` |
+| 10 | `AutowahV2Effect` | `autowah_v2` |
+| 11 | `MotorWahEffect` | `motor_wah` |
+| 12 | `WahEffect` | `wah` |
+| 13 | `TwelveStringEffect` | `twelve_string` |
+| 14 | `DriveEffect` | `drive` |
+| 15 | `CompressorEffect` | `compressor` |
+| 16 | `NoiseGateEffect` | `noise_gate` |
+| 17 | `ToneStackEffect` | `tone_stack` |
+| 18 | `StreetsEffect` | `streets` |
+| 19 | `FlyEffect` | `fly` |
+| 20 | `MysteriousEffect` | `mysterious` |
+| 21 | `SandmanEffect` | `sandman` |
 
-The tuner is separate; the always-in-circuit cab simulator is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
+The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 
 Effects initialize before audio starts. Selection calls the previous effect's `OnDeselected()`, the next effect's `OnSelected()`, propagates metronome settings, calls `Update()` and publishes the current pointer/index. Macro pickup and parameter selection reset afterwards. Selection does not globally recreate effects or guarantee cleared DSP history; consult each implementation's lifecycle hooks.
+
+Each effect class passes its type key and display name to the `Effect` constructor, and gives every parameter a stable ID in `AddParameter(id, param)`, unique within that effect. A compound effect and each of its children have their own ID spaces. `Effect::GetChildCount()`, `GetChild()` and `GetRoutingMode()` expose a compound's structure without a cast; the control protocol's effect description uses them.
 
 `Init(sampleRate)` creates parameters and DSP resources; do not call it twice on an existing instance without explicit reinitialization support. `Update()` applies current parameter values. `SetTempo()` takes Hz, whereas `TimeParameter` stores milliseconds and can present BPM. Keep these units explicit.
 

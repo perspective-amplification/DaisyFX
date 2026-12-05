@@ -19,12 +19,13 @@ Hold detection uses 1000 ms. A recognized hold suppresses the subsequent ordinar
 | `ParameterKind` | VALUE, ENUM, TIME or INTEGER: interpretation, formatting and edit semantics |
 | `ControlBinding` | NONE, POTENTIOMETER, ENCODER or BUTTON: physical event source |
 | `GetIndex()` | Physical index within the binding's control space |
+| ID | Stable identifier given to `AddParameter(id, param)`, unique within the effect; used by presets and the control protocol |
 | `displayIndex` | -2 auto-assigned by `AddParameter()`, -1 hidden, otherwise zero-based parameter row |
 | `MacroRole` | MIX, DEPTH, RATE, FEEDBACK, SUBDIVISION or NONE; primary flag selects the macro-controlled instance |
 
 Kind and binding are independent. Continuous values support ranges, curves and accelerated stepping; enums store option indices as floats, support wrap policy and include boolean toggles as two-option enums. Integers round to whole values. `TimeParameter` stores milliseconds, derives time/BPM display mode from a linked `EnumParameter` (index 1 means tempo), and supports BPM-aware stepping. An unlinked time parameter stays in time mode; link a toggle when tempo mode is intended.
 
-Use `ApplyPotCurve()` for supported tapers. Names, units, display order and physical binding are distinct from serialized position; presets store only the latter's raw value. Parameter display callbacks update only visible rows, with `Perspective` adding one to reserve the title row.
+Use `ApplyPotCurve()` for supported tapers. Names, units, display order and physical binding are distinct from the parameter's ID; presets store only the ID and the raw value. Display names carry a control label such as `K1 ` or `E2 `; `GetPlainName()` strips it for the control app. Enum options that are display-font glyphs (the tempo subdivisions) also have plain-text labels (`SetOptionLabels()`). Parameter display callbacks update only visible rows, with `Perspective` adding one to reserve the title row.
 
 Knobs 1..5 conventionally map to Mix, Depth, Rate, Feedback and Subdivision. Tagged primary macro parameters use pickup: the pot must approach within 0.1 of the stored normalized value before taking control. Effect/preset changes re-arm pickup. The role-to-knob pairing is a convention in effect initialization, not a type-enforced lookup. Knob 6 and expression may have effect-specific roles.
 

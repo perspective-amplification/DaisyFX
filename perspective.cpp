@@ -8,6 +8,7 @@
 #include "parameters/timeparameter.h"
 #include "effects/effectfactory.h"
 #include "core/link/log.h"
+#include "core/describe/description.h"
 #include <cmath>
 #include <cstring>
 
@@ -86,6 +87,9 @@ void Perspective::Init() {
 
     LoadPresetsFromFlash();
 
+    // Effect messages from the control app, handled in Exec() via ServiceLink()
+    hardware.GetLink().SetMessageHandler(this);
+
     // Initialize perspective-specific UI elements
     RegisterEventListeners();
 
@@ -133,6 +137,83 @@ void Perspective::Exec() {
         hardware.ServiceLink();
     }
 }     
+// ---------------------------------------------------------------------------
+// Control app messages (docs/protocol.md). Runs in the foreground from
+// ServiceLink(), like the UI, so it can read effects and parameters directly.
+
+namespace {
+
+uint16_t ReadU16(const uint8_t* p) {
+    return static_cast<uint16_t>(p[0] | (p[1] << 8));
+}
+
+uint8_t ModeCode(PerspectiveMode mode) {
+    switch (mode) {
+        case PerspectiveMode::EFFECT:   return 0;
+        case PerspectiveMode::PRESET:   return 1;
+        case PerspectiveMode::TUNER:    return 2;
+        case PerspectiveMode::SETTINGS: return 3;
+    }
+    return 0;
+}
+
+} // namespace
+
+bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_t seq,
+                                const uint8_t* payload, size_t len) {
+    using link::MessageType;
+    static uint8_t reply[link::kMaxPayload];
+    size_t replyLen = 0;
+    MessageType replyType = MessageType::Ack;
+
+    switch (type) {
+        case MessageType::GetState: {
+            if (len != 0) break;
+            uint8_t flags = 0;
+            if (bypassMode_) flags |= 0x01;
+            if (mode_ == PerspectiveMode::PRESET && presetMuted_) flags |= 0x02;
+            if (metronomeEnabled_) flags |= 0x04;
+            if (volumeMode_) flags |= 0x08;
+            reply[0] = ModeCode(mode_);
+            reply[1] = currentEffect_ && currentEffectIndex_ < 0xFF
+                ? static_cast<uint8_t>(currentEffectIndex_) : describe::kNoIndex;
+            reply[2] = static_cast<uint8_t>(currentPresetSlot_);
+            reply[3] = flags;
+            replyLen = 4;
+            replyType = MessageType::State;
+            break;
+        }
+        case MessageType::ListEffects:
+            if (len != 1) break;
+            replyLen = describe::WriteEffectList(effects_, payload[0], reply, sizeof(reply));
+            replyType = MessageType::EffectList;
+            break;
+        case MessageType::DescribeEffect:
+        case MessageType::GetValues: {
+            if (len != 3 || payload[0] >= effects_.size()) break;
+            Effect* effect = effects_[payload[0]];
+            uint16_t start = ReadU16(payload + 1);
+            if (type == MessageType::DescribeEffect) {
+                replyLen = describe::WriteDescription(effect, payload[0], start, reply, sizeof(reply));
+                replyType = MessageType::EffectDescription;
+            } else {
+                replyLen = describe::WriteValues(effect, payload[0], start, reply, sizeof(reply));
+                replyType = MessageType::Values;
+            }
+            break;
+        }
+        default:
+            return false;
+    }
+
+    if (replyLen == 0) {
+        link.SendError(link::ErrorCode::BadPayload, static_cast<uint8_t>(type), seq);
+    } else {
+        link.Send(replyType, seq, reply, replyLen);
+    }
+    return true;
+}
+
 void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
     float ledPulseBrightness = 0.0f;
 
@@ -1133,16 +1214,7 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     }
     presetEffect->OnSelected();
     
-    // Restore parameter values by ID. A parameter the preset does not mention
-    // (added after it was saved) takes its default; unknown IDs are ignored.
-    for (size_t i = 0; i < presetEffect->GetParameterCount(); i++) {
-        EffectParameter* p = presetEffect->GetParameter(i);
-        if (p) p->SetValue(p->GetDefault());
-    }
-    for (size_t i = 0; i < preset.paramCount && i < PRESET_MAX_PARAMS; i++) {
-        EffectParameter* p = presetEffect->FindParameterById(preset.params[i].id);
-        if (p) p->SetValue(preset.params[i].value);
-    }
+    ApplyPresetValues(preset, presetEffect);
     
     presetEffect->SetMetronomeEnabled(metronomeEnabled_);
     presetEffect->SetMetronomeLevel(metronomeLevel_);

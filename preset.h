@@ -8,6 +8,8 @@
 
 namespace perspective {
 
+class Effect;
+
 static constexpr size_t PRESET_COUNT = 16;
 static constexpr size_t PRESET_MAX_PARAMS = 16;
 static constexpr size_t PRESET_NAME_LEN = 24;
@@ -31,6 +33,12 @@ struct PresetData {
     uint8_t paramCount;
     PresetParamData params[PRESET_MAX_PARAMS];
 };
+
+// Sets an effect's parameters from a preset, by ID. A parameter the preset
+// does not mention (added after it was saved) takes its default; IDs the
+// effect does not have are ignored. The caller checks the effect key and
+// schema version first.
+void ApplyPresetValues(const PresetData& preset, Effect* effect);
 
 class PresetBank {
 public:
