@@ -26,6 +26,7 @@ For code changes, build both variants when shared code changes, and report exact
 ## Invariants to protect
 
 - Audio runs in the libDaisy callback; controls and event dispatch run in the foreground `Perspective::Exec()`. `UPDATE_RATE` is a nominal configuration value, not proof of a timer-driven control loop.
+- Log with `perspective::logging` (`core/link/log.h`), never libDaisy's `PrintLine`/`StartLog`: the control link must be the only writer to the USB port.
 - Keep callback work bounded. Do not add allocation, display calls, logging, flash writes or blocking work to audio processing. Existing `CompoundEffect::EnsureBufferSize()` can allocate above its 128-sample capacity; preserve or improve this deliberately rather than copying it as a pattern.
 - Foreground code and audio share state and DSP objects. `switchingEffect_` is a plain flag, not a general synchronization mechanism. Do not assume an `Update()` call is atomic or that marking fields `volatile` solves synchronization.
 - Stereo effects must maintain appropriate independent channel state or intentionally linked stereo state. The base `Effect::ProcessStereo()` calls mono processing twice on the same object and is unsafe for ordinary stateful mono implementations.
@@ -46,6 +47,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Parameter semantics | `parameters/` |
 | Preset RAM model | `preset.h/.cpp` |
 | Platform and build selection | `platform.h`, `Makefile` |
+| Control link (USB), logging, firmware version | `core/link/`, `docs/protocol.md`, `version.cpp` |
 
 ## Targeted syntax checks
 

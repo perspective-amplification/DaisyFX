@@ -4,13 +4,13 @@
 #define PERSPECTIVE_HARDWARE_H
 
 #include "daisy_seed.h"
-#include "hid/logger.h"
 #include <vector>
 
 #include "hardware_pins.h"
 #include "ui/knob.h"
 #include "ui/switch.h"
 #include "ui/encoder.h"
+#include "core/link/link.h"
 
 using namespace daisy;
 
@@ -111,9 +111,15 @@ namespace perspective {
         void ShowTunerOverlay(const char* noteName, int octave, float centsOffset, float frequency, float referenceFrequency, bool signalDetected);
         void HideTunerOverlay();
 
+        // Control link on the built-in USB port. Service it from the
+        // foreground loop; it never blocks.
+        link::Link& GetLink();
+        void ServiceLink();
+
     protected:
         void InitControls();
         void InitGFX2Display();
+        void InitLink();
 
         bool boost = true;
         bool processing = false;

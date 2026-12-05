@@ -6,6 +6,7 @@
 #include <vector>
 #include "../platform.h"
 #include "effect.h"
+#include "../core/link/log.h"
 
 // Include all effect types
 #include "autowaheffect.h"
@@ -43,7 +44,7 @@ namespace perspective {
 inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     if (!effects) return;
 
-    Hardware::PrintLine("Populating effects...");
+    logging::Info("Populating effects...");
     
     // Add delay effect
     DelayEffect* delayEffect = new DelayEffect();
@@ -157,7 +158,7 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     sandmanEffect->Init(sampleRate);
     effects->push_back(sandmanEffect);
 
-    Hardware::PrintLine("Done populating effects.");
+    logging::Info("Done populating effects.");
 }
 
 } // namespace perspective
