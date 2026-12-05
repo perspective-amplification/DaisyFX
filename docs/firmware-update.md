@@ -36,6 +36,7 @@ The Pages site is rebuilt from all published releases:
 
 | Path | Contents |
 | --- | --- |
+| `/` | Landing page (`tools/site/index.html`) listing the releases |
 | `firmware/index.json` | Release index, newest first |
 | `firmware/<version>/` | That release's files |
 | `link-test/` | The test page, which can update a pedal without a local server |

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Oliver Gardiner -->
+<!--
+  Landing page for the DaisyFX GitHub Pages site, published by
+  .github/workflows/release.yml. Lists the releases in firmware/index.json.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaisyFX firmware</title>
+<style>
+  :root { color-scheme: light dark; --muted: #888; --border: #8884; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; padding: 24px 16px; max-width: 760px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; }
+  .lead { color: var(--muted); margin: 0 0 20px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-weight: 600; }
+  td.muted, .muted { color: var(--muted); }
+  code { font: 13px ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<h1>DaisyFX firmware</h1>
+<p class="lead">Firmware for the Perspective Amplification Daisy Seed effects pedal, stereo and amp platforms.</p>
+
+<h2>Update a pedal</h2>
+<p>Open the <a href="link-test/">update and test page</a> in Chrome or Edge, connect to the pedal over USB, choose <b>Latest release</b>, then <b>Update pedal</b>. On Windows, install the WinUSB driver for the pedal's update mode first. See the <a href="https://github.com/perspective-amplification/DaisyFX/blob/main/docs/firmware-update.md">firmware update guide</a> for the driver step and for recovery.</p>
+
+<h2>Releases</h2>
+<div id="releases" class="muted">Loading...</div>
+
+<h2>Source and licences</h2>
+<p>DaisyFX is free software under the GNU General Public License, version 3 or later. Source: <a href="https://github.com/perspective-amplification/DaisyFX">perspective-amplification/DaisyFX</a>. Each release includes a <code>NOTICE.txt</code> with the licences of the components and fonts in the firmware.</p>
+
+<script>
+"use strict";
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  for (const c of children) node.append(c);
+  return node;
+}
+
+function link(href, text) { return el("a", { href }, text); }
+
+async function showReleases() {
+  const box = document.getElementById("releases");
+  try {
+    const response = await fetch("firmware/index.json", { cache: "no-cache" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const index = await response.json();
+    if (!index.releases?.length) { box.textContent = "No releases yet."; return; }
+
+    const table = el("table", {},
+      el("tr", {}, el("th", {}, "Version"), el("th", {}, "Date"), el("th", {}, "Downloads"), el("th", {}, "")));
+    index.releases.forEach((release, i) => {
+      const files = el("td");
+      for (const f of release.files) {
+        files.append(link(`firmware/${f.url}`, f.platform), " ",
+                     el("span", { class: "muted" }, `(${Math.round(f.size / 1024)} KB)`), el("br"));
+      }
+      table.append(el("tr", {},
+        el("td", {}, release.version + (i === 0 ? " (latest)" : "")),
+        el("td", { class: "muted" }, release.date),
+        files,
+        el("td", {}, link(`firmware/${release.notice_url}`, "Notices"), el("br"), link(release.source_url, "Source"))));
+    });
+    box.className = "";
+    box.replaceChildren(table, el("p", { class: "muted" },
+      "SHA-256 hashes are in ", link("firmware/index.json", "index.json"), "."));
+  } catch (err) {
+    box.textContent = `Could not load the release list (${err.message}).`;
+  }
+}
+
+showReleases();
+</script>
+</body>
+</html>
