@@ -7,6 +7,7 @@
 #include "parameters/enumparameter.h"
 #include "parameters/timeparameter.h"
 #include "effects/effectfactory.h"
+#include "core/link/log.h"
 #include <cmath>
 #include <cstring>
 
@@ -75,6 +76,12 @@ Perspective::~Perspective() {
 void Perspective::Init() {
     hardware.Init(GetEventHandler());
 
+    // Before restarting into the bootloader for a firmware update, stop
+    // effect processing so the restart does not cut off a half-updated effect.
+    hardware.GetLink().SetBeforeBootloader([](void* context) {
+        static_cast<Perspective*>(context)->switchingEffect_ = true;
+    }, this);
+
     LoadEffects(); // Load effects before registering listeners so we can populate effect selection menu
 
     LoadPresetsFromFlash();
@@ -121,6 +128,9 @@ void Perspective::Exec() {
         if (volumeMode_) {
             UpdateVolumeLevel();
         }
+
+        // Control link: runs in every mode, including the tuner.
+        hardware.ServiceLink();
     }
 }     
 void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
@@ -1277,7 +1287,7 @@ void Perspective::LoadPresetsFromFlash() {
         // factory presets we ship.
         presetBank_.Clear();
         SeedFactoryPresets();
-        Hardware::PrintLine("Presets: no valid flash data, seeded factory presets.");
+        logging::Info("Presets: no valid flash data, seeded factory presets.");
         return;
     }
 
@@ -1290,7 +1300,7 @@ void Perspective::LoadPresetsFromFlash() {
             presetBank_.ClearSlot(i);
         }
     }
-    Hardware::PrintLine("Presets: loaded from flash.");
+    logging::Info("Presets: loaded from flash.");
 }
 
 // Populate the factory presets. Each entry captures an effect's own default
@@ -1359,5 +1369,5 @@ void Perspective::SavePresetsToFlash() {
     hardware.qspi_config.mode = QSPIHandle::Config::Mode::MEMORY_MAPPED;
     hardware.qspi.Init(hardware.qspi_config);
 
-    Hardware::PrintLine("Presets: saved to flash.");
+    logging::Info("Presets: saved to flash.");
 }

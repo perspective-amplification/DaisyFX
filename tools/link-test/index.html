@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Oliver Gardiner -->
+<!--
+  Minimal test page for the DaisyFX control link (docs/protocol.md).
+  Web Serial needs Chrome or Edge and a secure context, so serve it locally:
+    python -m http.server 8000 --bind 127.0.0.1 --directory tools/link-test
+  then open http://localhost:8000/
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaisyFX link test</title>
+<style>
+  :root { color-scheme: light dark; --muted: #888; --border: #8884; --err: #d33; --warn: #c80; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 16px; max-width: 960px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  button, select { font: inherit; padding: 4px 10px; }
+  #status { color: var(--muted); }
+  table { border-collapse: collapse; margin-bottom: 12px; }
+  td { padding: 2px 12px 2px 0; vertical-align: top; }
+  td:first-child { color: var(--muted); }
+  #log { border: 1px solid var(--border); height: 360px; overflow-y: auto; padding: 6px;
+         font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+  .lvl-0 { color: var(--err); } .lvl-1 { color: var(--warn); } .lvl-3 { color: var(--muted); }
+  .sys { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<h1>DaisyFX link test</h1>
+
+<div class="row">
+  <button id="connect">Connect</button>
+  <button id="disconnect" disabled>Disconnect</button>
+  <span id="status">Not connected</span>
+</div>
+
+<table>
+  <tr><td>Firmware</td><td id="fw">-</td></tr>
+  <tr><td>Platform</td><td id="platform">-</td></tr>
+  <tr><td>Bootloader</td><td id="bootloader">-</td></tr>
+  <tr><td>Protocol</td><td id="protocol">-</td></tr>
+</table>
+
+<div class="row">
+  <button id="ping" disabled>Ping</button>
+  <label>Log level
+    <select id="level" disabled>
+      <option value="0">Error</option>
+      <option value="1">Warning</option>
+      <option value="2" selected>Info</option>
+      <option value="3">Debug</option>
+    </select>
+  </label>
+  <button id="bootloaderBtn" disabled>Enter bootloader</button>
+  <button id="clear">Clear log</button>
+  <button id="selftest">Codec self-test</button>
+</div>
+
+<div id="log"></div>
+
+<script>
+"use strict";
+
+// ---- Protocol (docs/protocol.md) ----------------------------------------
+
+const PROTOCOL_VERSION = 1;
+const MAX_FRAME = 512;
+const T = {
+  HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
+  ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83, ERROR: 0xFF,
+};
+const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
+const ERROR_NAMES = { 1: "BAD_FRAME", 2: "TOO_LONG", 3: "UNKNOWN_TYPE", 4: "BAD_PAYLOAD", 5: "NOT_SUPPORTED" };
+const PLATFORMS = { 0: "unknown", 1: "stereo", 2: "amp" };
+const BOOTLOADERS = { 0: "none", 1: "Daisy, before v6", 2: "Daisy v6.0", 3: "Daisy v6.1 or later" };
+const LEVELS = ["E", "W", "I", "D"];
+
+function crc16(bytes) {
+  let crc = 0xFFFF;
+  for (const b of bytes) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) {
+      crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+    }
+  }
+  return crc;
+}
+
+function cobsEncode(data) {
+  const out = [0];
+  let codeIndex = 0, code = 1;
+  for (const b of data) {
+    if (b === 0) {
+      out[codeIndex] = code; code = 1; codeIndex = out.length; out.push(0);
+    } else {
+      out.push(b); code++;
+      if (code === 0xFF) { out[codeIndex] = code; code = 1; codeIndex = out.length; out.push(0); }
+    }
+  }
+  out[codeIndex] = code;
+  return Uint8Array.from(out);
+}
+
+// Returns null if malformed.
+function cobsDecode(data) {
+  const out = [];
+  let i = 0;
+  while (i < data.length) {
+    const code = data[i++];
+    if (code === 0) return null;
+    for (let j = 1; j < code; j++) {
+      if (i >= data.length || data[i] === 0) return null;
+      out.push(data[i++]);
+    }
+    if (code !== 0xFF && i < data.length) out.push(0);
+  }
+  return Uint8Array.from(out);
+}
+
+function encodeFrame(type, seq, payload = new Uint8Array(0)) {
+  const frame = new Uint8Array(payload.length + 4);
+  frame[0] = type; frame[1] = seq; frame.set(payload, 2);
+  const crc = crc16(frame.subarray(0, payload.length + 2));
+  frame[payload.length + 2] = crc & 0xFF;
+  frame[payload.length + 3] = crc >> 8;
+  const enc = cobsEncode(frame);
+  const out = new Uint8Array(enc.length + 1);
+  out.set(enc);
+  return out;
+}
+
+// Returns {type, seq, payload} or null.
+function decodeFrame(encoded) {
+  const f = cobsDecode(encoded);
+  if (!f || f.length < 4) return null;
+  const crc = f[f.length - 2] | (f[f.length - 1] << 8);
+  if (crc !== crc16(f.subarray(0, f.length - 2))) return null;
+  return { type: f[0], seq: f[1], payload: f.subarray(2, f.length - 2) };
+}
+
+const utf8 = new TextDecoder();
+
+function readString(p, pos) {
+  if (pos >= p.length) return [null, pos];
+  const len = p[pos];
+  return [utf8.decode(p.subarray(pos + 1, pos + 1 + len)), pos + 1 + len];
+}
+
+// ---- Connection ---------------------------------------------------------
+
+let port = null, reader = null, writer = null, readLoopDone = null;
+let seq = 0;
+const pending = new Map();   // seq -> {resolve, reject, timer}
+
+function nextSeq() { seq = seq % 255 + 1; return seq; }
+
+function request(type, payload, timeoutMs = 1000) {
+  const s = nextSeq();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(s);
+      reject(new Error(`${TYPE_NAMES[type]}: no reply within ${timeoutMs} ms`));
+    }, timeoutMs);
+    pending.set(s, { resolve, reject, timer });
+    writer.write(encodeFrame(type, s, payload)).catch(err => {
+      clearTimeout(timer); pending.delete(s); reject(err);
+    });
+  });
+}
+
+function handleFrame(frame) {
+  if (frame.type === T.LOG) {
+    const p = frame.payload;
+    const level = p[0];
+    const time = (p[1] | (p[2] << 8) | (p[3] << 16) | (p[4] << 24)) >>> 0;
+    const dropped = p[5] | (p[6] << 8);
+    if (dropped) addLine(`${dropped} log message(s) dropped`, "sys");
+    addLine(`${(time / 1000).toFixed(3).padStart(9)} ${LEVELS[level] ?? "?"} ${utf8.decode(p.subarray(7))}`, `lvl-${level}`);
+    return;
+  }
+  const waiter = pending.get(frame.seq);
+  if (frame.type === T.ERROR) {
+    const err = `${ERROR_NAMES[frame.payload[0]] ?? frame.payload[0]} for ${TYPE_NAMES[frame.payload[1]] ?? frame.payload[1]}`;
+    if (waiter && frame.seq !== 0) {
+      clearTimeout(waiter.timer); pending.delete(frame.seq); waiter.reject(new Error(err));
+    } else {
+      addLine(`Pedal reported ${err}`, "sys");
+    }
+    return;
+  }
+  if (waiter) {
+    clearTimeout(waiter.timer); pending.delete(frame.seq); waiter.resolve(frame);
+  } else {
+    addLine(`Unexpected ${TYPE_NAMES[frame.type] ?? frame.type} seq ${frame.seq}`, "sys");
+  }
+}
+
+async function readLoop() {
+  let chunk = [];
+  let badFrames = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const b of value) {
+        if (b !== 0) {
+          if (chunk.length < MAX_FRAME + 8) chunk.push(b);
+          continue;
+        }
+        if (chunk.length) {
+          const frame = decodeFrame(Uint8Array.from(chunk));
+          if (frame) handleFrame(frame);
+          else if (++badFrames <= 5) addLine("Discarded a corrupt frame (normal once after connecting)", "sys");
+        }
+        chunk = [];
+      }
+    }
+  } catch (err) {
+    addLine(`Read stopped: ${err.message}`, "sys");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function connect() {
+  if (!("serial" in navigator)) {
+    addLine("Web Serial is not available. Use Chrome or Edge, served from localhost.", "sys");
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+  } catch (err) {
+    addLine(`Could not open port: ${err.message}`, "sys");
+    port = null;
+    return;
+  }
+  reader = port.readable.getReader();
+  writer = port.writable.getWriter();
+  readLoopDone = readLoop();
+  setConnected(true);
+  port.addEventListener("disconnect", () => { addLine("Port disconnected", "sys"); teardown(); });
+
+  try {
+    const info = await request(T.HELLO, Uint8Array.of(PROTOCOL_VERSION & 0xFF, PROTOCOL_VERSION >> 8));
+    showInfo(info.payload);
+    setStatus("Connected");
+  } catch (err) {
+    setStatus(`Connected, but no INFO reply: ${err.message}`);
+  }
+}
+
+function showInfo(p) {
+  const version = p[0] | (p[1] << 8);
+  const [name, pos] = readString(p, 6);
+  const [fw] = readString(p, pos);
+  document.getElementById("fw").textContent = `${name} ${fw}`;
+  document.getElementById("platform").textContent = PLATFORMS[p[2]] ?? `unknown (${p[2]})`;
+  document.getElementById("bootloader").textContent = BOOTLOADERS[p[3]] ?? `unknown (${p[3]})`;
+  document.getElementById("protocol").textContent =
+    `${version}, max payload ${p[4] | (p[5] << 8)} bytes` +
+    (version !== PROTOCOL_VERSION ? ` (this page speaks ${PROTOCOL_VERSION})` : "");
+  bootloaderAvailable = p[3] !== 0;
+  document.getElementById("bootloaderBtn").disabled = !bootloaderAvailable;
+}
+
+let bootloaderAvailable = false;
+
+async function teardown() {
+  for (const [, w] of pending) { clearTimeout(w.timer); w.reject(new Error("disconnected")); }
+  pending.clear();
+  const p = port;
+  port = null;
+  try { await reader?.cancel(); } catch {}
+  try { await readLoopDone; } catch {}
+  try { writer?.releaseLock(); } catch {}
+  try { await p?.close(); } catch {}
+  reader = writer = readLoopDone = null;
+  setConnected(false);
+  setStatus("Not connected");
+}
+
+// ---- UI -------------------------------------------------------------------
+
+const logEl = document.getElementById("log");
+
+function addLine(text, cls) {
+  const atBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
+  const div = document.createElement("div");
+  div.textContent = text;
+  if (cls) div.className = cls;
+  logEl.appendChild(div);
+  while (logEl.childElementCount > 2000) logEl.firstChild.remove();
+  if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+}
+
+function setStatus(text) { document.getElementById("status").textContent = text; }
+
+function setConnected(on) {
+  document.getElementById("connect").disabled = on;
+  document.getElementById("disconnect").disabled = !on;
+  document.getElementById("ping").disabled = !on;
+  document.getElementById("level").disabled = !on;
+  document.getElementById("bootloaderBtn").disabled = !on || !bootloaderAvailable;
+  if (!on) {
+    for (const id of ["fw", "platform", "bootloader", "protocol"]) document.getElementById(id).textContent = "-";
+    bootloaderAvailable = false;
+  }
+}
+
+document.getElementById("connect").onclick = () => { setStatus("Connecting..."); connect(); };
+document.getElementById("disconnect").onclick = teardown;
+document.getElementById("clear").onclick = () => { logEl.textContent = ""; };
+
+document.getElementById("ping").onclick = async () => {
+  const payload = crypto.getRandomValues(new Uint8Array(16));
+  const t0 = performance.now();
+  try {
+    const pong = await request(T.PING, payload);
+    const same = pong.type === T.PONG && pong.payload.length === payload.length &&
+                 pong.payload.every((b, i) => b === payload[i]);
+    addLine(`Ping: ${(performance.now() - t0).toFixed(1)} ms${same ? "" : " (PAYLOAD MISMATCH)"}`, "sys");
+  } catch (err) { addLine(`Ping failed: ${err.message}`, "sys"); }
+};
+
+document.getElementById("level").onchange = async (e) => {
+  try { await request(T.SET_LOG_LEVEL, Uint8Array.of(Number(e.target.value))); }
+  catch (err) { addLine(`Set log level failed: ${err.message}`, "sys"); }
+};
+
+document.getElementById("bootloaderBtn").onclick = async () => {
+  if (!confirm("Restart the pedal into the bootloader? Audio stops until it is programmed or power-cycled.")) return;
+  try {
+    await request(T.ENTER_BOOTLOADER);
+    addLine("Pedal acknowledged; restarting into the bootloader.", "sys");
+  } catch (err) { addLine(`Enter bootloader failed: ${err.message}`, "sys"); }
+};
+
+// Checks this page's codec against reference frames printed by the
+// firmware's host tests (tests/host/linktests.cpp).
+document.getElementById("selftest").onclick = () => {
+  const hex = a => Array.from(a, b => b.toString(16).padStart(2, "0")).join(" ");
+  const cases = [
+    ["HELLO", encodeFrame(T.HELLO, 1, Uint8Array.of(1, 0)), "04 01 01 01 03 75 f6 00"],
+    ["PING", encodeFrame(T.PING, 2, Uint8Array.of(0, 1, 0)), "03 02 02 02 01 03 d6 8b 00"],
+    ["ENTER_BOOTLOADER", encodeFrame(T.ENTER_BOOTLOADER, 3), "05 03 03 3f 78 00"],
+  ];
+  let ok = crc16(new TextEncoder().encode("123456789")) === 0x29B1;
+  for (const [name, got, want] of cases) {
+    const pass = hex(got) === want;
+    ok &&= pass;
+    const back = decodeFrame(got.subarray(0, got.length - 1));
+    ok &&= back !== null;
+    if (!pass) addLine(`Self-test ${name}: got ${hex(got)}, want ${want}`, "sys");
+  }
+  for (const len of [0, 1, 253, 254, 255, 508]) {
+    const data = crypto.getRandomValues(new Uint8Array(len));
+    const back = cobsDecode(cobsEncode(data));
+    ok &&= back && back.length === len && back.every((b, i) => b === data[i]);
+  }
+  addLine(`Codec self-test ${ok ? "passed" : "FAILED"}`, "sys");
+  return ok;
+};
+</script>
+</body>
+</html>

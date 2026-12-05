@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Oliver Gardiner
+#ifndef PERSPECTIVE_CORE_LINK_PROTOCOL_H
+#define PERSPECTIVE_CORE_LINK_PROTOCOL_H
+
+// Constants for the control protocol. docs/protocol.md is the reference;
+// keep the two in step.
+
+#include <cstddef>
+#include <cstdint>
+
+namespace perspective {
+namespace link {
+
+constexpr uint16_t kProtocolVersion = 1;
+
+// Decoded frame: type, seq, payload, crc16.
+constexpr size_t kFrameOverhead = 4;
+constexpr size_t kMaxPayload    = 508;
+constexpr size_t kMaxFrame      = kMaxPayload + kFrameOverhead;
+
+// COBS adds one byte per started 254-byte block (at least one), plus the
+// trailing 0x00 delimiter.
+constexpr size_t CobsMaxEncodedSize(size_t decoded) {
+    return decoded + decoded / 254 + 1;
+}
+constexpr size_t kMaxEncodedFrame = CobsMaxEncodedSize(kMaxFrame) + 1;
+
+enum class MessageType : uint8_t {
+    // App to pedal
+    Hello           = 0x01,
+    Ping            = 0x02,
+    EnterBootloader = 0x03,
+    SetLogLevel     = 0x04,
+
+    // Pedal to app
+    Ack   = 0x80,
+    Info  = 0x81,
+    Pong  = 0x82,
+    Log   = 0x83,
+    Error = 0xFF,
+};
+
+enum class ErrorCode : uint8_t {
+    BadFrame     = 1,
+    TooLong      = 2,
+    UnknownType  = 3,
+    BadPayload   = 4,
+    NotSupported = 5,
+};
+
+enum class LogLevel : uint8_t {
+    Error = 0,
+    Warn  = 1,
+    Info  = 2,
+    Debug = 3,
+};
+constexpr uint8_t kLogLevelCount = 4;
+
+enum class Platform : uint8_t {
+    Unknown = 0,
+    Stereo  = 1,
+    Amp     = 2,
+};
+
+enum class BootloaderVersion : uint8_t {
+    None   = 0,
+    PreV6  = 1,
+    V6_0   = 2,
+    V6_1Up = 3,
+};
+
+} // namespace link
+} // namespace perspective
+
+#endif // PERSPECTIVE_CORE_LINK_PROTOCOL_H

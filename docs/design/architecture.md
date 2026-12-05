@@ -13,18 +13,20 @@ Perspective runs on Daisy Seed using libDaisy, DaisySP (including LGPL component
 | `Effect`, `TempoEffect`, `CompoundEffect` | DSP contracts, shared timing features and child effect composition |
 | `EffectParameter` subclasses | Values, ranges, formatting, stepping and physical control bindings |
 | `PresetBank` | Fixed-capacity in-memory preset data; no hardware access |
+| `core/link` | Control link on the built-in USB port: framing, core messages and levelled logging ([protocol](../protocol.md)). Independent of `Perspective`; intended to move to a shared Core library |
 
 ## Startup
 
 `Perspective` construction creates global settings parameters and assigns the global callback bridge `g_perspective`. `Init()` initializes hardware, populates and initializes the factory effect vector, creates the separate tuner and optional amp cab simulator, installs effect display callbacks and selects effect zero. It then loads flash presets (or seeds defaults), registers UI listeners and starts audio.
 
-`Hardware::Init()` initializes Daisy Seed with boost enabled, logging, graphics and controls, then waits one second. ADC starts during control initialization. The application does not explicitly set sample rate or block size: the vendored Daisy Seed configuration supplies 48 kHz and 48 samples per block (a nominal 1 ms audio callback interval).
+`Hardware::Init()` initializes Daisy Seed with boost enabled, the control link (USB serial and logging), graphics and controls, then waits one second. ADC starts during control initialization. The application does not explicitly set sample rate or block size: the vendored Daisy Seed configuration supplies 48 kHz and 48 samples per block (a nominal 1 ms audio callback interval).
 
 ## Execution contexts
 
 | Context | Work |
 | --- | --- |
-| Foreground `Exec()` | Poll controls, drain events, service deferred preset saves, update expression volume |
+| Foreground `Exec()` | Poll controls, drain events, service deferred preset saves, update expression volume, service the control link (in every mode, including the tuner) |
+| USB interrupt | Copy received control-link bytes into a lock-free ring buffer; nothing else |
 | Tuner foreground branch | Raw switch-1 exit polling and display updates every 100 ms; ordinary controls/event dispatch are skipped |
 | Audio callback | Route buffers, run selected DSP/tuner/cab processing, apply mono fold-down and expression gain, set LED brightness targets |
 
@@ -43,3 +45,11 @@ Foreground listeners write parameter values and call DSP `Update()` while the au
 ## Change boundaries
 
 Add physical hardware behaviour in `Hardware`/`ui`, parameter semantics in `parameters`, and signal processing in `effects`. Keep mode and top-level routing policy in `Perspective` unless deliberately extracting a tested subsystem. Update the design documents when changing these boundaries.
+
+## Control link and logging
+
+The control link (`core/link/`) is the only writer to the Seed's built-in USB port. Do not call libDaisy's `DaisySeed::Print`/`PrintLine`/`StartLog`: they write to the same port outside the link, and the libDaisy logger blocks once a host has read from it. Log with `perspective::logging::Error/Warn/Info/Debug` instead, from the foreground only.
+
+The link never blocks. It sends nothing until the app sends a valid frame; until then, log messages wait in a 2 KB buffer and later ones are dropped and counted. Transmit data passes through a 4 KB queue and two 512-byte staging buffers, so a buffer is never changed while USB reads it. If a transfer cannot start for 250 ms, or USB is no longer configured, the link discards its queue and waits for the app again. The link's buffers (about 10 KB) are static, in DTCM, rather than in the stack-resident `Perspective`.
+
+On `ENTER_BOOTLOADER` the link calls back into `Perspective`, which sets `switchingEffect_` (input passes through unprocessed), then restarts into the Daisy bootloader with `System::ResetToBootloader(DAISY_INFINITE_TIMEOUT)` once the reply has been sent (50-500 ms).

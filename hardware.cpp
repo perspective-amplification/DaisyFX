@@ -3,6 +3,10 @@
 #include "hardware.h"
 #include "ui/ui.h"
 #include "ui/knob.h"
+#include "core/link/log.h"
+#include "core/link/usbport.h"
+#include "platform.h"
+#include "version.h"
 
 #include "cDisplay.h"
 #include "fonts/font_body_14.h"
@@ -27,6 +31,13 @@ DECLARE_LAYER(ParamLayer_8,220,32)
 DECLARE_LAYER(ParamLayer_9,220,32)
 DECLARE_LAYER(TunerOverlay,240,320)
 
+namespace {
+// Static rather than members: Perspective (and so Hardware) lives on the
+// stack, and the link holds about 10 KB of buffers.
+link::UsbPort g_usbPort;
+link::Link    g_link;
+}
+
 Hardware::Hardware() {}
 
 Hardware::~Hardware() {}
@@ -36,7 +47,7 @@ void Hardware::Init(UIEventHandler* eventHandler)
     eventHandler_ = eventHandler;
     DaisySeed::Init(boost);
 
-    StartLog(false);
+    InitLink();
 
     InitGFX2Display();
    
@@ -44,7 +55,35 @@ void Hardware::Init(UIEventHandler* eventHandler)
 
     System::Delay(1000); // Allow time for everything to settle
 
-    PrintLine("Tick Frequency: %d Hz", System::GetTickFreq());
+    logging::Info("%s %s", kFirmwareName, kFirmwareVersion);
+    logging::Info("Tick frequency: %lu Hz", static_cast<unsigned long>(System::GetTickFreq()));
+}
+
+void Hardware::InitLink()
+{
+    link::DeviceInfo info;
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+    info.platform = link::Platform::Amp;
+#else
+    info.platform = link::Platform::Stereo;
+#endif
+    info.bootloader = link::UsbPort::GetBootloaderVersion();
+    info.name       = kFirmwareName;
+    info.version    = kFirmwareVersion;
+
+    g_link.Init(&g_usbPort, &g_usbPort, info);
+    g_usbPort.Init(&g_link);
+    logging::SetLink(&g_link);
+}
+
+link::Link& Hardware::GetLink()
+{
+    return g_link;
+}
+
+void Hardware::ServiceLink()
+{
+    g_link.Service();
 }
 
 void Hardware::ProcessControls() {
@@ -241,7 +280,7 @@ void Hardware::InitControls()
     trueBypass.Init(TRUE_BYPASS_PIN, GPIO::Mode::OUTPUT);
     trueBypass.Write(true); // Start with true bypass off
 
-    PrintLine("Starting ADC");
+    logging::Info("Starting ADC");
     adc.Start();
 
     // No Midi controls for now

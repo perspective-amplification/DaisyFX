@@ -11,6 +11,8 @@ make PLATFORM=amp
 
 `PLATFORM` defaults to stereo and accepts only stereo or amp. `platform.h` requires exactly one build define; its IntelliSense-only fallback must not be used to select actual firmware. Build outputs are `build-stereo/Perspective.*` and `build-amp/Perspective.*`. The Makefile re-invokes itself with a command-line `BUILD_DIR` so the included libDaisy core rules cannot overwrite it. Avoid manually sharing one object directory between platforms.
 
+The Makefile passes `git describe --tags --always --dirty` to `version.cpp`, which it rebuilds on every build; the result is reported to the control app as the firmware version, after the release number in `version.cpp`. As a result, every build relinks.
+
 The application uses C++20, `-O3`, no RTTI and no exceptions. Application and graphics sources are explicitly enumerated. `libs` builds libDaisy, DaisySP and DaisySP-LGPL; dependency sub-makes pin their own `BUILD_DIR=build` rather than inheriting the platform directory.
 
 VS Code defines separate platform tasks, with amp as its default build. Some ancillary dependency tasks still use sibling paths (`../libDaisy`, `../DaisySP`) rather than the paths used by the Makefile; use the Makefile as the build authority.
@@ -32,7 +34,7 @@ These are hardware-changing commands, not verification steps. Enter the installe
 
 ## Validation strategy
 
-There is no application-owned test target or test suite in this source tree. For shared code changes, build both platform variants and inspect compiler/linker diagnostics and memory usage. Do not infer audio quality or timing safety from successful compilation. Documentation-only work should check paths, links and agreement with source without adding implementation-mirroring tests.
+Host tests cover the control link's pure logic (COBS, CRC, framing, connection and message handling): `tests/host/linktests.cpp`. Build commands for g++ and MSVC are at the top of that file; it needs no Daisy headers. There is no other application-owned test suite in this source tree. For shared code changes, build both platform variants and inspect compiler/linker diagnostics and memory usage. Do not infer audio quality or timing safety from successful compilation. Documentation-only work should check paths, links and agreement with source without adding implementation-mirroring tests.
 
 | Area changed | Useful hardware checks |
 | --- | --- |
@@ -42,9 +44,20 @@ There is no application-owned test target or test suite in this source tree. For
 | Modes | Tuner exit; preset entry/restore; empty-slot mute; settings apply-on-exit; bypass relay interaction |
 | Expression | Calibrated sweep; insertion; volume mode eligibility; change to wah/expression effects |
 | Persistence | Save/overwrite/delete; restart; invalid version; unchanged old preset layout |
+| Control link | Connect from `tools/link-test`; version and platform shown; logs stream; ping; bootloader entry and recovery; audio and controls unaffected while connected, during a preset save and after closing the page |
 | Timing/resources | Worst-case compound CPU load; rapid edits and switching; flash save under audio; pool exhaustion and memory fit |
 
 For persistence format changes, add meaningful host tests for bounds, invalid fields and migration, then validate power interruption/recovery on a controlled test device. Keep board-specific tests explicit about hardware revision and build variant.
+
+## Control link test page
+
+`tools/link-test/index.html` connects over Web Serial (Chrome or Edge) and shows firmware information and live logs, pings, sets the log level and enters the bootloader. Web Serial needs a secure context, so serve it locally:
+
+```sh
+python -m http.server 8000 --bind 127.0.0.1 --directory tools/link-test
+```
+
+Then open `http://localhost:8000/`. Its **Codec self-test** checks the page's encoder against the reference frames printed by the host tests.
 
 ## Documentation review environment
 
