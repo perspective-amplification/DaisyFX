@@ -48,7 +48,7 @@ else
 
 # Firmware build identifier, reported to the control app (see version.cpp).
 # The escaped quotes work whether make runs commands through sh or cmd.
-PERSPECTIVE_GIT_DESCRIBE := $(strip $(shell git describe --tags --always --dirty))
+PERSPECTIVE_GIT_DESCRIBE := $(strip $(shell git describe --tags --match "v*" --always --dirty))
 C_DEFS += -DFIRMWARE_GIT_DESCRIBE=\"$(or $(PERSPECTIVE_GIT_DESCRIBE),unknown)\"
 
 # Library Locations

@@ -17,6 +17,10 @@ Pinned commits above are those used by the previous DaisyPlatform repository. Th
 
 Removed since the DaisyPlatform repository: NeuralAmpModelerCore, cycfi/q, cycfi/infra, CloudSeedCore and DaisyCloudSeed (none were linked into the build).
 
+## Browser tools
+
+`tools/link-test/vendor/webdfu/` holds `dfu.js` and `dfuse.js` from [webdfu](https://github.com/devanlai/webdfu) (ISC, Copyright 2016 Devan Lai), commit `56d5d1d961587aca381a1ce97acbc8ff5d807acd`, with one bug fix recorded in its README. They run in the browser and are not part of the firmware.
+
 ## Fonts
 
 The display uses bitmap-font headers generated from outline fonts and stored in `fonts/` (see [fonts/README.md](../fonts/README.md)). Record each font used, its licence and its source here when the headers are added:

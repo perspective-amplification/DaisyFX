@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds and publishes DaisyFX firmware (docs/firmware-update.md).
+#
+# Push a tag vMAJOR.MINOR.PATCH to build both platforms, create the GitHub
+# release and republish the Pages site. Run the workflow by hand to republish
+# the Pages site from the existing releases without building.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0   # git describe needs the tags
+
+      - uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: "15.2.Rel1"
+
+      - name: Build
+        run: |
+          make PLATFORM=stereo
+          make PLATFORM=amp
+
+      - name: Prepare release files
+        run: >
+          python3 tools/release/make_release.py release
+          --version "$GITHUB_REF_NAME" --out dist
+          --bin stereo=build-stereo/Perspective.bin
+          --bin amp=build-amp/Perspective.bin
+          --source-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/"$GITHUB_REF_NAME"/*
+          --verify-tag --title "DaisyFX $GITHUB_REF_NAME"
+          --notes "Firmware for the stereo and amp platforms. Update from the control app, or see docs/firmware-update.md."
+
+  pages:
+    needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download all releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/firmware
+          for tag in $(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName'); do
+            case "$tag" in
+              v*.*.*) gh release download "$tag" --dir "site/firmware/$tag" ;;
+            esac
+          done
+
+      - name: Write release index
+        run: python3 tools/release/make_release.py index --dir site/firmware
+
+      - name: Add the test page
+        run: cp -r tools/link-test site/link-test
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -72,7 +72,7 @@ The pedal always replies with `INFO`, whatever version the app gives, so the app
 | firmware name length | u8 | |
 | firmware name | string | Identifies the firmware project, for example `DaisyFX` |
 | firmware version length | u8 | |
-| firmware version | string | Release version and build identifier, for example `0.1.0+pre-usb-control-3-g1a2b3c4-dirty` |
+| firmware version | string | `v0.2.0` for a release; a development build adds the build, for example `v0.2.0-3-g1a2b3c4-dirty` ([versions](firmware-update.md#versions)) |
 
 Apps must ignore any bytes after the fields they know.
 
@@ -82,7 +82,7 @@ Apps must ignore any bytes after the fields they know.
 
 ### `ENTER_BOOTLOADER` (0x03)
 
-No payload. If a Daisy bootloader is present, the pedal stops effect processing, replies `ACK`, and within about half a second restarts into the bootloader's update (DFU) mode. On bootloader v6 or later it stays in update mode until it is programmed or power-cycled; earlier bootloaders keep only their usual short update window. The serial port disappears when the pedal restarts.
+No payload. If a Daisy bootloader is present, the pedal stops effect processing, replies `ACK`, and within about half a second restarts into the bootloader's update (DFU) mode. On bootloader v6 or later it stays in update mode until it is programmed or power-cycled (on a pedal powered by both USB and a supply, that means disconnecting both); earlier bootloaders keep only their usual short update window. The serial port disappears when the pedal restarts.
 
 If there is no Daisy bootloader the pedal replies `ERROR` with `NOT_SUPPORTED`.
 

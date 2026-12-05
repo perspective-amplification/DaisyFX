@@ -10,6 +10,7 @@ Implementation baseline reviewed on 9 November 2026. These documents describe th
 | [Presets and storage](presets-and-storage.md) | Flash layout, compatibility and failure modes |
 | [Build and validation](build-and-validation.md) | Platforms, toolchain, programming and hardware checks |
 | [Control protocol](../protocol.md) | Messages between the firmware and the control app |
+| [Firmware update](../firmware-update.md) | Versions, releases, browser update, Windows driver and recovery |
 | [Roadmap](../../roadmap.md) | Uncommitted future work and open decisions |
 
 Some source comments predate current behaviour. In particular, use the actual callback for amp routing, listeners for encoder roles, and factory implementation for registration. The application source list and linker settings in `Makefile` determine what is actually built.
