@@ -29,7 +29,7 @@ Use a short-lived branch for each phase and merge it once it works on hardware. 
 - [ ] Define message framing, a protocol version and error replies.
 - [ ] Report firmware version and platform (stereo or amp).
 - [ ] Restart into the Daisy bootloader on request (see `System::ResetToBootloader` in libDaisy).
-- [ ] Decide how serial logging coexists with the protocol (`StartLog` is believed to use the same port).
+- [ ] Add a link layer (framing, TX queue, receive) as the only writer to the port, and a levelled logger that sends `log` messages through it. Buffer startup messages until the app connects.
 - [ ] Add a minimal test page, served from `localhost`.
 - [ ] Check physical access to the USB socket, and how USB power interacts with the pedal supply.
 
