@@ -60,7 +60,7 @@ Done when the page connects, reads the version and puts the pedal into bootloade
 #### 2. Firmware update from the app
 
 - [x] Prove DFU from the browser (WebUSB), including any Windows driver step. Implemented in `tools/link-test` and documented in `docs/firmware-update.md`. Checked on stereo hardware (December 2026): update from the page works, presets survive, and recovery works (unplug USB and the supply, then reconnect USB). Not yet checked: the documented Windows driver step on a fresh computer, and the amp build.
-- [ ] Publish versioned binaries for both platforms where the app can fetch them. Release workflow and Pages publishing are written but have not run yet: enable Pages, then push a `v*` tag.
+- [x] Publish versioned binaries for both platforms where the app can fetch them. Pushing a `v*` tag builds both platforms, creates the GitHub release and publishes the Pages site (landing page, `firmware/index.json`, binaries and the update page). First published as v0.1.0 (December 2026). Not yet checked: updating a pedal from the published Pages copy of the update page.
 - [x] Refuse or warn on the wrong platform; document recovery from a failed update (recovery checked on stereo hardware).
 - [x] Check that the display fonts' licence allows distributing binaries (body font moved to Liberation Sans 2.x; notices ship with each release).
 
