@@ -8,7 +8,7 @@ using namespace perspective;
 using namespace daisysp;
 
 WahEffect::WahEffect()
-    : Effect("Wah") {
+    : Effect("wah", "Wah") {
 }
 
 WahEffect::~WahEffect() {
@@ -25,16 +25,16 @@ void WahEffect::Init(float sampleRate) {
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.5f, 0);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
-    AddParameter(new ValueParameter("Resonance", 0.0f, 1.0f, 0.85f, 1));
+    AddParameter(1, new ValueParameter("Resonance", 0.0f, 1.0f, 0.85f, 1));
 
     auto* sweepParam = new ValueParameter("EP Sweep", 0.0f, 1.0f, 0.5f, 4);
     sweepParam->BindPotentiometer(KNOB_EXP_IDX, PotCurve::REVERSE_LOG);
-    AddParameter(sweepParam);
+    AddParameter(2, sweepParam);
 
-    AddParameter(new ValueParameter("Low Freq", 80.0f, 2000.0f, 400.0f, 2));
-    AddParameter(new ValueParameter("High Freq", 200.0f, 5000.0f, 2000.0f, 3));
+    AddParameter(3, new ValueParameter("Low Freq", 80.0f, 2000.0f, 400.0f, 2));
+    AddParameter(4, new ValueParameter("High Freq", 200.0f, 5000.0f, 2000.0f, 3));
 
     // Set default filter parameters
     Update();

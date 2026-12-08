@@ -54,7 +54,7 @@ float CompressorEffect::ComputeGain(float level_lin) const {
 // ---------------------------------------------------------------------------
 
 CompressorEffect::CompressorEffect()
-    : Effect("Compressor")
+    : Effect("compressor", "Compressor")
     , threshold_db_(-20.0f)
     , ratio_(4.0f)
     , attack_coeff_(0.0f)
@@ -77,25 +77,25 @@ void CompressorEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
 
     // Threshold — sets the level above which compression starts (-60 to 0 dB)
-    AddParameter(new ValueParameter("Threshold", -60.0f, 0.0f, -20.0f));
+    AddParameter(0, new ValueParameter("Threshold", -60.0f, 0.0f, -20.0f));
 
     // Ratio — compression ratio (1:1 = bypass, 20:1 ≈ limiting)
-    AddParameter(new ValueParameter("Ratio", 1.0f, 20.0f, 4.0f));
+    AddParameter(1, new ValueParameter("Ratio", 1.0f, 20.0f, 4.0f));
 
     // Attack — time for the compressor to engage (0.1 ms – 200 ms)
-    AddParameter(new ValueParameter("Attack", 0.1f, 200.0f, 10.0f));
+    AddParameter(2, new ValueParameter("Attack", 0.1f, 200.0f, 10.0f));
 
     // Release — time for the compressor to disengage (10 ms – 2000 ms)
-    AddParameter(new ValueParameter("Release", 10.0f, 2000.0f, 100.0f));
+    AddParameter(3, new ValueParameter("Release", 10.0f, 2000.0f, 100.0f));
 
     // K5: Makeup Gain — post-compression gain (0 – 30 dB)
-    AddParameter(new ValueParameter("Makeup", 0.0f, 30.0f, 6.0f));
+    AddParameter(4, new ValueParameter("Makeup", 0.0f, 30.0f, 6.0f));
 
     // Mix — wet/dry blend (0 = dry, 1 = full compression)
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 1.0f);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(5, mixParam);
 
     Update();
 }

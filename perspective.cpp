@@ -8,6 +8,7 @@
 #include "parameters/timeparameter.h"
 #include "effects/effectfactory.h"
 #include "core/link/log.h"
+#include "core/describe/description.h"
 #include <cmath>
 #include <cstring>
 
@@ -86,6 +87,9 @@ void Perspective::Init() {
 
     LoadPresetsFromFlash();
 
+    // Effect messages from the control app, handled in Exec() via ServiceLink()
+    hardware.GetLink().SetMessageHandler(this);
+
     // Initialize perspective-specific UI elements
     RegisterEventListeners();
 
@@ -133,6 +137,83 @@ void Perspective::Exec() {
         hardware.ServiceLink();
     }
 }     
+// ---------------------------------------------------------------------------
+// Control app messages (docs/protocol.md). Runs in the foreground from
+// ServiceLink(), like the UI, so it can read effects and parameters directly.
+
+namespace {
+
+uint16_t ReadU16(const uint8_t* p) {
+    return static_cast<uint16_t>(p[0] | (p[1] << 8));
+}
+
+uint8_t ModeCode(PerspectiveMode mode) {
+    switch (mode) {
+        case PerspectiveMode::EFFECT:   return 0;
+        case PerspectiveMode::PRESET:   return 1;
+        case PerspectiveMode::TUNER:    return 2;
+        case PerspectiveMode::SETTINGS: return 3;
+    }
+    return 0;
+}
+
+} // namespace
+
+bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_t seq,
+                                const uint8_t* payload, size_t len) {
+    using link::MessageType;
+    static uint8_t reply[link::kMaxPayload];
+    size_t replyLen = 0;
+    MessageType replyType = MessageType::Ack;
+
+    switch (type) {
+        case MessageType::GetState: {
+            if (len != 0) break;
+            uint8_t flags = 0;
+            if (bypassMode_) flags |= 0x01;
+            if (mode_ == PerspectiveMode::PRESET && presetMuted_) flags |= 0x02;
+            if (metronomeEnabled_) flags |= 0x04;
+            if (volumeMode_) flags |= 0x08;
+            reply[0] = ModeCode(mode_);
+            reply[1] = currentEffect_ && currentEffectIndex_ < 0xFF
+                ? static_cast<uint8_t>(currentEffectIndex_) : describe::kNoIndex;
+            reply[2] = static_cast<uint8_t>(currentPresetSlot_);
+            reply[3] = flags;
+            replyLen = 4;
+            replyType = MessageType::State;
+            break;
+        }
+        case MessageType::ListEffects:
+            if (len != 1) break;
+            replyLen = describe::WriteEffectList(effects_, payload[0], reply, sizeof(reply));
+            replyType = MessageType::EffectList;
+            break;
+        case MessageType::DescribeEffect:
+        case MessageType::GetValues: {
+            if (len != 3 || payload[0] >= effects_.size()) break;
+            Effect* effect = effects_[payload[0]];
+            uint16_t start = ReadU16(payload + 1);
+            if (type == MessageType::DescribeEffect) {
+                replyLen = describe::WriteDescription(effect, payload[0], start, reply, sizeof(reply));
+                replyType = MessageType::EffectDescription;
+            } else {
+                replyLen = describe::WriteValues(effect, payload[0], start, reply, sizeof(reply));
+                replyType = MessageType::Values;
+            }
+            break;
+        }
+        default:
+            return false;
+    }
+
+    if (replyLen == 0) {
+        link.SendError(link::ErrorCode::BadPayload, static_cast<uint8_t>(type), seq);
+    } else {
+        link.Send(replyType, seq, reply, replyLen);
+    }
+    return true;
+}
+
 void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
     float ledPulseBrightness = 0.0f;
 
@@ -1112,8 +1193,10 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     }
     
     const PresetData& preset = presetBank_.Get(slot);
-    
-    if (preset.effectIndex >= effects_.size()) {
+    int effectIndex = FindEffectByKey(preset.effectKey);
+
+    // An effect that no longer exists, or whose parameter schema has changed
+    if (effectIndex < 0 || effects_[effectIndex]->GetSchemaVersion() != preset.schemaVersion) {
         presetMuted_ = true;
         hardware.ClearDisplay();
         char title[32];
@@ -1125,25 +1208,19 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     // Switch to the preset's effect
     switchingEffect_ = true;
     
-    Effect* presetEffect = effects_[preset.effectIndex];
+    Effect* presetEffect = effects_[effectIndex];
     if (currentEffect_) {
         currentEffect_->OnDeselected();
     }
     presetEffect->OnSelected();
     
-    // Restore parameter values from preset
-    size_t count = presetEffect->GetParameterCount();
-    if (count > preset.paramCount) count = preset.paramCount;
-    for (size_t i = 0; i < count; i++) {
-        EffectParameter* p = presetEffect->GetParameter(i);
-        if (p) p->SetValue(preset.params[i].value);
-    }
+    ApplyPresetValues(preset, presetEffect);
     
     presetEffect->SetMetronomeEnabled(metronomeEnabled_);
     presetEffect->SetMetronomeLevel(metronomeLevel_);
     presetEffect->Update();
     
-    currentEffectIndex_ = preset.effectIndex;
+    currentEffectIndex_ = static_cast<size_t>(effectIndex);
     currentEffect_ = presetEffect;
     switchingEffect_ = false;
 
@@ -1214,16 +1291,14 @@ void Perspective::ExecutePresetEditAction() {
     switch (action) {
         case PresetEditOption::SAVE: {
             if (!presetBank_.IsOccupied(currentPresetSlot_)) {
-                presetBank_.Save(currentPresetSlot_, cachedEffectIndex_,
-                    effects_[cachedEffectIndex_]->GetName(), cachedParamValues_, cachedParamCount_);
+                SaveCachedEffectToPreset(currentPresetSlot_);
                 pendingFlashSave_ = true;
                 LoadPresetAtIndex(currentPresetSlot_);
             }
             break;
         }
         case PresetEditOption::OVERWRITE: {
-            presetBank_.Save(currentPresetSlot_, cachedEffectIndex_,
-                effects_[cachedEffectIndex_]->GetName(), cachedParamValues_, cachedParamCount_);
+            SaveCachedEffectToPreset(currentPresetSlot_);
             pendingFlashSave_ = true;
             LoadPresetAtIndex(currentPresetSlot_);
             break;
@@ -1271,7 +1346,10 @@ void Perspective::UpdateTunerDisplay() {
 
 static constexpr uint32_t kPresetFlashOffset = 0x7FF000; // last 4 KB of 8 MB IS25LP064A
 static constexpr uint32_t kPresetMagic       = 0x50525354; // "PRST"
-static constexpr uint32_t kPresetVersion     = 1;
+// Version 2 stores effects by type key and parameters by ID. Bumping the
+// version clears every saved preset.
+static constexpr uint32_t kPresetVersion     = 2;
+static constexpr size_t   kPresetSectorSize  = 4096;
 
 struct PresetFlashHeader {
     uint32_t magic;
@@ -1294,8 +1372,21 @@ void Perspective::LoadPresetsFromFlash() {
     const auto* src = reinterpret_cast<const PresetData*>(hdr + 1);
     for (size_t i = 0; i < PRESET_COUNT; ++i) {
         if (src[i].occupied) {
-            presetBank_.Save(i, src[i].effectIndex, src[i].name,
-                             &src[i].params[0].value, src[i].paramCount);
+            uint8_t ids[PRESET_MAX_PARAMS];
+            float values[PRESET_MAX_PARAMS];
+            size_t count = src[i].paramCount < PRESET_MAX_PARAMS ? src[i].paramCount : PRESET_MAX_PARAMS;
+            for (size_t p = 0; p < count; ++p) {
+                ids[p] = src[i].params[p].id;
+                values[p] = src[i].params[p].value;
+            }
+            // Copy the key and name through bounded buffers: flash contents are untrusted
+            char key[PRESET_KEY_LEN];
+            char name[PRESET_NAME_LEN];
+            strncpy(key, src[i].effectKey, PRESET_KEY_LEN - 1);
+            key[PRESET_KEY_LEN - 1] = '\0';
+            strncpy(name, src[i].name, PRESET_NAME_LEN - 1);
+            name[PRESET_NAME_LEN - 1] = '\0';
+            presetBank_.Save(i, key, src[i].schemaVersion, name, ids, values, count);
         } else {
             presetBank_.ClearSlot(i);
         }
@@ -1307,44 +1398,67 @@ void Perspective::LoadPresetsFromFlash() {
 // parameter values, so the tone lives with the effect rather than being
 // duplicated as a table of magic numbers here.
 //
-// Effects are looked up by name, not index: the factory appends new effects
-// over time, so a hardcoded index would eventually point at the wrong one.
+// Effects are looked up by type key, which never changes.
 void Perspective::SeedFactoryPresets() {
     struct FactoryPreset {
-        const char* effectName;
+        const char* effectKey;
         const char* presetName;
         size_t slot;
     };
 
     static const FactoryPreset kFactoryPresets[] = {
-        {"Sandman", "Sandman", 0},
+        {"sandman", "Sandman", 0},
     };
 
     for (const auto& factory : kFactoryPresets) {
-        for (size_t i = 0; i < effects_.size(); ++i) {
-            Effect* effect = effects_[i];
-            if (!effect || std::strcmp(effect->GetName(), factory.effectName) != 0) {
-                continue;
-            }
+        int index = FindEffectByKey(factory.effectKey);
+        if (index < 0) continue;
+        Effect* effect = effects_[index];
 
-            size_t count = effect->GetParameterCount();
-            if (count > PRESET_MAX_PARAMS) count = PRESET_MAX_PARAMS;
+        size_t count = effect->GetParameterCount();
+        if (count > PRESET_MAX_PARAMS) count = PRESET_MAX_PARAMS;
 
-            float values[PRESET_MAX_PARAMS];
-            for (size_t p = 0; p < count; ++p) {
-                EffectParameter* param = effect->GetParameter(p);
-                values[p] = param ? param->GetValue() : 0.0f;
-            }
+        uint8_t ids[PRESET_MAX_PARAMS];
+        float values[PRESET_MAX_PARAMS];
+        for (size_t p = 0; p < count; ++p) {
+            EffectParameter* param = effect->GetParameter(p);
+            ids[p] = param ? param->GetId() : 0;
+            values[p] = param ? param->GetValue() : 0.0f;
+        }
 
-            presetBank_.Save(factory.slot, i, factory.presetName, values, count);
-            break;
+        presetBank_.Save(factory.slot, effect->GetTypeKey(), effect->GetSchemaVersion(),
+                         factory.presetName, ids, values, count);
+    }
+}
+
+int Perspective::FindEffectByKey(const char* key) const {
+    for (size_t i = 0; i < effects_.size(); ++i) {
+        if (effects_[i] && std::strcmp(effects_[i]->GetTypeKey(), key) == 0) {
+            return static_cast<int>(i);
         }
     }
+    return -1;
+}
+
+void Perspective::SaveCachedEffectToPreset(size_t slot) {
+    if (cachedEffectIndex_ >= effects_.size()) return;
+    Effect* effect = effects_[cachedEffectIndex_];
+
+    // The cache holds values by position in this firmware's parameter list
+    uint8_t ids[PRESET_MAX_PARAMS];
+    size_t count = cachedParamCount_;
+    for (size_t p = 0; p < count; ++p) {
+        EffectParameter* param = effect->GetParameter(p);
+        ids[p] = param ? param->GetId() : 0;
+    }
+    presetBank_.Save(slot, effect->GetTypeKey(), effect->GetSchemaVersion(),
+                     effect->GetName(), ids, cachedParamValues_, count);
 }
 
 void Perspective::SavePresetsToFlash() {
     // Build the sector image in a static buffer to avoid a large stack allocation.
     static constexpr size_t kBufSize = sizeof(PresetFlashHeader) + sizeof(PresetData) * PRESET_COUNT;
+    static_assert(kBufSize <= kPresetSectorSize, "Presets must fit their flash sector");
     static uint8_t buf[kBufSize];
 
     auto* hdr = reinterpret_cast<PresetFlashHeader*>(buf);

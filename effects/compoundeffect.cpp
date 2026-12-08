@@ -6,8 +6,8 @@
 
 using namespace perspective;
 
-CompoundEffect::CompoundEffect(const char* name, RoutingMode mode)
-    : Effect(name)
+CompoundEffect::CompoundEffect(const char* key, const char* name, RoutingMode mode)
+    : Effect(key, name)
     , routingMode_(mode)
     , passClean_(true)
     , scaleParallel_(false)
@@ -33,6 +33,18 @@ CompoundEffect::~CompoundEffect() {
         delete[] tempBufferR_;
         tempBufferR_ = nullptr;
     }
+}
+
+size_t CompoundEffect::GetChildCount() const {
+    return effects_.size();
+}
+
+Effect* CompoundEffect::GetChild(size_t index) const {
+    return index < effects_.size() ? effects_[index] : nullptr;
+}
+
+RoutingMode CompoundEffect::GetRoutingMode() const {
+    return routingMode_;
 }
 
 bool CompoundEffect::UsesExpressionPedal() const {

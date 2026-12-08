@@ -34,7 +34,8 @@ enum class PerspectiveMode {
 };
 
 
-class Perspective : public UI {
+// Also handles the control app's effect messages (docs/protocol.md).
+class Perspective : public UI, public link::MessageHandler {
 public:
     Perspective();
     ~Perspective() override;
@@ -43,6 +44,9 @@ public:
 
     void Init() override;
     void Exec() override;
+
+    bool HandleMessage(link::Link& link, link::MessageType type, uint8_t seq,
+                       const uint8_t* payload, size_t len) override;
     void AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size);
     void SetCurrentEffect(size_t index);
 
@@ -78,6 +82,10 @@ protected:
     void LoadPresetsFromFlash();
     void SavePresetsToFlash();
     void SeedFactoryPresets();
+    // Index of the selectable effect with this type key, or -1
+    int FindEffectByKey(const char* key) const;
+    // Save the cached effect and values (CacheCurrentEffect) to a preset slot
+    void SaveCachedEffectToPreset(size_t slot);
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     void ApplyCabSettings();
 #endif

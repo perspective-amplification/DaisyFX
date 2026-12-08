@@ -33,7 +33,7 @@ For code changes, build both variants when shared code changes, and report exact
 - Stereo effects must maintain appropriate independent channel state or intentionally linked stereo state. The base `Effect::ProcessStereo()` calls mono processing twice on the same object and is unsafe for ordinary stateful mono implementations.
 - Amp input/output channel 0 is the mono FX loop. Channel 1 independently processes input 1 through the cab simulator, including while the FX loop is bypassed, tuning, switching or on an empty preset. Do not derive its input from FX output 0.
 - Parameter kind and physical binding are independent. Route controls by `ControlBinding`; use `ParameterKind` for edit semantics. Include `controls.h` directly when using control indices. Knob and encoder indices occupy separate spaces; preserve the existing encoder-button mapping until wiring is verified.
-- Existing presets identify effects by factory vector index and parameters by `AddParameter()` order. Reordering either can silently change saved sounds. Plan migration or explicit invalidation before changing these layouts. Even appending parameters requires considering old counts/defaults.
+- Presets and the control protocol identify effects by type key (the first `Effect` constructor argument) and parameters by the stable ID given to `AddParameter(id, ...)`. Never change a key or reuse or renumber an ID: give a new parameter a new ID. If an existing parameter's meaning or range changes, or enum options are reordered, bump that effect's schema version (`SetSchemaVersion()`), which invalidates its saved presets. Bump `kPresetVersion` only when the flash layout itself changes; that clears every preset.
 - Presets occupy the last 4 KiB QSPI sector at `0x7FF000`. The build uses `APP_TYPE=BOOT_SRAM`: firmware is stored in QSPI and runs in SRAM. Preserve the reserved sector and the execution assumption used when switching QSPI modes.
 - Effects are instantiated and initialized at startup. `Effect` deletes its parameter pointers; `CompoundEffect` deletes its child effects. Do not share owned parameter pointers between parent and child. Delay pools have finite capacity and stay claimed for instance lifetime.
 
@@ -49,6 +49,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Preset RAM model | `preset.h/.cpp` |
 | Platform and build selection | `platform.h`, `Makefile` |
 | Control link (USB), logging, firmware version | `core/link/`, `docs/protocol.md`, `version.cpp` |
+| Effect description for the control app | `core/describe/`, `Perspective::HandleMessage()` |
 | Releases and browser firmware update | `docs/firmware-update.md`, `.github/workflows/release.yml`, `tools/release/`, `tools/link-test/dfu-update.js` |
 
 ## Targeted syntax checks
@@ -81,11 +82,12 @@ UI routing (`perspective.cpp`) dispatches on `GetControlBinding()` to decide *wh
 
 ### Presets (`preset.h`, save/load in `perspective.cpp`)
 
-Presets store parameters as **bare floats, positional by `AddParameter()` call order** in each effect's `Init()` — no name, type, or physical index is serialized. This means:
+A preset stores its effect's **type key and schema version**, and each value as an **(ID, float) pair** using the parameter's stable ID from `AddParameter(id, param)`. No name, type or physical index is serialized. This means:
 
-- Reordering or adding/removing `AddParameter()` calls in an existing effect silently corrupts old flash-saved presets for that effect (position `i` maps to a different logical parameter).
-- Enum/toggle values round-trip fine across the old and new parameter system because both store the option index as a raw float over `[0, count-1]`.
-- There's a `kPresetVersion` blob-format guard in flash, but it does not track per-effect parameter layout — bumping it wipes *all* presets, it can't selectively invalidate one effect.
+- Parameter order no longer matters. Adding a parameter with a new ID is safe: older presets give it its default (`ApplyPresetValues()`), and IDs the effect no longer has are ignored.
+- Reusing or renumbering an ID, or changing a key, silently reinterprets saved values. Changing an existing parameter's meaning or range, or reordering enum options (stored as the option index), needs a schema version bump for that effect; presets with another schema version show as invalid.
+- `kPresetVersion` guards the flash layout as a whole; bumping it wipes *all* presets.
+- Parameter IDs are unique within an effect, not across a compound and its children. Every parameter of every effect, child effects included, needs one.
 
 ### Physical control indices (`controls.h`)
 

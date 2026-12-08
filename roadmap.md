@@ -4,7 +4,7 @@ Development priorities. The USB control section is the agreed direction; the sec
 
 ## USB control and configurable chains
 
-Agreed direction (December 2026). Nothing in this section is implemented yet.
+Agreed direction (December 2026). Phases 1 to 3 are done; each item says what has been checked on hardware.
 
 ### Goal
 
@@ -68,9 +68,11 @@ Installing the bootloader on a blank Seed stays a separate step.
 
 #### 3. Stable identifiers and effect description
 
-- [ ] Give effects and parameters stable IDs, with schema versions.
-- [ ] Clear existing presets when the layout changes (bump `kPresetVersion`); no migration is needed.
-- [ ] Describe the loaded effect as a tree, with each parameter's name, type, range and value. Design it with chains in mind.
+- [x] Give effects and parameters stable IDs, with schema versions. Effects have type keys (`delay`, `sandman`) and parameters IDs given to `AddParameter()`; presets store keys and IDs, so adding a parameter no longer clears presets.
+- [x] Clear existing presets when the layout changes (bump `kPresetVersion`); no migration is needed. Firmware that finds another layout version starts with the factory presets in RAM and leaves flash alone; the old presets are overwritten by the first save.
+- [x] Describe the loaded effect as a tree, with each parameter's name, type, range and value. Design it with chains in mind. Read-only messages `GET_STATE`, `LIST_EFFECTS`, `DESCRIBE_EFFECT` and `GET_VALUES` (protocol version 2), shown on the test page. Compound children are nodes with derived parameters.
+
+Covered by host tests (`tests/host/describetests.cpp`). Checked on stereo hardware (December 2026): saving and loading presets, audio unaffected, presets kept when the same firmware is flashed again, and presets saved on v0.1.0 replaced by the factory presets after updating, and the effect messages on the test page for single effects and compounds. Not yet checked: the amp build.
 
 #### 4. Show, select and edit
 

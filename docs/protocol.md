@@ -2,9 +2,9 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **1**.
+Protocol version: **2**.
 
-The protocol is independent of the transport. Version 1 is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
+The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
 ## Framing
 
@@ -23,11 +23,11 @@ CRC-16/CCITT-FALSE: polynomial `0x1021`, initial value `0xFFFF`, no reflection, 
 
 All multi-byte integers are little-endian. Strings are UTF-8 without a terminator; where a length is needed it is given as a preceding byte.
 
-The maximum payload is 508 bytes (512-byte decoded frame). Later protocol versions will split larger data, such as effect descriptions, across several messages.
+The maximum payload is 508 bytes (512-byte decoded frame). Larger data, such as an effect description, is read in pages: each request gives a start index and each reply says how many items it holds and how many there are in total.
 
 ### Sequence numbers
 
-The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, and `ERROR` for a frame it could not read) use sequence number 0.
+The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `VALUES`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, and `ERROR` for a frame it could not read) use sequence number 0.
 
 ## Connection
 
@@ -47,10 +47,18 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x02` | `PING` | app → pedal | `PONG` |
 | `0x03` | `ENTER_BOOTLOADER` | app → pedal | `ACK`, then restart; or `ERROR` |
 | `0x04` | `SET_LOG_LEVEL` | app → pedal | `ACK` or `ERROR` |
+| `0x10` | `GET_STATE` | app → pedal | `STATE` |
+| `0x11` | `LIST_EFFECTS` | app → pedal | `EFFECT_LIST` or `ERROR` |
+| `0x12` | `DESCRIBE_EFFECT` | app → pedal | `EFFECT_DESCRIPTION` or `ERROR` |
+| `0x13` | `GET_VALUES` | app → pedal | `VALUES` or `ERROR` |
 | `0x80` | `ACK` | pedal → app | |
 | `0x81` | `INFO` | pedal → app | |
 | `0x82` | `PONG` | pedal → app | |
 | `0x83` | `LOG` | pedal → app | |
+| `0x90` | `STATE` | pedal → app | |
+| `0x91` | `EFFECT_LIST` | pedal → app | |
+| `0x92` | `EFFECT_DESCRIPTION` | pedal → app | |
+| `0x93` | `VALUES` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
 ### `HELLO` (0x01)
@@ -107,6 +115,135 @@ No payload. Confirms a request that has no other reply.
 | dropped | u16 | Messages lost immediately before this one because a buffer was full (saturates at 65535) |
 | text | string | The rest of the payload |
 
+## Effects
+
+Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only. A request whose payload has the wrong length, names an effect that does not exist, or starts past the end gets `ERROR` with `BAD_PAYLOAD`.
+
+### Identifiers
+
+- An **effect index** is a position in the pedal's list of selectable effects (`LIST_EFFECTS`), and the order the footswitches step through. It is fixed while the firmware runs but may differ between firmware versions.
+- An effect **type key**, such as `delay` or `sandman`, identifies an effect type across firmware versions: lower case letters, digits and underscores, at most 15 characters. A key never changes meaning.
+- A **schema version** (u16) belongs to an effect type. It increases when an existing parameter's meaning, range or enum options change.
+- A **parameter ID** (u8) identifies a parameter within one effect type, across firmware versions. IDs are not reused. A compound effect and each of its children have separate ID spaces.
+- A **node** is one effect instance in an effect's tree. Nodes are numbered in pre-order: node 0 is the effect itself, then each child followed by its own children. A parameter is addressed by (node, parameter ID).
+
+### `GET_STATE` (0x10) and `STATE` (0x90)
+
+`GET_STATE` has no payload.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| mode | u8 | 0 effect, 1 preset, 2 tuner, 3 settings |
+| effect index | u8 | Current effect, or 255 for none |
+| preset slot | u8 | Selected preset slot, from 0 (meaningful in preset mode) |
+| flags | u8 | Bit 0 bypassed, bit 1 the selected preset slot is empty or invalid (preset mode), bit 2 metronome on, bit 3 expression pedal controls volume |
+
+In preset mode the effect index is the preset's effect, with the preset's values.
+
+### `LIST_EFFECTS` (0x11) and `EFFECT_LIST` (0x91)
+
+`LIST_EFFECTS`:
+
+| Field | Type |
+| --- | --- |
+| start | u8 (effect index of the first entry wanted) |
+
+`EFFECT_LIST`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| total | u8 | Number of selectable effects |
+| start | u8 | As requested |
+| count | u8 | Entries in this message |
+| entries | | `count` times: key length u8, key, name length u8, name, flags u8 (bit 0 compound), schema version u16 |
+
+Request again with `start + count` until `start + count` equals `total`. The tuner and the amp build's cab simulator are not selectable effects and are not listed.
+
+### `DESCRIBE_EFFECT` (0x12) and `EFFECT_DESCRIPTION` (0x92)
+
+`DESCRIBE_EFFECT`:
+
+| Field | Type |
+| --- | --- |
+| effect index | u8 |
+| start | u16 (first record wanted) |
+
+`EFFECT_DESCRIPTION`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| effect index | u8 | As requested |
+| total | u16 | Records in the whole description |
+| start | u16 | As requested |
+| count | u8 | Records in this message |
+| records | | `count` records |
+
+Records come in pre-order: each node record is followed by that node's parameter records, in the order the effect defines them (not display order; see display row). Each record starts with a tag byte.
+
+Node record (tag 1):
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| tag | u8 | 1 |
+| node | u8 | |
+| parent | u8 | Parent node, or 255 for node 0 |
+| routing | u8 | 0 a primitive effect with no children, 1 series, 2 parallel |
+| schema version | u16 | |
+| key | string with u8 length | |
+| name | string with u8 length | Display name |
+
+Parameter record (tag 2):
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| tag | u8 | 2 |
+| node | u8 | |
+| id | u8 | Parameter ID |
+| kind | u8 | 0 value, 1 enum, 2 time (milliseconds), 3 integer |
+| flags | u8 | Bit 0 derived, bit 1 primary for its macro role, bit 2 enum wraps, bit 3 encoder reversed |
+| display row | u8 | Row on the pedal's display, from 0, or 255 if hidden |
+| binding | u8 | 0 none, 1 knob, 2 encoder, 3 button |
+| control | u8 | Control index within the binding's kind, or 255 for none |
+| macro role | u8 | 0 none, 1 mix, 2 depth, 3 rate, 4 feedback, 5 subdivision |
+| min | f32 | |
+| max | f32 | |
+| default | f32 | |
+| value | f32 | Current value |
+| step | f32 | Encoder step size |
+| name | string with u8 length | Plain name, without the pedal's control label |
+| display name | string with u8 length | As shown on the pedal, for example `K1 Mix` |
+| options | | Enum only: count u8, then each option label as a string with u8 length |
+| mode toggle | u8 | Time only: ID of the enum parameter in the same node that selects tempo mode (option 1), or 255 |
+
+Values are IEEE 754 single-precision floats, little-endian. Enum values are the option index (0 to count - 1); integer values are whole numbers.
+
+A derived parameter belongs to a child of a compound effect. The compound sets it from its own parameters, so it is shown for information only.
+
+Request again with `start + count` until it equals `total`. A record never spans messages.
+
+### `GET_VALUES` (0x13) and `VALUES` (0x93)
+
+`GET_VALUES`:
+
+| Field | Type |
+| --- | --- |
+| effect index | u8 |
+| start | u16 (first value wanted) |
+
+`VALUES`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| effect index | u8 | As requested |
+| total | u16 | Parameters in the whole effect, all nodes |
+| start | u16 | As requested |
+| count | u8 | Entries in this message |
+| entries | | `count` times: node u8, parameter ID u8, value f32 |
+
+Values come in the same order as the parameter records of `EFFECT_DESCRIPTION`.
+
+## Errors
+
 ### `ERROR` (0xFF)
 
 | Field | Type | Notes |
@@ -126,4 +263,9 @@ Errors for frames the pedal could not read are sent only while connected, with s
 
 ## Compatibility
 
-The protocol version increases when a change would break an existing app or firmware. Adding fields at the end of a pedal → app message does not change the version. Firmware and app should each say clearly when the other side's version is not one they support.
+The protocol version increases when a change would break an existing app or firmware, or when it adds messages an app needs to know about. Adding fields at the end of a pedal → app message does not change the version.
+
+| Version | Changes |
+| --- | --- |
+| 1 | Connection, logging, bootloader entry |
+| 2 | Effect messages `0x10`-`0x13` | Firmware and app should each say clearly when the other side's version is not one they support.

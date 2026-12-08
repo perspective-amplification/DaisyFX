@@ -58,6 +58,8 @@ float perspective::ApplyPotCurve(PotCurve curve, float normalizedValue) {
 
 EffectParameter::EffectParameter(const char* name, float minValue, float maxValue, float defaultValue, int displayIndex)
     : name_(nullptr)
+    , id_(0)
+    , defaultValue_(defaultValue)
     , minValue_(minValue)
     , maxValue_(maxValue)
     , currentValue_(defaultValue)
@@ -101,6 +103,36 @@ float EffectParameter::GetNormalizedValue() const {
 
 const char* EffectParameter::GetName() const {
     return name_;
+}
+
+const char* EffectParameter::GetPlainName() const {
+    if (!name_) return "";
+    // Skip a control label: 'K' or 'E' followed by digits or 'P', then a space.
+    const char* p = name_;
+    if (p[0] == 'K' || p[0] == 'E') {
+        const char* q = p + 1;
+        if (*q == 'P') {
+            q++;
+        } else {
+            while (*q >= '0' && *q <= '9') q++;
+        }
+        if (q > p + 1 && *q == ' ' && q[1] != '\0') {
+            return q + 1;
+        }
+    }
+    return p;
+}
+
+float EffectParameter::GetDefault() const {
+    return defaultValue_;
+}
+
+uint8_t EffectParameter::GetId() const {
+    return id_;
+}
+
+void EffectParameter::SetId(uint8_t id) {
+    id_ = id;
 }
 
 float EffectParameter::GetMin() const {

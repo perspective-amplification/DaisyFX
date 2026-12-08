@@ -23,7 +23,7 @@ static const char *lfoWaveShapes[8] = {
 };
 
 ModDelayEffect::ModDelayEffect() 
-    : TempoEffect("Mod Delay") {
+    : TempoEffect("mod_delay", "Mod Delay") {
 }
 
 ModDelayEffect::~ModDelayEffect() {
@@ -61,47 +61,48 @@ void ModDelayEffect::Init(float sampleRate) {
     mixParam->SetDisplayType(DisplayType::SCALED);
     mixParam->SetScaleFactor(100.0f); // Display mix as percentage
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
     auto* feedbackParam = new ValueParameter("K4 Feedback", 0.0f, 0.95f, 0.5f);
     feedbackParam->BindPotentiometer(MACRO_KNOB_FEEDBACK_IDX, PotCurve::LIN);
     feedbackParam->SetDisplayType(DisplayType::SCALED);
     feedbackParam->SetScaleFactor(100.0f); // Display feedback as percentage
     feedbackParam->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedbackParam);
+    AddParameter(1, feedbackParam);
 
     auto* modRateParam = new ValueParameter("K3 Mod Rate", 0.0f, 10.0f, 0.5f);
     modRateParam->BindPotentiometer(MACRO_KNOB_RATE_IDX, PotCurve::LOG);
     modRateParam->SetMacroRole(MacroRole::RATE);
-    AddParameter(modRateParam);
+    AddParameter(2, modRateParam);
 
     auto* modDepthParam = new ValueParameter("K2 Mod Depth", 0.0f, 1.0f, 0.0f);
     modDepthParam->BindPotentiometer(MACRO_KNOB_DEPTH_IDX, PotCurve::LIN);
     modDepthParam->SetDisplayType(DisplayType::SCALED);
     modDepthParam->SetScaleFactor(100.0f); // Display depth as percentage
     modDepthParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(modDepthParam);
+    AddParameter(3, modDepthParam);
 
     // 8 subdivisions: 1-8 sixteenths, default to quarter note (4 sixteenths)
     auto* subdivisionParam = new EnumParameter("K5 Subdivision", kSubdivisionGlyphs, 8, 3);
+    subdivisionParam->SetOptionLabels(TempoEffect::kSubdivisionLabels);
     subdivisionParam->BindPotentiometer(MACRO_KNOB_SUBDIVISION_IDX);
     subdivisionParam->SetMacroRole(MacroRole::SUBDIVISION);
-    AddParameter(subdivisionParam);
+    AddParameter(4, subdivisionParam);
     subdivisionParamIndex_ = 4;  // Track subdivision parameter index
 
     // TimeParameter with milliseconds range (10-2000 ms), displayed as Time or Tempo
     auto* timeParam = new TimeParameter("E1 Time", 10.0f, 2000.0f, 500.0f, "E1 Tempo");
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
-    AddParameter(timeParam);
+    AddParameter(5, timeParam);
     timeParamIndex_ = 5;  // Track time parameter index
 
     auto* waveParam = new EnumParameter("E2 Wave", lfoWaveShapes, 8, 0);
     waveParam->BindEncoder(ENCODER_2_IDX);
-    AddParameter(waveParam);
+    AddParameter(6, waveParam);
 
     auto* tempoModeParam = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1); // Encoder 1 switch
     tempoModeParam->BindButton(ENCODER_1_BUTTON_IDX);
-    AddParameter(tempoModeParam);
+    AddParameter(7, tempoModeParam);
     timeParam->SetModeToggle(tempoModeParam);
 
     // Note: Metronome is now controlled globally by Perspective via SetMetronomeEnabled()

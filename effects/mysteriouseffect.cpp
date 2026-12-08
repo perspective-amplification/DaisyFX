@@ -30,7 +30,7 @@ static const char* kDownBoostLabels[4] = {
 } // namespace
 
 MysteriousEffect::MysteriousEffect()
-    : CompoundEffect("Mysterious", RoutingMode::SERIES)
+    : CompoundEffect("mysterious", "Mysterious", RoutingMode::SERIES)
     , compressorEffect_(new CompressorEffect())
     , twelveStringEffect_(new TwelveStringEffect())
 #if MYSTERIOUS_WAH_V2
@@ -60,35 +60,35 @@ void MysteriousEffect::Init(float sampleRate) {
     wahMixParam->SetDisplayType(DisplayType::SCALED);
     wahMixParam->SetScaleFactor(100.0f);
     wahMixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(wahMixParam);
+    AddParameter(0, wahMixParam);
 
-    AddParameter(new ValueParameter("Sweep", 300.0f, 2600.0f, 1100.0f, 1));
+    AddParameter(1, new ValueParameter("Sweep", 300.0f, 2600.0f, 1100.0f, 1));
 
     auto* flangeParam = new ValueParameter("Flange", 0.0f, 1.0f, 0.20f, 2);
     flangeParam->SetDisplayType(DisplayType::SCALED);
     flangeParam->SetScaleFactor(100.0f);
-    AddParameter(flangeParam);
+    AddParameter(2, flangeParam);
 
-    AddParameter(new ValueParameter("Motion", 0.05f, 0.8f, 0.14f, 3));
+    AddParameter(3, new ValueParameter("Motion", 0.05f, 0.8f, 0.14f, 3));
 
     auto* echoParam = new ValueParameter("Echo", 0.0f, 0.65f, 0.22f, 4);
     echoParam->SetDisplayType(DisplayType::SCALED);
     echoParam->SetScaleFactor(100.0f);
-    AddParameter(echoParam);
+    AddParameter(4, echoParam);
 
     auto* spaceParam = new ValueParameter("K6 Space", 0.0f, 0.75f, 0.34f, 5);
     spaceParam->BindPotentiometer(KNOB_6_IDX, PotCurve::LIN);
     spaceParam->SetDisplayType(DisplayType::SCALED);
     spaceParam->SetScaleFactor(100.0f);
-    AddParameter(spaceParam);
+    AddParameter(5, spaceParam);
 
     auto* timeParam = new TimeParameter("E1 Time", 80.0f, 450.0f, 230.0f, "E1 Tempo", 6);
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
-    AddParameter(timeParam);
+    AddParameter(6, timeParam);
 
     auto* downBoostParam = new EnumParameter("E2 Down+", kDownBoostLabels, 4, 2, 7);
     downBoostParam->BindEncoder(ENCODER_2_IDX);
-    AddParameter(downBoostParam);
+    AddParameter(7, downBoostParam);
 
     Update();
 }

@@ -8,15 +8,10 @@
 
 namespace perspective {
 
-enum class RoutingMode {
-    SERIES,    // Effects process in sequence (output of one feeds into next)
-    PARALLEL   // Effects process in parallel (same input, outputs mixed)
-};
-
 // Abstract base class for compound effects that combine multiple effects
 class CompoundEffect : public Effect {
 public:
-    CompoundEffect(const char* name, RoutingMode mode);
+    CompoundEffect(const char* key, const char* name, RoutingMode mode);
     virtual ~CompoundEffect() override;
 
     void Init(float sampleRate) override;
@@ -32,6 +27,9 @@ public:
     void OnSelected() override;
     void OnDeselected() override;
     bool UsesExpressionPedal() const override;
+    size_t GetChildCount() const override;
+    Effect* GetChild(size_t index) const override;
+    RoutingMode GetRoutingMode() const override;
 
 protected:
     // Add an effect to the compound effect

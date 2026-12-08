@@ -53,7 +53,7 @@ static const char* kStageNames[] = {"2", "3", "4"};
 // ---------------------------------------------------------------------------
 
 DriveEffect::DriveEffect()
-    : Effect("Drive")
+    : Effect("drive", "Drive")
     , stageCount_(3)
     , level_lin_(1.0f)
     , scoop_db_(-9.0f)
@@ -81,24 +81,24 @@ void DriveEffect::Init(float sampleRate) {
     auto* gainParam = new ValueParameter("K2 Gain", 0.0f, 48.0f, 32.0f);
     gainParam->BindPotentiometer(MACRO_KNOB_DEPTH_IDX, PotCurve::LIN);
     gainParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(gainParam);
+    AddParameter(0, gainParam);
 
     // Stages — 2 is loosest and most open, 4 is tightest and most compressed.
     // Default stays at 3 (index 1) rather than moving to the new max, so
     // existing tunings (Sandman's own Stages macro among them) don't change.
-    AddParameter(new EnumParameter("Stages", kStageNames, 3, 1));
+    AddParameter(1, new EnumParameter("Stages", kStageNames, 3, 1));
 
     // Asymmetry — DC offset into each shaper; drives the even harmonics
-    AddParameter(new ValueParameter("Asym", 0.0f, 1.0f, 0.45f));
+    AddParameter(2, new ValueParameter("Asym", 0.0f, 1.0f, 0.45f));
 
     // Scoop — depth of the mid dip ahead of each stage
-    AddParameter(new ValueParameter("Scoop", 0.0f, 18.0f, 9.0f));
+    AddParameter(3, new ValueParameter("Scoop", 0.0f, 18.0f, 9.0f));
 
     // Scoop Freq — where the dip sits
-    AddParameter(new ValueParameter("Scoop Hz", 300.0f, 1200.0f, 650.0f));
+    AddParameter(4, new ValueParameter("Scoop Hz", 300.0f, 1200.0f, 650.0f));
 
     // Level — output trim, compensates for the gain the cascade adds
-    AddParameter(new ValueParameter("Level", -24.0f, 12.0f, -6.0f));
+    AddParameter(5, new ValueParameter("Level", -24.0f, 12.0f, -6.0f));
 
     DesignFilters();
     Update();

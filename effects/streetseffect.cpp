@@ -13,7 +13,7 @@ using namespace perspective;
 
 
 StreetsEffect::StreetsEffect()
-    : CompoundEffect("Streets", RoutingMode::SERIES)
+    : CompoundEffect("streets", "Streets", RoutingMode::SERIES)
     , parallelDelay_(nullptr)
     , slapbackDelay_(nullptr)
 {
@@ -46,32 +46,33 @@ void StreetsEffect::Init(float sampleRate) {
     mixParam->SetDisplayType(DisplayType::SCALED);
     mixParam->SetScaleFactor(100.0f);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
     auto* feedbackParam = new ValueParameter("K4 Feedback", 0.0f, 0.95f, 0.5f, 1);
     feedbackParam->BindPotentiometer(MACRO_KNOB_FEEDBACK_IDX, PotCurve::LIN);
     feedbackParam->SetDisplayType(DisplayType::SCALED);
     feedbackParam->SetScaleFactor(100.0f);
     feedbackParam->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedbackParam);
+    AddParameter(1, feedbackParam);
 
     auto* subdivisionParam = new EnumParameter("K5 Subdivision 1", TempoEffect::kSubdivisionGlyphs, 8, 2, 2);
+    subdivisionParam->SetOptionLabels(TempoEffect::kSubdivisionLabels);
     subdivisionParam->BindPotentiometer(MACRO_KNOB_SUBDIVISION_IDX);
     subdivisionParam->SetMacroRole(MacroRole::SUBDIVISION);
-    AddParameter(subdivisionParam);
+    AddParameter(2, subdivisionParam);
 
     // Delay 2 controls (second instance - not macro-pot controllable)
     auto* mix2Param = new ValueParameter("Mix 2", 0.0f, 1.0f, 0.35f, 4);
     mix2Param->SetDisplayType(DisplayType::SCALED);
     mix2Param->SetScaleFactor(100.0f);
     mix2Param->SetMacroRole(MacroRole::MIX, /*isPrimary=*/false);
-    AddParameter(mix2Param);
+    AddParameter(3, mix2Param);
 
     auto* feedback2Param = new ValueParameter("Feedback 2", 0.0f, 0.95f, 0.5f, 5);
     feedback2Param->SetDisplayType(DisplayType::SCALED);
     feedback2Param->SetScaleFactor(100.0f);
     feedback2Param->SetMacroRole(MacroRole::FEEDBACK, /*isPrimary=*/false);
-    AddParameter(feedback2Param);
+    AddParameter(4, feedback2Param);
 
     // Slapback blend
     auto* slapMixParam = new ValueParameter("K6 Slap Mix", 0.0f, 0.75f, 0.50f, 6);
@@ -79,22 +80,22 @@ void StreetsEffect::Init(float sampleRate) {
     slapMixParam->SetDisplayType(DisplayType::SCALED);
     slapMixParam->SetScaleFactor(100.0f);
     slapMixParam->SetMacroRole(MacroRole::MIX, /*isPrimary=*/false);
-    AddParameter(slapMixParam);
+    AddParameter(5, slapMixParam);
 
     // Delay 1 time parameter (Encoder 1) — reversed so CW increases BPM / decreases delay time
     auto* timeParam1 = new TimeParameter("E1 Time", 250.0f, 2000.0f, 500.0f, "E1 Tempo", 3);
     timeParam1->BindEncoder(ENCODER_1_IDX, 1.0f, /*reversed=*/true);
-    AddParameter(timeParam1);
+    AddParameter(6, timeParam1);
 
     // Delay 2 time parameter (Encoder 2)
     auto* timeParam2 = new TimeParameter("E2 Perc", 250.0f, 2000.0f, 510.0f, "E2 Perc", 7);
     timeParam2->BindEncoder(ENCODER_2_IDX, 1.0f);
-    AddParameter(timeParam2);
+    AddParameter(7, timeParam2);
 
     // Delay 1 tempo mode toggle (Encoder 1 button)
     auto* tempoModeParam = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1);  // Hidden - tempo mode toggle
     tempoModeParam->BindButton(ENCODER_1_BUTTON_IDX);
-    AddParameter(tempoModeParam);
+    AddParameter(8, tempoModeParam);
     timeParam1->SetModeToggle(tempoModeParam);
 
     // Initialize startup timing modes/values:

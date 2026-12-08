@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "effect.h"
+#include "../core/link/log.h"
 
 using namespace perspective;
 
-Effect::Effect(const char* name)
-    : name_(name)
+Effect::Effect(const char* key, const char* name)
+    : key_(key)
+    , name_(name)
+    , schemaVersion_(1)
     , enabled_(true)
     , wetOnly_(false)
     , metronomeEnabled_(false)
@@ -67,8 +70,12 @@ void Effect::OnSelected() {
 void Effect::OnDeselected() {
 }
 
-void Effect::AddParameter(EffectParameter* param) {
+void Effect::AddParameter(uint8_t id, EffectParameter* param) {
     if (param) {
+        if (FindParameterById(id)) {
+            logging::Error("%s: duplicate parameter ID %u", key_, static_cast<unsigned>(id));
+        }
+        param->SetId(id);
         // Auto-assign displayIndex if not explicitly set (i.e., if it's -2)
         if (param->GetDisplayIndex() == -2) {
             // Find the highest displayIndex currently in use (excluding -1 and -2)
@@ -87,6 +94,37 @@ void Effect::AddParameter(EffectParameter* param) {
 
 const char* Effect::GetName() const {
     return name_;
+}
+
+const char* Effect::GetTypeKey() const {
+    return key_;
+}
+
+uint16_t Effect::GetSchemaVersion() const {
+    return schemaVersion_;
+}
+
+void Effect::SetSchemaVersion(uint16_t version) {
+    schemaVersion_ = version;
+}
+
+size_t Effect::GetChildCount() const {
+    return 0;
+}
+
+Effect* Effect::GetChild(size_t index) const {
+    return nullptr;
+}
+
+RoutingMode Effect::GetRoutingMode() const {
+    return RoutingMode::SERIES;
+}
+
+EffectParameter* Effect::FindParameterById(uint8_t id) {
+    for (auto* p : parameters_) {
+        if (p && p->GetId() == id) return p;
+    }
+    return nullptr;
 }
 
 void Effect::SetEnabled(bool enabled) {

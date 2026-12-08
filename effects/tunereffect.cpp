@@ -13,7 +13,7 @@ static const char* NOTE_NAMES[12] = {
 };
 
 TunerEffect::TunerEffect()
-    : Effect("Tuner")
+    : Effect("tuner", "Tuner")
     , tuningReference_(440.0f)
     , detectedFrequency_(0.0f)
     , centsOffset_(0.0f)
@@ -46,7 +46,7 @@ void TunerEffect::Init(float sampleRate) {
     if (parameters_.empty()) {
         auto* tuningRefParam = new ValueParameter("Tuner Ref", 420.0f, 460.0f, 440.0f, 0);
         tuningRefParam->BindEncoder(ENCODER_1_IDX, 0.5f);
-        AddParameter(tuningRefParam);
+        AddParameter(0, tuningRefParam);
     }
 
     Update();

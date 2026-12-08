@@ -27,7 +27,7 @@ enum ToneParam { kToneBass = 0, kToneMid, kToneMidFreq, kToneTreble, kToneLevel 
 // ---------------------------------------------------------------------------
 
 SandmanEffect::SandmanEffect()
-    : CompoundEffect("Sandman", RoutingMode::SERIES)
+    : CompoundEffect("sandman", "Sandman", RoutingMode::SERIES)
     , gate_(nullptr)
     , drive_(nullptr)
     , tone_(nullptr) {
@@ -70,26 +70,26 @@ void SandmanEffect::Init(float sampleRate) {
     auto* levelParam = new ValueParameter("K1 Level", -18.0f, 6.0f, -3.0f);
     levelParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     levelParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(levelParam);
+    AddParameter(0, levelParam);
 
     // K2: Gain — total pre-gain into the cascade
     auto* gainParam = new ValueParameter("K2 Gain", 12.0f, 48.0f, 34.0f);
     gainParam->BindPotentiometer(MACRO_KNOB_DEPTH_IDX, PotCurve::LIN);
     gainParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(gainParam);
+    AddParameter(1, gainParam);
 
     // Gate threshold — the muted chugs live or die on this one
-    AddParameter(new ValueParameter("Gate", -80.0f, -20.0f, -50.0f));
+    AddParameter(2, new ValueParameter("Gate", -80.0f, -20.0f, -50.0f));
 
     // Scoop — mid dip ahead of each clipping stage
-    AddParameter(new ValueParameter("Scoop", 0.0f, 18.0f, 10.0f));
+    AddParameter(3, new ValueParameter("Scoop", 0.0f, 18.0f, 10.0f));
 
     // Treble — tone stack high shelf. Cab presence is a global setting now,
     // so top-end shaping inside the preset happens here.
-    AddParameter(new ValueParameter("Treble", -15.0f, 15.0f, 3.5f));
+    AddParameter(4, new ValueParameter("Treble", -15.0f, 15.0f, 3.5f));
 
     // Stages — 3 for the album grind, 2 if it feels too compressed
-    AddParameter(new EnumParameter("Stages", kStageNames, 3, 1));
+    AddParameter(5, new EnumParameter("Stages", kStageNames, 3, 1));
 
     Update();
 }

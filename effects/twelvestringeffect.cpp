@@ -13,7 +13,7 @@ using namespace perspective;
 static daisysp::PitchShifter DSY_SDRAM_BSS g_pitchShifterPool;
 
 TwelveStringEffect::TwelveStringEffect()
-    : Effect("12 String")
+    : Effect("twelve_string", "12 String")
     , pitchShifter_(&g_pitchShifterPool)
     , writeIndex_(0)
     , lfoPhaseL_(0.0f)
@@ -48,7 +48,7 @@ void TwelveStringEffect::Init(float sampleRate) {
     octaveParam->SetDisplayType(DisplayType::SCALED);
     octaveParam->SetScaleFactor(100.0f);
     octaveParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(octaveParam);
+    AddParameter(0, octaveParam);
 
     // K2: Detune depth — chorus sweep width (gives the paired-string shimmer)
     auto* detuneDepthParam = new ValueParameter("K2 Detune", 0.0f, 1.0f, 0.6f);
@@ -56,26 +56,26 @@ void TwelveStringEffect::Init(float sampleRate) {
     detuneDepthParam->SetDisplayType(DisplayType::SCALED);
     detuneDepthParam->SetScaleFactor(100.0f);
     detuneDepthParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(detuneDepthParam);
+    AddParameter(1, detuneDepthParam);
 
     // K3: Detune rate — chorus LFO rate in Hz
     auto* detuneRateParam = new ValueParameter("K3 Rate", 0.05f, 2.0f, 0.4f);
     detuneRateParam->BindPotentiometer(MACRO_KNOB_RATE_IDX, PotCurve::LOG);
     detuneRateParam->SetMacroRole(MacroRole::RATE);
-    AddParameter(detuneRateParam);
+    AddParameter(2, detuneRateParam);
 
     // K4: Chorus mix — wet level of the detuned layer
     auto* chorusMixParam = new ValueParameter("Chorus Mix", 0.0f, 1.0f, 0.6f);
     chorusMixParam->SetDisplayType(DisplayType::SCALED);
     chorusMixParam->SetScaleFactor(100.0f);
     chorusMixParam->SetMacroRole(MacroRole::MIX, /*isPrimary=*/false);
-    AddParameter(chorusMixParam);
+    AddParameter(3, chorusMixParam);
 
     // K5: Output level trim
     auto* levelParam = new ValueParameter("Level", 0.0f, 1.0f, 0.85f);
     levelParam->SetDisplayType(DisplayType::SCALED);
     levelParam->SetScaleFactor(100.0f);
-    AddParameter(levelParam);
+    AddParameter(4, levelParam);
 
     Update();
 }

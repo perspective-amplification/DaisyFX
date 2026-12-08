@@ -79,7 +79,7 @@ static inline float ReadDelayInterpolated(const float* buffer, int size, float r
 } // namespace
 
 ChorusEffect::ChorusEffect()
-    : Effect("Chorus")
+    : Effect("chorus", "Chorus")
     , writeIndex_(0)
     , lfoPhaseL_(0.0f)
     , lfoPhaseR_(0.25f)
@@ -101,29 +101,29 @@ void ChorusEffect::Init(float sampleRate) {
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.45f);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
     auto* depthParam = new ValueParameter("K2 Depth", 0.0f, 1.0f, 0.65f);
     depthParam->BindPotentiometer(MACRO_KNOB_DEPTH_IDX, PotCurve::LIN);
     depthParam->SetMacroRole(MacroRole::DEPTH);
-    AddParameter(depthParam);
+    AddParameter(1, depthParam);
 
     auto* rateParam = new ValueParameter("K3 Rate", 0.05f, 3.0f, 0.35f);
     rateParam->BindPotentiometer(MACRO_KNOB_RATE_IDX, PotCurve::LOG);
     rateParam->SetMacroRole(MacroRole::RATE);
-    AddParameter(rateParam);
+    AddParameter(2, rateParam);
 
     auto* feedbackParam = new ValueParameter("K4 Feedback", -0.75f, 0.75f, 0.1f);
     feedbackParam->BindPotentiometer(MACRO_KNOB_FEEDBACK_IDX, PotCurve::LIN);
     feedbackParam->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedbackParam);
+    AddParameter(3, feedbackParam);
 
-    AddParameter(new ValueParameter("Delay ms", 5.0f, 25.0f, 12.0f));
+    AddParameter(4, new ValueParameter("Delay ms", 5.0f, 25.0f, 12.0f));
 
     static const char* kWaveNames[] = {"Sine", "Tri", "Saw", "Square"};
     auto* waveParam = new EnumParameter("E2 Wave", kWaveNames, 4, 0);
     waveParam->BindEncoder(ENCODER_2_IDX);
-    AddParameter(waveParam);
+    AddParameter(5, waveParam);
 
     Update();
 }

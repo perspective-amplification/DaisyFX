@@ -40,7 +40,7 @@ static float Clamp01(float value) {
 } // namespace
 
 ReverbEffect::ReverbEffect()
-    : Effect("Reverb")
+    : Effect("reverb", "Reverb")
     , reverb_(nullptr)
     , mix_(0.15f)
     , feedback_(0.82f)
@@ -83,14 +83,14 @@ void ReverbEffect::Init(float sampleRate) {
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.15f);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
     mixParam->SetMacroRole(MacroRole::MIX);
-    AddParameter(mixParam);
+    AddParameter(0, mixParam);
 
     auto* feedbackParam = new ValueParameter("K4 Feedback", 0.0f, 1.0f, 0.82f);
     feedbackParam->BindPotentiometer(MACRO_KNOB_FEEDBACK_IDX, PotCurve::LIN);
     feedbackParam->SetMacroRole(MacroRole::FEEDBACK);
-    AddParameter(feedbackParam);
+    AddParameter(1, feedbackParam);
 
-    AddParameter(new ValueParameter("Cutoff Hz", 200.0f, 12000.0f, 2800.0f));
+    AddParameter(2, new ValueParameter("Cutoff Hz", 200.0f, 12000.0f, 2800.0f));
 
     Update();
 }
