@@ -29,7 +29,7 @@ Saving creates a static sector payload buffer, switches QSPI from MEMORY_MAPPED 
 - Saved effect identity is the type key. Registration order in `PopulateEffects()` can change freely; changing a key orphans its presets.
 - Parameter identity is the ID given to `AddParameter()`. Order does not matter. A new parameter needs a new ID, and older presets give it its default. Reusing or renumbering an ID silently reinterprets values.
 - Enum option ordering is persisted through the stored option index. Reordering options, or changing an existing parameter's meaning or range, needs a bump of that effect's schema version (`SetSchemaVersion()`), which invalidates its saved presets.
-- The format version guards the overall layout, not platform identity. Bumping it invalidates the entire bank and seeds defaults; there is no migration implementation. Version 2 introduced keys and IDs, so updating from earlier firmware clears saved presets once.
+- The format version guards the overall layout, not platform identity. Bumping it invalidates the entire bank; there is no migration implementation. Firmware that finds another version seeds the factory presets in RAM only and does not write flash, so the old data stays until the first save replaces it (and reappears if the earlier firmware is flashed back before then). Version 2 introduced keys and IDs.
 - Global settings, current mode, expression volume state and current selection are not serialized by this bank.
 
 ## Current robustness limits

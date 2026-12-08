@@ -69,10 +69,10 @@ Installing the bootloader on a blank Seed stays a separate step.
 #### 3. Stable identifiers and effect description
 
 - [x] Give effects and parameters stable IDs, with schema versions. Effects have type keys (`delay`, `sandman`) and parameters IDs given to `AddParameter()`; presets store keys and IDs, so adding a parameter no longer clears presets.
-- [x] Clear existing presets when the layout changes (bump `kPresetVersion`); no migration is needed. Version 2 clears presets once on update.
+- [x] Clear existing presets when the layout changes (bump `kPresetVersion`); no migration is needed. Firmware that finds another layout version starts with the factory presets in RAM and leaves flash alone; the old presets are overwritten by the first save.
 - [x] Describe the loaded effect as a tree, with each parameter's name, type, range and value. Design it with chains in mind. Read-only messages `GET_STATE`, `LIST_EFFECTS`, `DESCRIBE_EFFECT` and `GET_VALUES` (protocol version 2), shown on the test page. Compound children are nodes with derived parameters.
 
-Covered by host tests (`tests/host/describetests.cpp`). Not yet checked on hardware: presets cleared and reseeded after the update, saving and loading presets, and the effect messages for every built-in effect.
+Covered by host tests (`tests/host/describetests.cpp`). Checked on stereo hardware (December 2026): saving and loading presets, audio unaffected, presets kept when the same firmware is flashed again, and presets saved on v0.1.0 replaced by the factory presets after updating. Not yet checked: the effect messages for every built-in effect, and the amp build.
 
 #### 4. Show, select and edit
 
