@@ -134,6 +134,7 @@ void Perspective::Exec() {
         }
 
         // Control link: runs in every mode, including the tuner.
+        ServiceAppSync();
         hardware.ServiceLink();
     }
 }     
@@ -157,7 +158,116 @@ uint8_t ModeCode(PerspectiveMode mode) {
     return 0;
 }
 
+// Pickup counts a knob as at the stored value within this fraction of the
+// range; otherwise it must pass through it. Enum and integer values must match.
+constexpr float kPickupTolerance = 0.005f;
+
+float PickupTolerance(const EffectParameter* param) {
+    ParameterKind kind = param->GetKind();
+    if (kind == ParameterKind::ENUM || kind == ParameterKind::INTEGER) return 0.5f;
+    return kPickupTolerance * (param->GetMax() - param->GetMin());
+}
+
 } // namespace
+
+void Perspective::WriteState(uint8_t* out) const {
+    uint8_t flags = 0;
+    if (bypassMode_) flags |= 0x01;
+    if (mode_ == PerspectiveMode::PRESET && presetMuted_) flags |= 0x02;
+    if (metronomeEnabled_) flags |= 0x04;
+    if (volumeMode_) flags |= 0x08;
+    out[0] = ModeCode(mode_);
+    out[1] = currentEffect_ && currentEffectIndex_ < 0xFF
+        ? static_cast<uint8_t>(currentEffectIndex_) : describe::kNoIndex;
+    out[2] = static_cast<uint8_t>(currentPresetSlot_);
+    out[3] = flags;
+}
+
+// Replies STATE, which also counts as notifying the change
+void Perspective::ReplyState(link::Link& link, uint8_t seq) {
+    WriteState(lastState_);
+    link.Send(link::MessageType::State, seq, lastState_, kStateSize);
+}
+
+// Sends the app what changed since the last call, at most every
+// kSyncIntervalMs, once it has subscribed: STATE when the mode, effect,
+// preset or flags change, and VALUES_CHANGED for parameter values.
+void Perspective::ServiceAppSync() {
+    link::Link& link = hardware.GetLink();
+    if (!link.IsConnected()) {
+        subscribed_ = false;
+        return;
+    }
+    if (!subscribed_) return;
+
+    uint32_t now = System::GetNow();
+    if (now - lastSyncMs_ < kSyncIntervalMs) return;
+    lastSyncMs_ = now;
+
+    uint8_t state[kStateSize];
+    WriteState(state);
+    if (std::memcmp(state, lastState_, kStateSize) != 0
+        && link.Send(link::MessageType::State, 0, state, kStateSize)) {
+        std::memcpy(lastState_, state, kStateSize);
+    }
+
+    // A different effect: the app reads its values after the STATE change
+    if (valueTracker_.GetEffect() != currentEffect_) {
+        valueTracker_.Reset(currentEffect_);
+        return;
+    }
+    static uint8_t buf[link::kMaxPayload];
+    size_t len = valueTracker_.WriteChanges(static_cast<uint8_t>(currentEffectIndex_), buf, sizeof(buf));
+    if (len > 0 && link.Send(link::MessageType::ValuesChanged, 0, buf, len)) {
+        valueTracker_.Commit();
+    }
+}
+
+bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::SetParameter);
+    if (len != 7 || payload[0] >= effects_.size()) {
+        return link.SendError(link::ErrorCode::BadPayload, type, seq);
+    }
+    // Only the current effect, while the pedal is showing it
+    if (mode_ != PerspectiveMode::EFFECT || !currentEffect_ || payload[0] != currentEffectIndex_) {
+        return link.SendError(link::ErrorCode::BadState, type, seq);
+    }
+    EffectParameter* param = describe::FindParameter(currentEffect_, payload[1], payload[2]);
+    float value;
+    std::memcpy(&value, payload + 3, sizeof(value));
+    if (!param || !std::isfinite(value)) {
+        return link.SendError(link::ErrorCode::BadPayload, type, seq);
+    }
+    // A child's parameters are set by its compound, which would overwrite an edit
+    if (payload[1] != 0) {
+        return link.SendError(link::ErrorCode::NotSupported, type, seq);
+    }
+
+    switch (param->GetKind()) {
+        case ParameterKind::ENUM:
+            static_cast<EnumParameter*>(param)->SetSelectedIndex(static_cast<int>(std::lround(value)));
+            break;
+        case ParameterKind::INTEGER:
+            param->SetValue(std::round(value));
+            break;
+        default:
+            param->SetValue(value);
+            break;
+    }
+    OnParameterEdited(param);
+    ArmKnobPickupFor(param);
+    valueTracker_.Note(param);
+
+    // Reply with the value applied, after clamping and rounding
+    uint8_t reply[8];
+    float applied = param->GetValue();
+    reply[0] = payload[0];
+    reply[1] = 1;
+    reply[2] = 0;
+    reply[3] = param->GetId();
+    std::memcpy(reply + 4, &applied, sizeof(applied));
+    return link.Send(link::MessageType::ValuesChanged, seq, reply, sizeof(reply));
+}
 
 bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_t seq,
                                 const uint8_t* payload, size_t len) {
@@ -169,17 +279,8 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
     switch (type) {
         case MessageType::GetState: {
             if (len != 0) break;
-            uint8_t flags = 0;
-            if (bypassMode_) flags |= 0x01;
-            if (mode_ == PerspectiveMode::PRESET && presetMuted_) flags |= 0x02;
-            if (metronomeEnabled_) flags |= 0x04;
-            if (volumeMode_) flags |= 0x08;
-            reply[0] = ModeCode(mode_);
-            reply[1] = currentEffect_ && currentEffectIndex_ < 0xFF
-                ? static_cast<uint8_t>(currentEffectIndex_) : describe::kNoIndex;
-            reply[2] = static_cast<uint8_t>(currentPresetSlot_);
-            reply[3] = flags;
-            replyLen = 4;
+            WriteState(reply);
+            replyLen = kStateSize;
             replyType = MessageType::State;
             break;
         }
@@ -202,6 +303,53 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             }
             break;
         }
+        case MessageType::SetParameter:
+            HandleSetParameter(link, seq, payload, len);
+            return true;
+        case MessageType::SelectEffect: {
+            if (len != 1 || payload[0] >= effects_.size()) break;
+            if (mode_ == PerspectiveMode::PRESET && !presetEditMode_) {
+                ExitPresetMode();
+            } else if (mode_ != PerspectiveMode::EFFECT) {
+                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
+                return true;
+            }
+            if (payload[0] != currentEffectIndex_) SetCurrentEffect(payload[0]);
+            ReplyState(link, seq);
+            return true;
+        }
+        case MessageType::SetBypass: {
+            if (len != 1 || payload[0] > 1) break;
+            if (mode_ != PerspectiveMode::EFFECT && mode_ != PerspectiveMode::PRESET) {
+                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
+                return true;
+            }
+            if ((payload[0] != 0) != bypassMode_) ToggleBypass();
+            ReplyState(link, seq);
+            return true;
+        }
+        case MessageType::LoadPreset: {
+            if (len != 1 || payload[0] >= PRESET_COUNT) break;
+            if (mode_ == PerspectiveMode::EFFECT) {
+                currentPresetSlot_ = payload[0];
+                EnterPresetMode();
+            } else if (mode_ == PerspectiveMode::PRESET && !presetEditMode_) {
+                currentPresetSlot_ = payload[0];
+                LoadPresetAtIndex(currentPresetSlot_);
+            } else {
+                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
+                return true;
+            }
+            ReplyState(link, seq);
+            return true;
+        }
+        case MessageType::Subscribe: {
+            if (len != 1 || payload[0] > 1) break;
+            subscribed_ = payload[0] != 0;
+            valueTracker_.Reset(subscribed_ ? currentEffect_ : nullptr);
+            ReplyState(link, seq);
+            return true;
+        }
         default:
             return false;
     }
@@ -215,6 +363,8 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
 }
 
 void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
+    // Timing only: reads a timer, no other work (see ResetTiming())
+    const uint32_t callbackStartUs = System::GetUs();
     float ledPulseBrightness = 0.0f;
 
 #if !defined(PERSPECTIVE_PLATFORM_AMP)
@@ -314,6 +464,10 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
     }
 
     hardware.SetLedBrightness(LED_1_IDX, ledPulseBrightness);
+
+    uint32_t elapsedUs = System::GetUs() - callbackStartUs;
+    if (elapsedUs > callbackMaxUs_) callbackMaxUs_ = elapsedUs;
+    blockSize_ = static_cast<uint32_t>(size);
 }
 
 void Perspective::RegisterEventListeners() {
@@ -334,29 +488,19 @@ void Perspective::RegisterEventListeners() {
                         Knob* knob = static_cast<Knob*>(event.source);
                         float normalizedValue = knob->Value(); // Get processed value from knob
 
-                        // Macro knobs (Mix/Depth/Rate/Feedback) require the physical pot to be
-                        // moved within kMacroKnobCatchThreshold of the stored value before it
-                        // takes control, avoiding value jumps on effect/preset change.
-                        int macroSlot = MacroKnobSlotForControlIndex(event.controlIndex);
-                        if (macroSlot >= 0 && param->GetMacroRole() != MacroRole::NONE && param->IsMacroPrimary()) {
-                            if (!macroKnobCaught_[macroSlot]) {
-                                float target = param->GetNormalizedValue();
-                                if (fabsf(normalizedValue - target) > kMacroKnobCatchThreshold) {
-                                    break; // Not caught yet - ignore this movement
-                                }
-                                macroKnobCaught_[macroSlot] = true;
+                        // Soft take-over: after the value was set another way (effect or
+                        // preset change, or the app), the knob takes control only once it
+                        // reaches or passes the stored value, so the value never jumps.
+                        if (event.controlIndex >= 0 && event.controlIndex < kPickupKnobs) {
+                            KnobPickup& pickup = knobPickup_[event.controlIndex];
+                            if (!pickup.Offer(param->ValueForKnob(normalizedValue), param->GetValue(),
+                                              PickupTolerance(param))) {
+                                break; // Not caught yet - ignore this movement
                             }
                         }
 
                         param->SetNormalizedValueWithCurve(normalizedValue);
-
-                        // Update display (only if not hidden)
-                        if (param->GetDisplayIndex() >= 0) {
-                            UpdateParameterRow(param, param->GetDisplayIndex() + 1);
-                        }
-
-                        // Update effect with new parameter value
-                        currentEffect_->Update();
+                        OnParameterEdited(param);
                         break;
                     }
                 }
@@ -411,14 +555,7 @@ void Perspective::RegisterEventListeners() {
                         } else if (event.value < 0) {
                             param->Decrement(-event.value);
                         }
-
-                        // Update display (only if not hidden)
-                        if (param->GetDisplayIndex() >= 0) {
-                            UpdateParameterDisplay(param, param->GetDisplayIndex() + 1);
-                        }
-
-                        // Update effect with new parameter value
-                        currentEffect_->Update();
+                        OnParameterEdited(param);
                         break;
                     }
                 }
@@ -489,14 +626,7 @@ void Perspective::RegisterEventListeners() {
                         }
 
                         param->OnButtonPress();
-
-                        // Update display (only if not hidden)
-                        if (param->GetDisplayIndex() >= 0) {
-                            UpdateParameterDisplay(param, param->GetDisplayIndex() + 1);
-                        }
-
-                        // Update effect with new parameter value
-                        currentEffect_->Update();
+                        OnParameterEdited(param);
                         break;
                     }
                }
@@ -724,8 +854,8 @@ void Perspective::ToggleMetronome() {
     // Propagate to current effect
     currentEffect_->SetMetronomeEnabled(metronomeEnabled_);
     currentEffect_->SetMetronomeLevel(metronomeLevel_);
-    currentEffect_->Update();
-    
+    UpdateCurrentEffect();
+
     UpdateStatusDisplay();
 }
 
@@ -831,7 +961,8 @@ void Perspective::SetCurrentEffect(size_t index) {
     currentEffect_ = nextEffect;
     switchingEffect_ = false;
 
-    ArmMacroKnobCatch();
+    ResetTiming();
+    ArmKnobPickup();
     ResetParameterSelection();
 
     // Auto-exit volume mode if the new effect uses the expression pedal
@@ -898,21 +1029,66 @@ void Perspective::UpdateStatusDisplay() {
     hardware.SetStatusDisplay(bypassText, volText, metroText);
 }
 
-int Perspective::MacroKnobSlotForControlIndex(int controlIndex) {
-    switch (controlIndex) {
-        case MACRO_KNOB_MIX_IDX:         return 0;
-        case MACRO_KNOB_DEPTH_IDX:       return 1;
-        case MACRO_KNOB_RATE_IDX:        return 2;
-        case MACRO_KNOB_FEEDBACK_IDX:    return 3;
-        case MACRO_KNOB_SUBDIVISION_IDX: return 4;
-        default: return -1;
+void Perspective::ShowParameterRow(EffectParameter* param) {
+    if (!param || param->GetDisplayIndex() < 0) return;
+    size_t row = static_cast<size_t>(param->GetDisplayIndex()) + 1;
+    if (mode_ == PerspectiveMode::PRESET) {
+        // In preset mode only encoder 1 on a tempo effect can be adjusted
+        bool controllable = currentEffect_ && currentEffect_->HasTempoMode()
+            && param->GetControlBinding() == ControlBinding::ENCODER
+            && param->GetIndex() == ENCODER_1_IDX;
+        if (controllable) {
+            UpdateParameterDisplayHighlighted(param, row);
+        } else {
+            UpdateParameterDisplay(param, row);
+        }
+    } else {
+        UpdateParameterRow(param, row);
     }
 }
 
-void Perspective::ArmMacroKnobCatch() {
-    for (int i = 0; i < NUM_MACRO_KNOBS; i++) {
-        macroKnobCaught_[i] = false;
+void Perspective::OnParameterEdited(EffectParameter* param) {
+    ShowParameterRow(param);
+    UpdateCurrentEffect();
+}
+
+// The foreground changes DSP state in Update() while the audio callback may
+// be running. Timing it shows how long that window is.
+void Perspective::UpdateCurrentEffect() {
+    if (!currentEffect_) return;
+    uint32_t startUs = System::GetUs();
+    currentEffect_->Update();
+    uint32_t elapsedUs = System::GetUs() - startUs;
+
+    // Log each new longest Update() for this effect, with the audio callback's
+    // longest run and the block period, for comparison
+    if (elapsedUs > updateMaxUs_) {
+        updateMaxUs_ = elapsedUs;
+        float sampleRate = hardware.AudioSampleRate();
+        unsigned long blockUs = sampleRate > 0.0f
+            ? static_cast<unsigned long>(blockSize_ * 1000000.0f / sampleRate) : 0;
+        logging::Debug("Timing: %s Update() %lu us; callback max %lu us; block %lu us",
+                       currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsedUs),
+                       static_cast<unsigned long>(callbackMaxUs_), blockUs);
     }
+}
+
+// Each effect gets its own maxima
+void Perspective::ResetTiming() {
+    updateMaxUs_ = 0;
+    callbackMaxUs_ = 0;
+}
+
+void Perspective::ArmKnobPickup() {
+    for (auto& pickup : knobPickup_) {
+        pickup.Arm();
+    }
+}
+
+void Perspective::ArmKnobPickupFor(const EffectParameter* param) {
+    if (param->GetControlBinding() != ControlBinding::POTENTIOMETER) return;
+    int index = param->GetIndex();
+    if (index >= 0 && index < kPickupKnobs) knobPickup_[index].Arm();
 }
 
 void Perspective::ResetParameterSelection() {
@@ -996,10 +1172,7 @@ void Perspective::AdjustSelectedParameter(int steps) {
         }
     }
 
-    if (param->GetDisplayIndex() >= 0) {
-        UpdateParameterDisplayEditing(param, param->GetDisplayIndex() + 1);
-    }
-    currentEffect_->Update();
+    OnParameterEdited(param);
 }
 
 void Perspective::RefreshParameterDisplays() {
@@ -1166,10 +1339,10 @@ void Perspective::RestoreCachedEffect() {
             EffectParameter* p = currentEffect_->GetParameter(i);
             if (p) p->SetValue(cachedParamValues_[i]);
         }
-        currentEffect_->Update();
-        
-        // Refresh display with restored values, re-arming macro knob catch since values changed
-        ArmMacroKnobCatch();
+        UpdateCurrentEffect();
+
+        // Refresh display with restored values, re-arming knob pickup since values changed
+        ArmKnobPickup();
         hardware.ClearDisplay();
         hardware.SetParameterDisplay(0, currentEffect_->GetName(), "");
         RefreshParameterDisplays();
@@ -1224,7 +1397,8 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     currentEffect_ = presetEffect;
     switchingEffect_ = false;
 
-    ArmMacroKnobCatch();
+    ResetTiming();
+    ArmKnobPickup();
     ResetParameterSelection();
 
     // Auto-exit volume mode if the preset effect uses the expression pedal

@@ -259,8 +259,12 @@ float EffectParameter::NextAcceleratedStep() {
 }
 
 void EffectParameter::SetNormalizedValueWithCurve(float normalizedValue) {
+    currentValue_ = ValueForKnob(normalizedValue);
+}
+
+float EffectParameter::ValueForKnob(float normalizedValue) const {
     float curved = ApplyPotCurve(curve_, clamp(normalizedValue, 0.0f, 1.0f));
-    currentValue_ = minValue_ + (curved * (maxValue_ - minValue_));
+    return minValue_ + (curved * (maxValue_ - minValue_));
 }
 
 void EffectParameter::Increment(int steps) {

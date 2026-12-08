@@ -55,6 +55,46 @@ size_t WriteDescription(Effect* effect, uint8_t effectIndex, uint16_t start,
 size_t WriteValues(Effect* effect, uint8_t effectIndex, uint16_t start,
                    uint8_t* buf, size_t cap);
 
+// Finds a node's parameter by ID. Returns nullptr if the node or ID does not
+// exist.
+EffectParameter* FindParameter(Effect* effect, uint8_t node, uint8_t id);
+
+// Finds which changed parameter values to report, whatever changed them:
+// controls, the app, or a compound setting its children. Keeps a copy of
+// every value of one effect, all nodes, and compares against it.
+//
+// Foreground only. Values past kCapacity are not tracked.
+class ValueTracker {
+public:
+    static constexpr size_t kCapacity = 128;
+
+    // Starts tracking effect (nullptr to stop) from its current values.
+    void Reset(Effect* effect);
+    Effect* GetEffect() const { return effect_; }
+
+    // VALUES_CHANGED payload: changed values, as many as fit. Returns the
+    // payload length, or 0 if nothing changed. The values written count as
+    // reported only after Commit(), so a message that could not be sent is
+    // written again next time.
+    size_t WriteChanges(uint8_t effectIndex, uint8_t* buf, size_t cap);
+    void Commit();
+
+    // Marks a parameter's current value as reported, so a change the app
+    // made itself is not echoed back.
+    void Note(const EffectParameter* param);
+
+private:
+    Effect*          effect_ = nullptr;
+    size_t           count_  = 0;
+    EffectParameter* params_[kCapacity] = {};
+    uint8_t          nodes_[kCapacity]  = {};
+    float            values_[kCapacity] = {};
+
+    // Entries written by the last WriteChanges()
+    uint8_t written_[kCapacity] = {};
+    size_t  writtenCount_       = 0;
+};
+
 } // namespace describe
 } // namespace perspective
 

@@ -34,6 +34,12 @@
   progress { width: 200px; }
   #effectOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
+  #liveMode { color: var(--muted); }
+  #editor { margin-bottom: 12px; }
+  .node { font-weight: 600; margin: 10px 0 4px; }
+  .prm { display: grid; grid-template-columns: 180px 280px auto; gap: 8px; align-items: center; margin-bottom: 2px; }
+  .prm.derived { color: var(--muted); }
+  .prm input[type=range] { width: 100%; }
 </style>
 <script src="vendor/webdfu/dfu.js"></script>
 <script src="vendor/webdfu/dfuse.js"></script>
@@ -98,6 +104,18 @@
   <div id="effectOut"></div>
 </fieldset>
 
+<fieldset>
+  <legend>Live editing</legend>
+  <div class="row">
+    <label><input type="checkbox" id="liveOn" disabled> Follow the pedal</label>
+    <label>Effect <select id="liveEffect" disabled></select></label>
+    <label>Preset <select id="livePreset" disabled></select></label>
+    <label><input type="checkbox" id="liveBypass" disabled> Bypass</label>
+    <span id="liveMode"></span>
+  </div>
+  <div id="editor"></div>
+</fieldset>
+
 <div id="log"></div>
 
 <script>
@@ -105,16 +123,19 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13,
+  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, ERROR: 0xFF,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94,
+  ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
-const ERROR_NAMES = { 1: "BAD_FRAME", 2: "TOO_LONG", 3: "UNKNOWN_TYPE", 4: "BAD_PAYLOAD", 5: "NOT_SUPPORTED" };
+const ERROR_NAMES = { 1: "BAD_FRAME", 2: "TOO_LONG", 3: "UNKNOWN_TYPE", 4: "BAD_PAYLOAD", 5: "NOT_SUPPORTED",
+                      6: "BAD_STATE" };
 const PLATFORMS = { 0: "unknown", 1: "stereo", 2: "amp" };
 const BOOTLOADERS = { 0: "none", 1: "Daisy, before v6", 2: "Daisy v6.0", 3: "Daisy v6.1 or later" };
 const LEVELS = ["E", "W", "I", "D"];
@@ -220,6 +241,11 @@ function handleFrame(frame) {
     const dropped = p[5] | (p[6] << 8);
     if (dropped) addLine(`${dropped} log message(s) dropped`, "sys");
     addLine(`${(time / 1000).toFixed(3).padStart(9)} ${LEVELS[level] ?? "?"} ${utf8.decode(p.subarray(7))}`, `lvl-${level}`);
+    return;
+  }
+  // Notifications after SUBSCRIBE; requests never use sequence number 0
+  if (frame.seq === 0 && (frame.type === T.STATE || frame.type === T.VALUES_CHANGED)) {
+    onNotification(frame);
     return;
   }
   const waiter = pending.get(frame.seq);
@@ -350,6 +376,8 @@ function setConnected(on) {
   document.getElementById("ping").disabled = !on;
   document.getElementById("level").disabled = !on;
   for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn"]) document.getElementById(id).disabled = !on;
+  document.getElementById("liveOn").disabled = !on;
+  if (!on) stopLive();
   document.getElementById("bootloaderBtn").disabled = !on || !bootloaderAvailable;
   if (!on) {
     for (const id of ["fw", "platform", "bootloader", "protocol"]) document.getElementById(id).textContent = "-";
@@ -571,10 +599,14 @@ class PayloadReader {
 const effectOut = document.getElementById("effectOut");
 function showEffects(lines) { effectOut.textContent = lines.join("\n"); }
 
-async function getState() {
-  const r = new PayloadReader((await request(T.GET_STATE)).payload);
+function parseState(payload) {
+  const r = new PayloadReader(payload);
   const mode = r.u8(), effect = r.u8(), slot = r.u8(), flags = r.u8();
   return { mode, effect, slot, flags };
+}
+
+async function getState() {
+  return parseState((await request(T.GET_STATE)).payload);
 }
 
 async function listEffects() {
@@ -687,6 +719,183 @@ document.getElementById("describeBtn").onclick = () => runEffectCommand(async ()
 
 document.getElementById("valuesBtn").onclick = () => runEffectCommand(async () =>
   (await getValues(await currentEffectIndex())).map((v) => `node ${v.node}  #${v.id}  ${v.value}`));
+
+// ---- Live editing (protocol version 3) -------------------------------------
+//
+// SUBSCRIBE makes the pedal send STATE and VALUES_CHANGED as things change on
+// it. The editor shows the current effect's parameters; node 0's can be
+// edited in effect mode, a compound's children are shown for information.
+
+const PRESET_SLOTS = 16;
+const live = { on: false, index: NONE, state: null, controls: new Map(), queue: Promise.resolve() };
+const editorEl = document.getElementById("editor");
+
+function setLiveEnabled(on) {
+  for (const id of ["liveEffect", "livePreset", "liveBypass"]) $(id).disabled = !on;
+}
+
+function stopLive() {
+  live.on = false;
+  live.index = NONE;
+  live.controls.clear();
+  editorEl.textContent = "";
+  $("liveOn").checked = false;
+  $("liveMode").textContent = "";
+  setLiveEnabled(false);
+}
+
+function onNotification(frame) {
+  if (!live.on) return;
+  if (frame.type === T.STATE) {
+    queueState(parseState(frame.payload));
+  } else {
+    const r = new PayloadReader(frame.payload);
+    const effect = r.u8();
+    for (let n = r.u8(); n > 0; n--) {
+      const node = r.u8(), id = r.u8(), value = r.f32();
+      if (effect === live.index) showValue(node, id, value);
+    }
+  }
+}
+
+// States are applied one at a time, since each may read from the pedal
+function queueState(state) {
+  live.queue = live.queue.then(() => applyState(state))
+    .catch(err => addLine(`Live: ${err.message}`, "sys"));
+}
+
+async function applyState(s) {
+  if (!live.on) return;
+  live.state = s;
+  const flags = ["empty preset", "metronome", "volume"].filter((_, i) => s.flags & (2 << i));
+  $("liveMode").textContent = `Mode ${MODES[s.mode] ?? s.mode}${flags.length ? ", " + flags.join(", ") : ""}`;
+  $("liveBypass").checked = (s.flags & 1) !== 0;
+  if (s.effect !== NONE) $("liveEffect").value = s.effect;
+  $("livePreset").value = s.slot;
+
+  if (s.effect !== live.index) {
+    await buildEditor(s.effect);
+  } else if (s.effect !== NONE) {
+    for (const v of await getValues(s.effect)) showValue(v.node, v.id, v.value);
+  }
+  for (const c of live.controls.values()) c.input.disabled = !(s.mode === 0 && c.p.node === 0);
+}
+
+function showValue(node, id, value) {
+  const c = live.controls.get(`${node}:${id}`);
+  if (!c) return;
+  c.out.textContent = formatValue(c.p, value);
+  if (!c.dragging && c.want === undefined) c.input.value = c.p.kind === 1 ? Math.round(value) : value;
+}
+
+async function buildEditor(index) {
+  live.index = index;
+  live.controls.clear();
+  editorEl.textContent = "";
+  if (index === NONE) return;
+  const d = await describeEffect(index);
+  if (live.index !== index) return;   // Superseded while reading
+
+  for (const node of d.nodes) {
+    const heading = document.createElement("div");
+    heading.className = "node";
+    heading.textContent = node.index === 0 ? node.name : `${node.name} (set by the compound)`;
+    editorEl.appendChild(heading);
+    for (const p of d.params.filter(q => q.node === node.index)) editorEl.appendChild(makeControl(index, p));
+  }
+}
+
+function makeControl(effectIndex, p) {
+  const row = document.createElement("div");
+  row.className = p.node === 0 ? "prm" : "prm derived";
+  const label = document.createElement("span");
+  label.textContent = p.plain;
+  label.title = `#${p.id}, shown as "${p.name}"`;
+
+  let input;
+  if (p.kind === 1) {
+    input = document.createElement("select");
+    p.options.forEach((name, i) => input.add(new Option(name, i)));
+  } else {
+    input = document.createElement("input");
+    input.type = "range";
+    input.min = p.min;
+    input.max = p.max;
+    input.step = p.kind === 3 ? 1 : (p.max - p.min) / 1000;
+  }
+  input.disabled = true;
+  const out = document.createElement("span");
+  row.append(label, input, out);
+
+  const c = { p, input, out, dragging: false, want: undefined, busy: false };
+  live.controls.set(`${p.node}:${p.id}`, c);
+  showValue(p.node, p.id, p.value);
+
+  input.addEventListener("pointerdown", () => { c.dragging = true; });
+  input.addEventListener("pointerup", () => { c.dragging = false; });
+  input.addEventListener(p.kind === 1 ? "change" : "input", () => sendValue(effectIndex, c, Number(input.value)));
+  return row;
+}
+
+// Sends the latest value, one request at a time, so a fast drag does not
+// queue up stale values
+async function sendValue(effectIndex, c, value) {
+  c.want = value;
+  if (c.busy) return;
+  c.busy = true;
+  try {
+    while (c.want !== undefined) {
+      const v = c.want;
+      c.want = undefined;
+      const payload = new Uint8Array(7);
+      payload.set([effectIndex, c.p.node, c.p.id]);
+      new DataView(payload.buffer).setFloat32(3, v, true);
+      const r = new PayloadReader((await request(T.SET_PARAMETER, payload)).payload);
+      r.u8(); r.u8(); r.u8(); r.u8();
+      const applied = r.f32();
+      c.out.textContent = formatValue(c.p, applied);
+    }
+  } catch (err) {
+    c.want = undefined;
+    addLine(`Set ${c.p.plain}: ${err.message}`, "sys");
+  } finally {
+    c.busy = false;
+  }
+}
+
+async function liveRequest(type, payload) {
+  try {
+    queueState(parseState((await request(type, payload)).payload));
+  } catch (err) {
+    addLine(`${TYPE_NAMES[type]}: ${err.message}`, "sys");
+    queueState(await getState());
+  }
+}
+
+for (let i = 0; i < PRESET_SLOTS; i++) $("livePreset").add(new Option(`${i + 1}`, i));
+
+$("liveOn").onchange = async (e) => {
+  if (!e.target.checked) {
+    stopLive();
+    try { await request(T.SUBSCRIBE, Uint8Array.of(0)); } catch {}
+    return;
+  }
+  try {
+    const effects = await listEffects();
+    $("liveEffect").textContent = "";
+    effects.forEach((fx, i) => $("liveEffect").add(new Option(fx.name, i)));
+    live.on = true;
+    setLiveEnabled(true);
+    queueState(parseState((await request(T.SUBSCRIBE, Uint8Array.of(1))).payload));
+  } catch (err) {
+    addLine(`Live: ${err.message}`, "sys");
+    stopLive();
+  }
+};
+
+$("liveEffect").onchange = (e) => liveRequest(T.SELECT_EFFECT, Uint8Array.of(Number(e.target.value)));
+$("livePreset").onchange = (e) => liveRequest(T.LOAD_PRESET, Uint8Array.of(Number(e.target.value)));
+$("liveBypass").onchange = (e) => liveRequest(T.SET_BYPASS, Uint8Array.of(e.target.checked ? 1 : 0));
 </script>
 </body>
 </html>

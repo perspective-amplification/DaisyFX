@@ -52,7 +52,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 
-Effects initialize before audio starts. Selection calls the previous effect's `OnDeselected()`, the next effect's `OnSelected()`, propagates metronome settings, calls `Update()` and publishes the current pointer/index. Macro pickup and parameter selection reset afterwards. Selection does not globally recreate effects or guarantee cleared DSP history; consult each implementation's lifecycle hooks.
+Effects initialize before audio starts. Selection calls the previous effect's `OnDeselected()`, the next effect's `OnSelected()`, propagates metronome settings, calls `Update()` and publishes the current pointer/index. Knob pickup re-arms and parameter selection resets afterwards. Selection does not globally recreate effects or guarantee cleared DSP history; consult each implementation's lifecycle hooks.
 
 Each effect class passes its type key and display name to the `Effect` constructor, and gives every parameter a stable ID in `AddParameter(id, param)`, unique within that effect. A compound effect and each of its children have their own ID spaces. `Effect::GetChildCount()`, `GetChild()` and `GetRoutingMode()` expose a compound's structure without a cast; the control protocol's effect description uses them.
 

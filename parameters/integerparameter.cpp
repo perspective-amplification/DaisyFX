@@ -32,9 +32,13 @@ void IntegerParameter::GetValueAsString(char* buffer, size_t bufferSize) const {
 }
 
 void IntegerParameter::SetNormalizedValueWithCurve(float normalizedValue) {
+    currentValue_ = ValueForKnob(normalizedValue);
+}
+
+float IntegerParameter::ValueForKnob(float normalizedValue) const {
     float curved = ApplyPotCurve(curve_, clamp(normalizedValue, 0.0f, 1.0f));
     float value = minValue_ + curved * (maxValue_ - minValue_);
-    currentValue_ = clamp(std::round(value), minValue_, maxValue_);
+    return clamp(std::round(value), minValue_, maxValue_);
 }
 
 void IntegerParameter::Increment(int steps) {

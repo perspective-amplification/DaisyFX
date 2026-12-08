@@ -49,7 +49,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Preset RAM model | `preset.h/.cpp` |
 | Platform and build selection | `platform.h`, `Makefile` |
 | Control link (USB), logging, firmware version | `core/link/`, `docs/protocol.md`, `version.cpp` |
-| Effect description for the control app | `core/describe/`, `Perspective::HandleMessage()` |
+| Effect description, editing and notifications for the control app | `core/describe/`, `Perspective::HandleMessage()`, `Perspective::ServiceAppSync()` |
 | Releases and browser firmware update | `docs/firmware-update.md`, `.github/workflows/release.yml`, `tools/release/`, `tools/link-test/dfu-update.js` |
 
 ## Targeted syntax checks

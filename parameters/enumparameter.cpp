@@ -82,12 +82,17 @@ void EnumParameter::GetValueAsString(char* buffer, size_t bufferSize) const {
 
 void EnumParameter::SetNormalizedValueWithCurve(float normalizedValue) {
     if (optionCount_ <= 0) return;
+    SetSelectedIndex(static_cast<int>(ValueForKnob(normalizedValue)));
+}
+
+float EnumParameter::ValueForKnob(float normalizedValue) const {
+    if (optionCount_ <= 0) return GetValue();
     float curved = ApplyPotCurve(curve_, clamp(normalizedValue, 0.0f, 1.0f));
     // floor() over an equal-width slice per option, rather than rounding
     // between (optionCount_-1) points, so every option gets the same amount
     // of pot travel (the end options aren't half-width).
     int index = static_cast<int>(curved * optionCount_);
-    SetSelectedIndex(clamp(index, 0, optionCount_ - 1));
+    return static_cast<float>(clamp(index, 0, optionCount_ - 1));
 }
 
 void EnumParameter::MoveBy(int steps) {

@@ -27,7 +27,11 @@ Kind and binding are independent. Continuous values support ranges, curves and a
 
 Use `ApplyPotCurve()` for supported tapers. Names, units, display order and physical binding are distinct from the parameter's ID; presets store only the ID and the raw value. Display names carry a control label such as `K1 ` or `E2 `; `GetPlainName()` strips it for the control app. Enum options that are display-font glyphs (the tempo subdivisions) also have plain-text labels (`SetOptionLabels()`). Parameter display callbacks update only visible rows, with `Perspective` adding one to reserve the title row.
 
-Knobs 1..5 conventionally map to Mix, Depth, Rate, Feedback and Subdivision. Tagged primary macro parameters use pickup: the pot must approach within 0.1 of the stored normalized value before taking control. Effect/preset changes re-arm pickup. The role-to-knob pairing is a convention in effect initialization, not a type-enforced lookup. Knob 6 and expression may have effect-specific roles.
+Knobs 1..5 conventionally map to Mix, Depth, Rate, Feedback and Subdivision. The role-to-knob pairing is a convention in effect initialization, not a type-enforced lookup. Knob 6 and expression may have effect-specific roles.
+
+Knobs 1-6 use pickup (`KnobPickup`, `ui/knobpickup.h`) for whichever parameter of the current effect they drive. After an effect or preset change, all six re-arm; after the control app sets a knob's parameter, that knob re-arms. An armed knob is ignored until the value its position would set (`EffectParameter::ValueForKnob()`, so curves and enum steps are accounted for) reaches the stored value or passes through it between two readings. Within 0.5% of the range counts as reached; enum and integer values must match. The expression pedal always applies directly. Settings mode does not use pickup.
+
+Every edit of a current-effect parameter, from a knob, encoder, button or the control app, goes through `Perspective::OnParameterEdited()`, which redraws the row in the style for the mode and selection and calls the effect's `Update()` through `UpdateCurrentEffect()`.
 
 ## Controls and modes
 

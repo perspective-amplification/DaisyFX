@@ -40,7 +40,9 @@ The event handler protects queue push/pop/size operations using `ScopedIrqBlocke
 
 `Effect` owns and deletes parameter pointers added to its vector. `CompoundEffect` owns/deletes children and temporary buffers. Compound top-level parameters are separate objects whose values are copied into child parameters by `Update()`.
 
-Foreground listeners write parameter values and call DSP `Update()` while the audio callback uses the same objects. Effect transitions set a plain `switchingEffect_` flag around lifecycle changes. This is a routing convention, not a formally synchronized handoff: it does not establish atomic multi-field updates or wait for an in-flight callback. Concurrency hardening is proposed in the roadmap.
+Foreground listeners, and control app messages handled from `ServiceLink()`, write parameter values and call DSP `Update()` while the audio callback uses the same objects. Parameter edits go through `Perspective::UpdateCurrentEffect()`, the single place where a handoff to the audio callback can be added. Effect transitions set a plain `switchingEffect_` flag around lifecycle changes. This is a routing convention, not a formally synchronized handoff: it does not establish atomic multi-field updates or wait for an in-flight callback.
+
+To size that handoff, `UpdateCurrentEffect()` times each `Update()` and the audio callback records its longest run (two timer reads per block). Each new longest `Update()` for the current effect is logged at debug level as `Timing: <key> Update() <n> us; callback max <n> us; block <n> us`; both maxima reset when the effect changes. Set the log level to debug on the test page to see them.
 
 ## Change boundaries
 
