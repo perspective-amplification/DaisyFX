@@ -4,7 +4,7 @@ Development priorities. The USB control section is the agreed direction; the sec
 
 ## USB control and configurable chains
 
-Agreed direction (December 2026). Phases 1 to 3 are done; each item says what has been checked on hardware.
+Agreed direction (December 2026). Phases 1 to 4 are done; each item says what has been checked on hardware.
 
 ### Goal
 
@@ -74,11 +74,13 @@ Installing the bootloader on a blank Seed stays a separate step.
 
 Covered by host tests (`tests/host/describetests.cpp`). Checked on stereo hardware (December 2026): saving and loading presets, audio unaffected, presets kept when the same firmware is flashed again, and presets saved on v0.1.0 replaced by the factory presets after updating, and the effect messages on the test page for single effects and compounds. Not yet checked: the amp build.
 
-#### 4. Show, select and edit
+#### 4. Show, select and edit (`live-edit`)
 
-- [ ] Keep app and pedal in step in both directions.
-- [ ] Apply changes outside the audio callback, with a safe handoff to it.
-- [ ] Knob pickup: a physical knob takes over only when moved to or through the current value.
+- [x] Keep app and pedal in step in both directions. Protocol version 3: `SET_PARAMETER` (top-level parameters, effect mode), `SELECT_EFFECT`, `SET_BYPASS`, `LOAD_PRESET`, and after `SUBSCRIBE` the pedal sends `STATE` and `VALUES_CHANGED` as things change. Shown on the test page under Live editing.
+- [x] Apply changes outside the audio callback, with a safe handoff to it. Edits from any source go through `UpdateCurrentEffect()`, which holds interrupts off while `Update()` runs. Measured on stereo hardware first: every `Update()` takes 12 µs or less against a 1 ms block (the heaviest callback, Mysterious, about 650 µs). Wah's `Update()` redrew the display (40 ms); redraws are now deferred until `Update()` returns. Tap tempo, metronome and effect transitions are not yet held.
+- [x] Knob pickup: a physical knob takes over only when moved to or through the current value. Knobs 1-6, for every knob-bound parameter, re-armed when the app changes a knob's parameter.
+
+Covered by host tests (`tests/host/edittests.cpp`). Checked on stereo hardware (December 2026): `Update()` timings for every effect, then with the interrupt hold and deferred redraws: wah's `Update()` at 5 µs, its display following the expression pedal, and clean audio while sweeping wah and turning knobs on heavy effects; live editing from the test page, and knob pickup. Not yet checked: the amp build.
 
 #### 5. Preset backup and restore
 

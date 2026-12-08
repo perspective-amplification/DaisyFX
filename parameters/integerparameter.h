@@ -23,6 +23,7 @@ public:
     void SetIntValue(int value);
 
     void SetNormalizedValueWithCurve(float normalizedValue) override;
+    float ValueForKnob(float normalizedValue) const override;
     void Increment(int steps = 1) override;
     void Decrement(int steps = 1) override;
 };

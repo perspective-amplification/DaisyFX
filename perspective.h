@@ -14,6 +14,8 @@
 #include "effects/cabsimeffect.h"
 #endif
 #include "preset.h"
+#include "ui/knobpickup.h"
+#include "core/describe/description.h"
 
 #include <vector>
 
@@ -78,6 +80,13 @@ protected:
     void UpdateParameterDisplayHighlighted(EffectParameter* param, size_t displayIndex);
     void UpdateParameterDisplayEditing(EffectParameter* param, size_t displayIndex);
     void UpdateParameterRow(EffectParameter* param, size_t displayIndex);
+    // Shows a parameter's row in the style for the current mode and selection
+    void ShowParameterRow(EffectParameter* param);
+    // Every edit of a current-effect parameter, from a control or the app,
+    // ends here: it updates the display and the effect.
+    void OnParameterEdited(EffectParameter* param);
+    // Calls the current effect's Update(), timing it (see LogTiming())
+    void UpdateCurrentEffect();
     void UpdateStatusDisplay();
     void LoadPresetsFromFlash();
     void SavePresetsToFlash();
@@ -101,9 +110,20 @@ protected:
     // parameter is selected.
     EffectParameter* FindTimeParameterForModeToggle(EffectParameter* toggle) const;
 
-    // Macro knob (Mix/Depth/Rate/Feedback) soft take-over
-    void ArmMacroKnobCatch();
-    static int MacroKnobSlotForControlIndex(int controlIndex);
+    // Knob soft take-over: after a value is set another way, each knob
+    // controls its parameter only once it reaches or passes that value
+    void ArmKnobPickup();
+    void ArmKnobPickupFor(const EffectParameter* param);
+
+    // Control app: state, change notifications and edits
+    static constexpr size_t kStateSize = 4;
+    void WriteState(uint8_t* out) const;
+    void ServiceAppSync();
+    bool HandleSetParameter(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    void ReplyState(link::Link& link, uint8_t seq);
+
+    // Timing of Update() and the audio callback, logged at debug level
+    void ResetTiming();
 
     Hardware hardware;
     Effect* currentEffect_ = nullptr;
@@ -167,9 +187,32 @@ protected:
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none
     bool paramEditMode_ = false;    // true while the selected parameter is being edited via Encoder 1
 
-    // Macro knob (Mix/Depth/Rate/Feedback) soft take-over "catch" state, one per macro slot (0..3)
-    bool macroKnobCaught_[NUM_MACRO_KNOBS] = {false, false, false, false};
-    static constexpr float kMacroKnobCatchThreshold = 0.1f; // 10% proximity required to take control
+    // Soft take-over for knobs 1-6; the expression pedal always applies directly
+    static constexpr int kPickupKnobs = KNOB_EXP_IDX;
+    KnobPickup knobPickup_[kPickupKnobs];
+
+    // Control app synchronisation (ServiceAppSync)
+    static constexpr uint32_t kSyncIntervalMs = 33;
+    bool subscribed_ = false;
+    uint32_t lastSyncMs_ = 0;
+    uint8_t lastState_[kStateSize] = {};
+    describe::ValueTracker valueTracker_;
+
+    // Display rows an effect asks to redraw during Update() are drawn after
+    // it returns, so Update() itself does no display work
+    static constexpr size_t kMaxDeferredRows = 8;
+    bool inEffectUpdate_ = false;
+    EffectParameter* deferredRows_[kMaxDeferredRows] = {};
+    size_t deferredRowCount_ = 0;
+
+    // Timing, in System::GetTick() ticks: the counter is 32 bits, so tick
+    // differences survive wrapping (GetUs() values do not).
+    // callbackMaxTicks_ and blockSize_ are written by the audio callback
+    // (aligned 32-bit stores) and read by the foreground.
+    uint32_t ticksPerUs_ = 1;
+    uint32_t updateMaxTicks_ = 0;
+    volatile uint32_t callbackMaxTicks_ = 0;
+    volatile uint32_t blockSize_ = 0;
 };
 
 } // namespace perspective

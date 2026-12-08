@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **2**.
+Protocol version: **3**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -27,7 +27,7 @@ The maximum payload is 508 bytes (512-byte decoded frame). Larger data, such as 
 
 ### Sequence numbers
 
-The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `VALUES`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, and `ERROR` for a frame it could not read) use sequence number 0.
+The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `VALUES`, `VALUES_CHANGED`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, the `STATE` and `VALUES_CHANGED` notifications, and `ERROR` for a frame it could not read) use sequence number 0.
 
 ## Connection
 
@@ -51,6 +51,11 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x11` | `LIST_EFFECTS` | app → pedal | `EFFECT_LIST` or `ERROR` |
 | `0x12` | `DESCRIBE_EFFECT` | app → pedal | `EFFECT_DESCRIPTION` or `ERROR` |
 | `0x13` | `GET_VALUES` | app → pedal | `VALUES` or `ERROR` |
+| `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
+| `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
+| `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
+| `0x23` | `LOAD_PRESET` | app → pedal | `STATE` or `ERROR` |
+| `0x24` | `SUBSCRIBE` | app → pedal | `STATE` or `ERROR` |
 | `0x80` | `ACK` | pedal → app | |
 | `0x81` | `INFO` | pedal → app | |
 | `0x82` | `PONG` | pedal → app | |
@@ -59,6 +64,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x91` | `EFFECT_LIST` | pedal → app | |
 | `0x92` | `EFFECT_DESCRIPTION` | pedal → app | |
 | `0x93` | `VALUES` | pedal → app | |
+| `0x94` | `VALUES_CHANGED` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
 ### `HELLO` (0x01)
@@ -242,6 +248,69 @@ Request again with `start + count` until it equals `total`. A record never spans
 
 Values come in the same order as the parameter records of `EFFECT_DESCRIPTION`.
 
+## Editing and notifications
+
+Messages `0x20`-`0x24` and `0x94` (protocol version 3) change the pedal and keep the app in step with it. A request with the wrong payload length or an out-of-range value gets `ERROR` with `BAD_PAYLOAD`; one the pedal cannot carry out in its current mode gets `ERROR` with `BAD_STATE`. Changes take effect exactly as if made with the pedal's own controls: the display follows, and a knob whose parameter the app changed takes over again only when turned to or through the new value (see [controls](design/controls-and-parameters.md)).
+
+### `SUBSCRIBE` (0x24)
+
+| Field | Type |
+| --- | --- |
+| notifications | u8 (1 on, 0 off) |
+
+Replies `STATE`. While on, the pedal sends a `STATE` notification when the mode, effect, preset slot or flags change, and `VALUES_CHANGED` notifications when parameter values of the current effect change, whatever changed them: a knob or encoder, a preset, the app, or a compound setting its children. It checks for changes about every 33 ms, so a fast knob turn arrives as a series of values rather than every step.
+
+When the effect index in a `STATE` notification changes, the app should read the new effect's description and values; `VALUES_CHANGED` is not sent for the switch itself. Notifications stop when the pedal treats the app as gone (see [Connection](#connection)); subscribe again after `HELLO`.
+
+### `SET_PARAMETER` (0x20) and `VALUES_CHANGED` (0x94)
+
+`SET_PARAMETER`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| effect index | u8 | Must be the current effect |
+| node | u8 | Must be 0 |
+| parameter ID | u8 | |
+| value | f32 | As in `VALUES`: an enum's option index, a time in milliseconds |
+
+Allowed in effect mode only (`BAD_STATE` otherwise, or if the effect is not the current one). An unknown node or ID, or a value that is not finite, gets `BAD_PAYLOAD`. A parameter of a node other than 0 gets `NOT_SUPPORTED`: its compound sets it and would overwrite the change.
+
+The pedal clamps the value to the parameter's range and rounds enum and integer values, then replies `VALUES_CHANGED` with the value it applied. It does not send a notification for that parameter as well, but may send them for others the change affects, such as a compound's children.
+
+`VALUES_CHANGED`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| effect index | u8 | |
+| count | u8 | Entries in this message |
+| entries | | `count` times: node u8, parameter ID u8, value f32 |
+
+If more values changed than fit, the rest follow in further messages.
+
+### `SELECT_EFFECT` (0x21)
+
+| Field | Type |
+| --- | --- |
+| effect index | u8 |
+
+Selects an effect, as the footswitches do. In preset mode it first leaves preset mode, as holding footswitch 1 does, restoring the effect and values from before. Refused in the tuner, in settings and while the preset edit menu is open. Replies `STATE`.
+
+### `SET_BYPASS` (0x22)
+
+| Field | Type |
+| --- | --- |
+| bypassed | u8 (1 bypass, 0 effect on) |
+
+Allowed in effect and preset modes. Uses the bypass type chosen in settings. Replies `STATE`.
+
+### `LOAD_PRESET` (0x23)
+
+| Field | Type |
+| --- | --- |
+| preset slot | u8 (from 0) |
+
+In effect mode, enters preset mode at that slot, as holding footswitch 1 does; in preset mode, moves to that slot. Refused in the tuner, in settings and while the preset edit menu is open. An empty or invalid slot mutes the effect, as on the pedal. Replies `STATE`.
+
 ## Errors
 
 ### `ERROR` (0xFF)
@@ -258,6 +327,7 @@ Values come in the same order as the parameter records of `EFFECT_DESCRIPTION`.
 | 3 | `UNKNOWN_TYPE` | The pedal does not handle this message type |
 | 4 | `BAD_PAYLOAD` | The payload length or a value is invalid for this type |
 | 5 | `NOT_SUPPORTED` | Valid request that this pedal cannot carry out |
+| 6 | `BAD_STATE` | Valid request that the pedal cannot carry out in its current mode (protocol version 3) |
 
 Errors for frames the pedal could not read are sent only while connected, with sequence number 0.
 
@@ -268,4 +338,7 @@ The protocol version increases when a change would break an existing app or firm
 | Version | Changes |
 | --- | --- |
 | 1 | Connection, logging, bootloader entry |
-| 2 | Effect messages `0x10`-`0x13` | Firmware and app should each say clearly when the other side's version is not one they support.
+| 2 | Effect messages `0x10`-`0x13` |
+| 3 | Editing and notifications `0x20`-`0x24`, `VALUES_CHANGED`, error `BAD_STATE` |
+
+Firmware and app should each say clearly when the other side's version is not one they support.

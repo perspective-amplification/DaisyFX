@@ -142,6 +142,10 @@ public:
     // plain curved float (Enum) override this to quantize to an option.
     virtual void SetNormalizedValueWithCurve(float normalizedValue);
 
+    // The value SetNormalizedValueWithCurve() would set for this pot
+    // position, without setting it. Used for knob pickup.
+    virtual float ValueForKnob(float normalizedValue) const;
+
     // Called by the UI layer for relative encoder motion, and for the
     // generic "edit selected parameter" path regardless of binding.
     virtual void Increment(int steps = 1);

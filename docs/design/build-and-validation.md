@@ -34,18 +34,19 @@ These are hardware-changing commands, not verification steps. Enter the installe
 
 ## Validation strategy
 
-Host tests cover the control link's pure logic (COBS, CRC, framing, connection and message handling) in `tests/host/linktests.cpp`, which needs no Daisy headers, and parameter IDs, presets by ID and the effect description serialiser in `tests/host/describetests.cpp`, which builds the effect and parameter base classes against a minimal libDaisy stand-in in `tests/host/stubs/`. Build commands for g++ and MSVC are at the top of each file. Real effects need DaisySP and are not host-tested. There is no other application-owned test suite in this source tree. For shared code changes, build both platform variants and inspect compiler/linker diagnostics and memory usage. Do not infer audio quality or timing safety from successful compilation. Documentation-only work should check paths, links and agreement with source without adding implementation-mirroring tests.
+Host tests cover the control link's pure logic (COBS, CRC, framing, connection and message handling) in `tests/host/linktests.cpp`, which needs no Daisy headers, parameter IDs, presets by ID and the effect description serialiser in `tests/host/describetests.cpp`, and knob values, knob pickup and change tracking for the control app in `tests/host/edittests.cpp`. The last two build the effect and parameter base classes against a minimal libDaisy stand-in in `tests/host/stubs/`. Build commands for g++ and MSVC are at the top of each file. Real effects need DaisySP and are not host-tested. There is no other application-owned test suite in this source tree. For shared code changes, build both platform variants and inspect compiler/linker diagnostics and memory usage. Do not infer audio quality or timing safety from successful compilation. Documentation-only work should check paths, links and agreement with source without adding implementation-mirroring tests.
 
 | Area changed | Useful hardware checks |
 | --- | --- |
 | Routing | Stereo inputs; left-only input; right output disconnected; independent amp input 1 DI processing |
 | Effects | Impulse/silence/tone/guitar input; extreme parameter values; channel isolation; compound gain and tails |
-| Controls | Fast/slow detents; button labeling; short releases, holds and paired holds; pickup after preset/effect changes |
+| Controls | Fast/slow detents; button labeling; short releases, holds and paired holds; pickup after preset/effect changes and after the app sets a knob's parameter, approaching from either side and turning quickly through the value |
 | Modes | Tuner exit; preset entry/restore; empty-slot mute; settings apply-on-exit; bypass relay interaction |
 | Expression | Calibrated sweep; insertion; volume mode eligibility; change to wah/expression effects |
 | Persistence | Save/overwrite/delete; restart; invalid version; unchanged old preset layout |
 | Firmware update | Update from `tools/link-test` (file and latest release); presets kept; wrong-platform file refused; recovery by unplugging USB and the supply, then reconnecting USB; Windows driver step |
 | Control link | Connect from `tools/link-test`; version and platform shown; logs stream; ping; bootloader entry and recovery; audio and controls unaffected while connected, during a preset save and after closing the page |
+| Live editing | Follow the pedal on the test page: knobs, encoders, footswitches and presets show in the page; edits from the page sound, show on the display and re-arm pickup; effect, preset and bypass changes from the page; refused edits in the tuner, settings and preset edit menu; `Timing:` debug logs for each effect |
 | Timing/resources | Worst-case compound CPU load; rapid edits and switching; flash save under audio; pool exhaustion and memory fit |
 
 For persistence format changes, add meaningful host tests for bounds, invalid fields and migration, then validate power interruption/recovery on a controlled test device. Keep board-specific tests explicit about hardware revision and build variant.

@@ -281,5 +281,76 @@ done:
     return w.pos;
 }
 
+EffectParameter* FindParameter(Effect* effect, uint8_t node, uint8_t id) {
+    if (!effect) return nullptr;
+    Tree tree;
+    Collect(tree, effect, kNoIndex);
+    if (node >= tree.count) return nullptr;
+    return tree.nodes[node].effect->FindParameterById(id);
+}
+
+void ValueTracker::Reset(Effect* effect) {
+    effect_ = effect;
+    count_ = 0;
+    writtenCount_ = 0;
+    if (!effect) return;
+
+    Tree tree;
+    Collect(tree, effect, kNoIndex);
+    for (size_t n = 0; n < tree.count; ++n) {
+        Effect* node = tree.nodes[n].effect;
+        for (size_t k = 0; k < node->GetParameterCount() && count_ < kCapacity; ++k) {
+            EffectParameter* p = node->GetParameter(k);
+            if (!p) continue;
+            params_[count_] = p;
+            nodes_[count_] = static_cast<uint8_t>(n);
+            values_[count_] = p->GetValue();
+            ++count_;
+        }
+    }
+}
+
+size_t ValueTracker::WriteChanges(uint8_t effectIndex, uint8_t* buf, size_t cap) {
+    writtenCount_ = 0;
+    if (!effect_ || cap < 2) return 0;
+
+    Writer w{buf, cap};
+    w.U8(effectIndex);
+    size_t countPos = w.pos;
+    w.U8(0);
+
+    uint8_t count = 0;
+    for (size_t i = 0; i < count_ && count < 0xFF; ++i) {
+        float value = params_[i]->GetValue();
+        if (value == values_[i]) continue;
+        if (w.pos + 6 > cap) break;
+        w.U8(nodes_[i]);
+        w.U8(params_[i]->GetId());
+        w.F32(value);
+        written_[writtenCount_++] = static_cast<uint8_t>(i);
+        ++count;
+    }
+    if (count == 0) return 0;
+    buf[countPos] = count;
+    return w.pos;
+}
+
+void ValueTracker::Commit() {
+    for (size_t k = 0; k < writtenCount_; ++k) {
+        uint8_t i = written_[k];
+        values_[i] = params_[i]->GetValue();
+    }
+    writtenCount_ = 0;
+}
+
+void ValueTracker::Note(const EffectParameter* param) {
+    for (size_t i = 0; i < count_; ++i) {
+        if (params_[i] == param) {
+            values_[i] = param->GetValue();
+            return;
+        }
+    }
+}
+
 } // namespace describe
 } // namespace perspective
