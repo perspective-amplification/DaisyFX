@@ -31,7 +31,7 @@ Knobs 1..5 conventionally map to Mix, Depth, Rate, Feedback and Subdivision. The
 
 Knobs 1-6 use pickup (`KnobPickup`, `ui/knobpickup.h`) for whichever parameter of the current effect they drive. After an effect or preset change, all six re-arm; after the control app sets a knob's parameter, that knob re-arms. An armed knob is ignored until the value its position would set (`EffectParameter::ValueForKnob()`, so curves and enum steps are accounted for) reaches the stored value or passes through it between two readings. Within 0.5% of the range counts as reached; enum and integer values must match. The expression pedal always applies directly. Settings mode does not use pickup.
 
-Every edit of a current-effect parameter, from a knob, encoder, button or the control app, goes through `Perspective::OnParameterEdited()`, which redraws the row in the style for the mode and selection and calls the effect's `Update()` through `UpdateCurrentEffect()`.
+Every edit of a current-effect parameter, from a knob, encoder, button or the control app, goes through `Perspective::OnParameterEdited()`, which calls the effect's `Update()` through `UpdateCurrentEffect()`, then redraws the row in the style for the mode and selection. Rows an effect asks to redraw during `Update()` (`RequestParameterDisplayUpdate()`) are drawn after it returns, each once, so `Update()` does no display work.
 
 ## Controls and modes
 

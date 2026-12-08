@@ -198,10 +198,20 @@ protected:
     uint8_t lastState_[kStateSize] = {};
     describe::ValueTracker valueTracker_;
 
-    // Timing. callbackMaxUs_ and blockSize_ are written by the audio callback
+    // Display rows an effect asks to redraw during Update() are drawn after
+    // it returns, so Update() itself does no display work
+    static constexpr size_t kMaxDeferredRows = 8;
+    bool inEffectUpdate_ = false;
+    EffectParameter* deferredRows_[kMaxDeferredRows] = {};
+    size_t deferredRowCount_ = 0;
+
+    // Timing, in System::GetTick() ticks: the counter is 32 bits, so tick
+    // differences survive wrapping (GetUs() values do not).
+    // callbackMaxTicks_ and blockSize_ are written by the audio callback
     // (aligned 32-bit stores) and read by the foreground.
-    uint32_t updateMaxUs_ = 0;
-    volatile uint32_t callbackMaxUs_ = 0;
+    uint32_t ticksPerUs_ = 1;
+    uint32_t updateMaxTicks_ = 0;
+    volatile uint32_t callbackMaxTicks_ = 0;
     volatile uint32_t blockSize_ = 0;
 };
 

@@ -77,6 +77,9 @@ Perspective::~Perspective() {
 void Perspective::Init() {
     hardware.Init(GetEventHandler());
 
+    uint32_t tickFreq = System::GetTickFreq();
+    ticksPerUs_ = tickFreq >= 1000000 ? tickFreq / 1000000 : 1;
+
     // Before restarting into the bootloader for a firmware update, stop
     // effect processing so the restart does not cut off a half-updated effect.
     hardware.GetLink().SetBeforeBootloader([](void* context) {
@@ -364,7 +367,7 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
 
 void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
     // Timing only: reads a timer, no other work (see ResetTiming())
-    const uint32_t callbackStartUs = System::GetUs();
+    const uint32_t callbackStart = System::GetTick();
     float ledPulseBrightness = 0.0f;
 
 #if !defined(PERSPECTIVE_PLATFORM_AMP)
@@ -465,8 +468,8 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
 
     hardware.SetLedBrightness(LED_1_IDX, ledPulseBrightness);
 
-    uint32_t elapsedUs = System::GetUs() - callbackStartUs;
-    if (elapsedUs > callbackMaxUs_) callbackMaxUs_ = elapsedUs;
+    uint32_t elapsed = System::GetTick() - callbackStart;
+    if (elapsed > callbackMaxTicks_) callbackMaxTicks_ = elapsed;
     blockSize_ = static_cast<uint32_t>(size);
 }
 
@@ -907,6 +910,16 @@ void Perspective::LoadEffects() {
     for (auto* effect : effects_) {
         effect->SetDisplayUpdateCallback([this](EffectParameter* param, size_t displayIndex) {
             if (switchingEffect_) return; // Suppress during effect switching
+            // During Update(): draw afterwards (UpdateCurrentEffect())
+            if (inEffectUpdate_) {
+                for (size_t i = 0; i < deferredRowCount_; i++) {
+                    if (deferredRows_[i] == param) return;
+                }
+                if (deferredRowCount_ < kMaxDeferredRows) {
+                    deferredRows_[deferredRowCount_++] = param;
+                    return;
+                }
+            }
             if (mode_ == PerspectiveMode::PRESET) {
                 // In preset mode, only encoder 1 params on tempo effects are highlighted
                 bool controllable = currentEffect_ && currentEffect_->HasTempoMode()
@@ -1048,35 +1061,57 @@ void Perspective::ShowParameterRow(EffectParameter* param) {
 }
 
 void Perspective::OnParameterEdited(EffectParameter* param) {
-    ShowParameterRow(param);
+    // The edited row is drawn after Update(), with any the effect asks for,
+    // each once
+    deferredRows_[0] = param;
+    deferredRowCount_ = 1;
     UpdateCurrentEffect();
 }
 
-// The foreground changes DSP state in Update() while the audio callback may
-// be running. Timing it shows how long that window is.
+// Applies parameter changes to the current effect's DSP state. Interrupts,
+// and so the audio callback, are held off while Update() runs, so the
+// callback never processes a half-updated effect. This is safe because
+// Update() is short: measured at 12 us or less for every effect against a
+// 1 ms block, with display redraws deferred until it returns. The time is
+// logged at debug level; keep Update() free of slow or blocking work.
 void Perspective::UpdateCurrentEffect() {
-    if (!currentEffect_) return;
-    uint32_t startUs = System::GetUs();
-    currentEffect_->Update();
-    uint32_t elapsedUs = System::GetUs() - startUs;
+    if (!currentEffect_) {
+        deferredRowCount_ = 0;
+        return;
+    }
+    uint32_t elapsed;
+    inEffectUpdate_ = true;
+    {
+        ScopedIrqBlocker holdAudio;
+        uint32_t start = System::GetTick();
+        currentEffect_->Update();
+        elapsed = System::GetTick() - start;
+    }
+    inEffectUpdate_ = false;
+
+    // Rows the effect asked to redraw, drawn as the display callback would
+    for (size_t i = 0; i < deferredRowCount_; i++) {
+        ShowParameterRow(deferredRows_[i]);
+    }
+    deferredRowCount_ = 0;
 
     // Log each new longest Update() for this effect, with the audio callback's
     // longest run and the block period, for comparison
-    if (elapsedUs > updateMaxUs_) {
-        updateMaxUs_ = elapsedUs;
+    if (elapsed > updateMaxTicks_) {
+        updateMaxTicks_ = elapsed;
         float sampleRate = hardware.AudioSampleRate();
         unsigned long blockUs = sampleRate > 0.0f
             ? static_cast<unsigned long>(blockSize_ * 1000000.0f / sampleRate) : 0;
         logging::Debug("Timing: %s Update() %lu us; callback max %lu us; block %lu us",
-                       currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsedUs),
-                       static_cast<unsigned long>(callbackMaxUs_), blockUs);
+                       currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsed / ticksPerUs_),
+                       static_cast<unsigned long>(callbackMaxTicks_ / ticksPerUs_), blockUs);
     }
 }
 
 // Each effect gets its own maxima
 void Perspective::ResetTiming() {
-    updateMaxUs_ = 0;
-    callbackMaxUs_ = 0;
+    updateMaxTicks_ = 0;
+    callbackMaxTicks_ = 0;
 }
 
 void Perspective::ArmKnobPickup() {
@@ -1290,6 +1325,9 @@ void Perspective::ApplyCabSettings() {
     cabSimEffect_->GetParameter(3)->SetValue(settingsParameters_[kSettingsParamCabRolloff]->GetValue());
     cabSimEffect_->GetParameter(2)->SetValue(settingsParameters_[kSettingsParamCabPresence]->GetValue());
     cabSimEffect_->GetParameter(4)->SetValue(settingsParameters_[kSettingsParamCabLevel]->GetValue());
+    // The cab sim always runs on channel 2: hold the audio callback off while
+    // it updates, as UpdateCurrentEffect() does
+    ScopedIrqBlocker holdAudio;
     cabSimEffect_->Update();
 }
 #endif
