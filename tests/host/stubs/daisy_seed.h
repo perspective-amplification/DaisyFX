@@ -9,6 +9,9 @@
 
 #include <cstdint>
 
+// Effects place their delay pools in SDRAM; on the host it is ordinary memory
+#define DSY_SDRAM_BSS
+
 namespace daisy {
 
 struct System {

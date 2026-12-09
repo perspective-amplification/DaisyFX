@@ -3,10 +3,14 @@
 #ifndef PERSPECTIVE_FLYEFFECT_H
 #define PERSPECTIVE_FLYEFFECT_H
 
-#include "compoundeffect.h"
+#include "effects/compoundeffect.h"
 
 namespace perspective {
 
+// Reference only: the C++ Fly as it was before it became a factory chain
+// (chains/fly.json). Not built into the firmware; the host equivalence
+// tests (tests/host/equivalencetests.cpp) check the chain against it.
+//
 // Fly Effect: AutowahV2 followed by a tempo-synced delay set to 3/16ths subdivision
 class FlyEffect : public CompoundEffect {
 public:

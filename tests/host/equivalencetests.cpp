@@ -5,10 +5,15 @@
 // every record decodes and encodes back to the same bytes, and each converted
 // compound's chain matches the C++ compound it replaces (tests/host/legacy)
 // sample for sample, with the same description and values for the control
-// app. Effects that need DaisySP are not built here yet.
+// app.
 //
-// Build and run on a PC from the repository root, for example with MSVC:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\equivalencetests.cpp tests\host\legacy\sandmaneffect.cpp effects\driveeffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp /Fe:equivalencetests.exe && equivalencetests.exe
+// Build and run on a PC from the repository root, for example with MSVC.
+// First DaisySP, once, into daisysp.lib (all of Source except
+// Filters\ladder.cpp, which uses a GCC-only attribute), with /D_USE_MATH_DEFINES
+// and /I for dependencies\DaisySP\Source and each folder in it:
+//   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
+// Then, with the same includes:
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\equivalencetests.cpp tests\host\legacy\sandmaneffect.cpp tests\host\legacy\flyeffect.cpp effects\driveeffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:equivalencetests.exe && equivalencetests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -18,13 +23,19 @@
 #include "core/chain/chain.h"
 #include "core/describe/description.h"
 #include "effects/chaineffect.h"
+#include "effects/autowahv2effect.h"
+#include "effects/delayeffect.h"
 #include "effects/driveeffect.h"
 #include "effects/factorychains.h"
 #include "effects/noisegateeffect.h"
 #include "effects/tonestackeffect.h"
+#include "tests/host/legacy/flyeffect.h"
 #include "tests/host/legacy/sandmaneffect.h"
 
 using namespace perspective;
+
+// The firmware defines this with Perspective; the metronome is off here
+int perspective::CurrentMetronomeMode() { return 0; }
 
 namespace {
 
@@ -48,6 +59,8 @@ Effect* CreateHostPrimitive(const char* key) {
     if (std::strcmp(key, "drive") == 0) return new DriveEffect();
     if (std::strcmp(key, "tone_stack") == 0) return new ToneStackEffect();
     if (std::strcmp(key, "noise_gate") == 0) return new NoiseGateEffect();
+    if (std::strcmp(key, "autowah_v2") == 0) return new AutowahV2Effect();
+    if (std::strcmp(key, "delay") == 0) return new DelayEffect();
     return nullptr;
 }
 
@@ -217,11 +230,79 @@ void TestSandman() {
     delete chain;
 }
 
+struct Setting {
+    uint8_t id;      // 255: tap tempo at `value` Hz instead
+    float value;
+};
+
+// Builds the chain, checks it presents as `old` does, then runs both through
+// each setting in turn, comparing output and values after each
+void CheckEquivalent(Effect& old, const char* key, const Setting* settings, size_t count) {
+    old.Init(kSampleRate);
+    ChainEffect* chain = MakeChain(key);
+    CHECK(chain != nullptr);
+    if (!chain) return;
+    chain->Init(kSampleRate);
+    CHECK(chain->IsValid());
+    if (!chain->IsValid()) {
+        std::printf("  %s: %s\n", key, chain->GetError());
+        delete chain;
+        return;
+    }
+    CHECK(std::strcmp(chain->GetTypeKey(), old.GetTypeKey()) == 0);
+    CHECK(std::strcmp(chain->GetName(), old.GetName()) == 0);
+    CHECK(chain->GetSchemaVersion() == old.GetSchemaVersion());
+    CHECK(Describe(chain) == Describe(&old));
+    CHECK(Values(chain) == Values(&old));
+
+    const std::vector<float> in = TestSignal(48000 * 2, 1);
+    const std::vector<float> inR = TestSignal(48000 * 2, 2);
+    Diff d = CompareMono(&old, chain, in);
+    if (d.maxAbs != 0.0f) std::printf("  %s defaults: differs by %g\n", key, d.maxAbs);
+    CHECK(d.maxAbs == 0.0f && d.peak > 0.01f);
+    for (size_t i = 0; i < count; i++) {
+        const Setting& s = settings[i];
+        if (s.id == 255) {
+            old.SetTempo(s.value);
+            chain->SetTempo(s.value);
+            old.Update();
+            chain->Update();
+        } else {
+            SetBoth(&old, chain, s.id, s.value);
+        }
+        d = CompareMono(&old, chain, in);
+        if (d.maxAbs != 0.0f) std::printf("  %s id %u = %g: differs by %g\n", key, s.id, s.value, d.maxAbs);
+        CHECK(d.maxAbs == 0.0f);
+        CHECK(Values(chain) == Values(&old));
+    }
+    d = CompareStereo(&old, chain, in, inR);
+    CHECK(d.maxAbs == 0.0f && d.peak > 0.01f);
+    CHECK(chain->GetEnvelopeBrightness() == old.GetEnvelopeBrightness());
+    CHECK(chain->GetTempoPulseBrightness() == old.GetTempoPulseBrightness());
+    CHECK(chain->HasTempoMode() == old.HasTempoMode());
+    delete chain;
+}
+
+void TestFly() {
+    FlyEffect old;
+    const Setting settings[] = {
+        {0, 0.0f}, {0, 1.0f}, {1, 250.0f}, {1, 1600.0f}, {2, 300.0f}, {2, 2200.0f},
+        {3, 0.0f}, {3, 0.8f}, {4, 0.0f}, {4, 0.65f},
+        {5, 300.0f}, {5, 1500.0f},       // Tempo mode: the beat
+        {255, 2.5f},                      // Tap tempo, 150 BPM
+        {6, 0.0f}, {5, 400.0f}, {5, 2000.0f},  // Time mode: 3/16 of the time
+        {255, 1.5f},                      // Tap in time mode
+        {6, 1.0f}, {5, 10.0f},
+    };
+    CheckEquivalent(old, "fly", settings, sizeof(settings) / sizeof(settings[0]));
+}
+
 } // namespace
 
 int main() {
     TestRecords();
     TestSandman();
+    TestFly();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Oliver Gardiner
-#include "../perspective.h"
-extern perspective::Perspective* g_perspective;
 #include "tempoeffect.h"
 #include "../parameters/timeparameter.h"
 #include "../parameters/enumparameter.h"
@@ -135,11 +133,7 @@ float TempoEffect::ProcessMetronome() {
     // Countdown to next beat
     samplesUntilNextBeat_ -= 1.0f;
 
-    // Get metronome mode from Perspective (default to Bass if not available)
-    int metronomeMode = 0;
-    if (g_perspective) {
-        metronomeMode = g_perspective->GetMetronomeMode();
-    }
+    const int metronomeMode = CurrentMetronomeMode();
 
     // Trigger sound on beat
     if (samplesUntilNextBeat_ <= 0.0f) {

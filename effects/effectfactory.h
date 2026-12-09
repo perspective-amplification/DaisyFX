@@ -19,7 +19,6 @@
 #include "noisegateeffect.h"
 #include "tonestackeffect.h"
 #include "flangereffect.h"
-#include "flyeffect.h"
 #include "motorwaheffect.h"
 #include "mysteriouseffect.h"
 #include "moddelayeffect.h"
@@ -151,24 +150,20 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     toneStackEffect->Init(sampleRate);
     effects->push_back(toneStackEffect);
 
-    // --- Compound effects below this line ---
+    // --- Compound effects and factory chains (chains/*.json) below this line ---
 
     // Add streets effect
     StreetsEffect* streetsEffect = new StreetsEffect();
     streetsEffect->Init(sampleRate);
     effects->push_back(streetsEffect);
 
-    // Add Fly compound effect (AutoWahV2 + Delay 3/16ths)
-    FlyEffect* flyEffect = new FlyEffect();
-    flyEffect->Init(sampleRate);
-    effects->push_back(flyEffect);
+    // Fly: autowah V2 -> delay at 3/16 (factory chain)
+    AddFactoryChain(effects, "fly", sampleRate);
 
     // Add mysterious compound effect
     MysteriousEffect* mysteriousEffect = new MysteriousEffect();
     mysteriousEffect->Init(sampleRate);
     effects->push_back(mysteriousEffect);
-
-    // --- Factory chains (chains/*.json) ---
 
     // Sandman: drive -> tone stack -> gate
     AddFactoryChain(effects, "sandman", sampleRate);

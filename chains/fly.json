@@ -1,0 +1,44 @@
+{
+  "key": "fly",
+  "name": "Fly",
+  "note": "Autowah V2 into a tempo-synced 3/16 delay. Wah shaped for the Fly pulse, leaving gain staging to an external drive before the loop.",
+  "tree": {"series": [
+    {"effect": "autowah_v2", "as": "wah"},
+    {"effect": "delay", "as": "delay"}
+  ]},
+  "fixed": [
+    {"node": "wah", "id": 1, "value": 0.90, "note": "Resonance"},
+    {"node": "wah", "id": 3, "value": 0.07, "note": "Attack"},
+    {"node": "wah", "id": 4, "value": 0.05, "note": "Release"},
+    {"node": "wah", "id": 6, "value": 0.0, "note": "Voice"},
+    {"node": "wah", "id": 7, "value": 1.0, "note": "Down boost"},
+    {"node": "delay", "id": 2, "value": 2.0, "note": "Note: 3/16"}
+  ],
+  "controls": [
+    {"id": 0, "name": "K1 Wah Mix", "min": 0, "max": 1, "default": 0.88,
+     "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+     "map": [{"to": "wah", "id": 0, "note": "Mix"}]},
+    {"id": 1, "name": "Sweep Hz", "min": 250, "max": 1600, "default": 680,
+     "map": [{"to": "wah", "id": 2, "note": "Frequency, clamped to the wah's 400-2000 Hz"}]},
+    {"id": 2, "name": "Sens", "min": 300, "max": 2200, "default": 1200,
+     "map": [{"to": "wah", "id": 5, "note": "Sensitivity"}]},
+    {"id": 3, "name": "Echo Mix", "min": 0, "max": 0.8, "default": 0.58,
+     "macro": "mix", "primary": false,
+     "note": "Keeps repeats audible even near the bottom of the knob",
+     "map": [{"to": "delay", "id": 0, "scale": 0.52, "offset": 0.28, "note": "Mix"}]},
+    {"id": 4, "name": "Echo Fdbk", "min": 0, "max": 0.65, "default": 0.26,
+     "map": [{"to": "delay", "id": 1, "scale": 0.42, "offset": 0.16, "note": "Feedback"}]},
+    {"id": 5, "name": "Time", "kind": "time", "min": 10, "max": 2000, "default": 556,
+     "encoder": {"index": 0, "step": 1, "reversed": true},
+     "tempoName": "Tempo", "modeToggle": 6,
+     "note": "A beat in ms (556 ms is about 108 BPM), shown as BPM in tempo mode",
+     "map": [
+       {"to": "delay", "id": 3, "when": {"control": 6, "option": 1}, "note": "Time, unused by the delay in tempo mode"},
+       {"to": "delay", "id": 3, "scale": 0.75, "when": {"control": 6, "option": 0}, "note": "Time mode: 3/16 of the beat"},
+       {"to": "delay", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
+     ]},
+    {"id": 6, "name": "Tempo Mode", "kind": "enum", "options": ["Time", "Tempo"], "default": 1,
+     "button": 5, "row": "hidden",
+     "map": [{"to": "delay", "id": 4, "note": "Mode"}]}
+  ]
+}

@@ -12,6 +12,11 @@ using namespace daisysp;
 namespace perspective {
 
 // Abstract base class for effects that use tempo and subdivision
+// The metronome sound chosen in the settings: 0 bass, 1 snare, 2 high,
+// 3 click. Defined with Perspective (perspective.cpp); host tests define
+// their own, so tempo effects build without the application.
+int CurrentMetronomeMode();
+
 class TempoEffect : public Effect {
 public:
     TempoEffect(const char* key, const char* name);

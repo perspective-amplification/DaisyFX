@@ -16,6 +16,11 @@ using namespace perspective;
 
 Perspective* g_perspective = nullptr;
 
+// Declared in effects/tempoeffect.h; Bass until Perspective exists
+int perspective::CurrentMetronomeMode() {
+    return g_perspective ? g_perspective->GetMetronomeMode() : 0;
+}
+
 static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
     if (g_perspective) {
         g_perspective->AudioCallbackImpl(in, out, size);

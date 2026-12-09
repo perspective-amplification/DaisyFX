@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "flyeffect.h"
-#include "autowahv2effect.h"
-#include "delayeffect.h"
-#include "../controls.h"
-#include "../parameters/valueparameter.h"
-#include "../parameters/enumparameter.h"
-#include "../parameters/timeparameter.h"
+#include "effects/autowahv2effect.h"
+#include "effects/delayeffect.h"
+#include "controls.h"
+#include "parameters/valueparameter.h"
+#include "parameters/enumparameter.h"
+#include "parameters/timeparameter.h"
 
 using namespace perspective;
 

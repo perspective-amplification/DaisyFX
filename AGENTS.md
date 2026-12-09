@@ -7,7 +7,7 @@ This repository contains the working C++ firmware for a flexible Daisy Seed guit
 - Read the relevant implementation before editing. Header comments include historical descriptions; executable code takes precedence.
 - Keep changes focused; do not refactor DSP algorithms or change sounds incidentally. Explain audible changes and compatibility consequences.
 - Do not edit the `dependencies/` submodules or generated `build-*` outputs for routine application work. Add new application `.cpp` files to the explicit `CPP_SOURCES` list in `Makefile`.
-- Factory chains (Sandman so far) are JSON in `chains/`. `effects/factorychains.h` is generated from them: do not edit it; run `python tools/chains/chainc.py` after changing a chain, and commit both. See [chains.md](docs/design/chains.md).
+- Factory chains (Sandman and Fly so far) are JSON in `chains/`. `effects/factorychains.h` is generated from them: do not edit it; run `python tools/chains/chainc.py` after changing a chain, and commit both. See [chains.md](docs/design/chains.md).
 - Use the existing `perspective` namespace, file naming and nearby formatting. C++20 is enabled; RTTI and exceptions are disabled. Do not introduce `dynamic_cast` or exceptions.
 - Keep design documents aligned with changes to routing, controls, effect lifecycle or persistence. Future ideas belong in `roadmap.md`; do not describe them as implemented.
 
