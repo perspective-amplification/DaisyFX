@@ -78,12 +78,12 @@ void ParallelDelayEffect::Init(float sampleRate) {
     AddParameter(5, subdivision2Param);
 
     // Add delay 1 time parameter (Encoder 1) - TimeParameter with ms range (250-2000 ms = 240-30 BPM)
-    auto* timeParam1 = new TimeParameter("E1 Time 1", 250.0f, 2000.0f, 500.0f, "E1 Tempo 1");
+    auto* timeParam1 = new TimeParameter("Time 1", 250.0f, 2000.0f, 500.0f, "Tempo 1");
     timeParam1->BindEncoder(ENCODER_1_IDX, 1.0f);
     AddParameter(6, timeParam1);
 
     // Add delay 2 time parameter (Encoder 2) - TimeParameter with ms range (250-2000 ms = 240-30 BPM)
-    auto* timeParam2 = new TimeParameter("E2 Time 2", 250.0f, 2000.0f, 500.0f, "E2 Tempo 2");
+    auto* timeParam2 = new TimeParameter("Time 2", 250.0f, 2000.0f, 500.0f, "Tempo 2");
     timeParam2->BindEncoder(ENCODER_2_IDX, 1.0f);
     AddParameter(7, timeParam2);
 

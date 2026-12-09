@@ -47,7 +47,7 @@ void SlapbackDelayEffect::Init(float sampleRate) {
     AddParameter(1, feedbackParam);
 
     // Time: 50-300ms (typical slapback range)
-    auto* timeParam = new ValueParameter("E1 Time", 10.0f, 200.0f, 50.0f);
+    auto* timeParam = new ValueParameter("Time", 10.0f, 200.0f, 50.0f);
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
     timeParam->SetDisplayType(DisplayType::SCALED);
     timeParam->SetScaleFactor(1.0f);

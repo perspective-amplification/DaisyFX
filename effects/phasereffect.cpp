@@ -99,12 +99,12 @@ void PhaserEffect::Init(float sampleRate) {
 
     AddParameter(4, new ValueParameter("Center Hz", 150.0f, 1200.0f, 450.0f));
 
-    auto* stagesParam = new IntegerParameter("E1 Stages", 2, 8, 4);
+    auto* stagesParam = new IntegerParameter("Stages", 2, 8, 4);
     stagesParam->BindEncoder(ENCODER_1_IDX);
     AddParameter(5, stagesParam);
 
     static const char* kWaveNames[] = {"Sine", "Tri", "Saw", "Square"};
-    auto* waveParam = new EnumParameter("E2 Wave", kWaveNames, 4, 0);
+    auto* waveParam = new EnumParameter("Wave", kWaveNames, 4, 0);
     waveParam->BindEncoder(ENCODER_2_IDX);
     AddParameter(6, waveParam);
 

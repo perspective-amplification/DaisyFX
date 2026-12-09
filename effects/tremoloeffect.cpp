@@ -74,7 +74,7 @@ void TremoloEffect::Init(float sampleRate) {
 
     // E1: Wave shape — Sine / Triangle / Square
     static const char* kWaveNames[] = {"Sine", "Tri", "Square"};
-    auto* waveParam = new EnumParameter("E1 Wave", kWaveNames, 3, 0);
+    auto* waveParam = new EnumParameter("Wave", kWaveNames, 3, 0);
     waveParam->BindEncoder(ENCODER_1_IDX);
     AddParameter(2, waveParam);
 

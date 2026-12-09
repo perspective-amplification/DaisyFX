@@ -53,7 +53,7 @@ void FlyEffect::Init(float sampleRate) {
 
     // Add E1 Time/Tempo parameter (defaults to 556ms ≈ 108 BPM)
     // TimeParameter with milliseconds range (10-2000 ms), 1ms step in time mode, 0.5 BPM in tempo mode
-    TimeParameter* timeParam = new TimeParameter("E1 Time", 10.0f, 2000.0f, 556.0f, "E1 Tempo");
+    TimeParameter* timeParam = new TimeParameter("Time", 10.0f, 2000.0f, 556.0f, "Tempo");
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f, /*reversed=*/true);
     AddParameter(5, timeParam);
     timeParamIndex_ = 5;

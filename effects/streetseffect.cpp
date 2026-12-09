@@ -83,12 +83,12 @@ void StreetsEffect::Init(float sampleRate) {
     AddParameter(5, slapMixParam);
 
     // Delay 1 time parameter (Encoder 1) — reversed so CW increases BPM / decreases delay time
-    auto* timeParam1 = new TimeParameter("E1 Time", 250.0f, 2000.0f, 500.0f, "E1 Tempo", 3);
+    auto* timeParam1 = new TimeParameter("Time", 250.0f, 2000.0f, 500.0f, "Tempo", 3);
     timeParam1->BindEncoder(ENCODER_1_IDX, 1.0f, /*reversed=*/true);
     AddParameter(6, timeParam1);
 
     // Delay 2 time parameter (Encoder 2)
-    auto* timeParam2 = new TimeParameter("E2 Perc", 250.0f, 2000.0f, 510.0f, "E2 Perc", 7);
+    auto* timeParam2 = new TimeParameter("Perc", 250.0f, 2000.0f, 510.0f, "Perc", 7);
     timeParam2->BindEncoder(ENCODER_2_IDX, 1.0f);
     AddParameter(7, timeParam2);
 

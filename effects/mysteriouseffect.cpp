@@ -82,11 +82,11 @@ void MysteriousEffect::Init(float sampleRate) {
     spaceParam->SetScaleFactor(100.0f);
     AddParameter(5, spaceParam);
 
-    auto* timeParam = new TimeParameter("E1 Time", 80.0f, 450.0f, 230.0f, "E1 Tempo", 6);
+    auto* timeParam = new TimeParameter("Time", 80.0f, 450.0f, 230.0f, "Tempo", 6);
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
     AddParameter(6, timeParam);
 
-    auto* downBoostParam = new EnumParameter("E2 Down+", kDownBoostLabels, 4, 2, 7);
+    auto* downBoostParam = new EnumParameter("Down+", kDownBoostLabels, 4, 2, 7);
     downBoostParam->BindEncoder(ENCODER_2_IDX);
     AddParameter(7, downBoostParam);
 
