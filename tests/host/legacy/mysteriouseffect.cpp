@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "mysteriouseffect.h"
-#include "compressoreffect.h"
+#include "effects/compressoreffect.h"
 
 // ---- Compile-time wah version switch ----
 // Set to 1 to use AutowahV2Effect, 0 to use AutowahEffect (V1)
 #define MYSTERIOUS_WAH_V2 1
 // -----------------------------------------
 
-#include "autowaheffect.h"
-#include "autowahv2effect.h"
-#include "delayeffect.h"
-#include "flangereffect.h"
-#include "reverbeffect.h"
-#include "twelvestringeffect.h"
-#include "../controls.h"
-#include "../parameters/valueparameter.h"
-#include "../parameters/enumparameter.h"
-#include "../parameters/timeparameter.h"
+#include "effects/autowaheffect.h"
+#include "effects/autowahv2effect.h"
+#include "effects/delayeffect.h"
+#include "effects/flangereffect.h"
+#include "effects/reverbeffect.h"
+#include "effects/twelvestringeffect.h"
+#include "controls.h"
+#include "parameters/valueparameter.h"
+#include "parameters/enumparameter.h"
+#include "parameters/timeparameter.h"
 
 using namespace perspective;
 
@@ -176,10 +176,15 @@ void MysteriousEffect::Update() {
         delayEffect_->Update();
     }
 
-    if (reverbEffect_) {
-        reverbEffect_->SetMix(0.08f + (delayMix * 0.24f));
-        reverbEffect_->SetFeedback(0.70f + (space * 0.22f));
-        reverbEffect_->SetLpFreq(3400.0f - (space * 1500.0f));
+    // Changed from the firmware's class, which called the reverb's SetMix(),
+    // SetFeedback() and SetLpFreq() here: its Update() then overwrote them
+    // with its own parameters, so Echo and Space never reached the reverb.
+    // The chain (chains/mysterious.json) writes these values to the reverb's
+    // parameters, as intended; so does this reference.
+    if (reverbEffect_ && reverbEffect_->GetParameterCount() >= 3) {
+        reverbEffect_->GetParameter(0)->SetValue(0.08f + (delayMix * 0.24f));
+        reverbEffect_->GetParameter(1)->SetValue(0.70f + (space * 0.22f));
+        reverbEffect_->GetParameter(2)->SetValue(3400.0f - (space * 1500.0f));
         reverbEffect_->Update();
     }
 }

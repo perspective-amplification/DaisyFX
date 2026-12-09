@@ -47,7 +47,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 17 | `ToneStackEffect` | `tone_stack` |
 | 18 | `StreetsEffect` | `streets` |
 | 19 | `ChainEffect` (factory chain `chains/fly.json`) | `fly` |
-| 20 | `MysteriousEffect` | `mysterious` |
+| 20 | `ChainEffect` (factory chain `chains/mysterious.json`) | `mysterious` |
 | 21 | `ChainEffect` (factory chain `chains/sandman.json`) | `sandman` |
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.

@@ -3,11 +3,16 @@
 #ifndef PERSPECTIVE_MYSTERIOUSEFFECT_H
 #define PERSPECTIVE_MYSTERIOUSEFFECT_H
 
-#include "compoundeffect.h"
-#include "compressoreffect.h"
+#include "effects/compoundeffect.h"
+#include "effects/compressoreffect.h"
 
 namespace perspective {
 
+// Reference only: the C++ Mysterious as it was before it became a factory
+// chain (chains/mysterious.json), with one change: Echo and Space now reach
+// the reverb (see Update()). Not built into the firmware; the host
+// equivalence tests (tests/host/equivalencetests.cpp) check the chain
+// against it.
 class MysteriousEffect : public CompoundEffect {
 public:
     MysteriousEffect();

@@ -1,0 +1,68 @@
+{
+  "key": "mysterious",
+  "name": "Mysterious",
+  "note": "Compressor, twelve string, autowah V2, flanger, delay and reverb in series. Echo sets the delay's mix and the reverb's mix; Space sets the delay's feedback and the reverb's size and darkness.",
+  "tree": {"series": [
+    {"effect": "compressor", "as": "comp"},
+    {"effect": "twelve_string", "as": "twelve"},
+    {"effect": "autowah_v2", "as": "wah"},
+    {"effect": "flanger", "as": "flanger"},
+    {"effect": "delay", "as": "delay"},
+    {"effect": "reverb", "as": "reverb"}
+  ]},
+  "fixed": [
+    {"node": "comp", "id": 0, "value": -18.0, "note": "Threshold dB: light front-end compression"},
+    {"node": "comp", "id": 1, "value": 2.0, "note": "Ratio 2:1"},
+    {"node": "comp", "id": 2, "value": 5.0, "note": "Attack ms"},
+    {"node": "comp", "id": 3, "value": 80.0, "note": "Release ms"},
+    {"node": "comp", "id": 4, "value": 2.0, "note": "Makeup dB"},
+    {"node": "comp", "id": 5, "value": 1.0, "note": "Mix"},
+    {"node": "twelve", "id": 0, "value": 1.0, "note": "Octave"},
+    {"node": "twelve", "id": 1, "value": 0.4, "note": "Detune"},
+    {"node": "twelve", "id": 2, "value": 0.4, "note": "Rate Hz"},
+    {"node": "twelve", "id": 3, "value": 0.4, "note": "Chorus mix"},
+    {"node": "twelve", "id": 4, "value": 1.0, "note": "Level"},
+    {"node": "wah", "id": 1, "value": 0.82, "note": "Resonance"},
+    {"node": "wah", "id": 2, "value": 1200.0, "note": "Frequency"},
+    {"node": "wah", "id": 3, "value": 0.09, "note": "Attack"},
+    {"node": "wah", "id": 4, "value": 0.14, "note": "Release"},
+    {"node": "wah", "id": 6, "value": 0.0, "note": "Voice: C Log"},
+    {"node": "flanger", "id": 5, "value": 0.0, "note": "Wave"},
+    {"node": "delay", "id": 2, "value": 3.0, "note": "Note: 4/16, unused in time mode"},
+    {"node": "delay", "id": 4, "value": 0.0, "note": "Mode: time, never tempo"}
+  ],
+  "controls": [
+    {"id": 0, "name": "K1 Wah Mix", "min": 0, "max": 1, "default": 0.62, "row": 0, "scale": 100,
+     "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+     "map": [{"to": "wah", "id": 0, "note": "Mix"}]},
+    {"id": 1, "name": "Sweep", "min": 300, "max": 2600, "default": 1100, "row": 1,
+     "map": [{"to": "wah", "id": 5, "scale": -1, "note": "Sensitivity, negative"}]},
+    {"id": 2, "name": "Flange", "min": 0, "max": 1, "default": 0.20, "row": 2, "scale": 100,
+     "map": [
+       {"to": "flanger", "id": 0, "scale": 0.18, "offset": 0.06, "note": "Mix"},
+       {"to": "flanger", "id": 1, "scale": 0.32, "offset": 0.10, "note": "Depth"},
+       {"to": "flanger", "id": 3, "scale": 0.08, "offset": 0.01, "note": "Feedback"},
+       {"to": "flanger", "id": 4, "scale": 1.4, "offset": 1.2, "note": "Manual ms"}
+     ]},
+    {"id": 3, "name": "Motion", "min": 0.05, "max": 0.8, "default": 0.14, "row": 3,
+     "map": [{"to": "flanger", "id": 2, "note": "Rate"}]},
+    {"id": 4, "name": "Echo", "min": 0, "max": 0.65, "default": 0.22, "row": 4, "scale": 100,
+     "map": [
+       {"to": "delay", "id": 0, "note": "Mix"},
+       {"to": "reverb", "id": 0, "scale": 0.24, "offset": 0.08, "note": "Mix"}
+     ]},
+    {"id": 5, "name": "K6 Space", "min": 0, "max": 0.75, "default": 0.34, "row": 5, "scale": 100,
+     "knob": {"index": 5, "curve": "lin"},
+     "map": [
+       {"to": "delay", "id": 1, "scale": 0.70, "offset": 0.10, "note": "Feedback"},
+       {"to": "reverb", "id": 1, "scale": 0.22, "offset": 0.70, "note": "Feedback (size)"},
+       {"to": "reverb", "id": 2, "scale": -1500, "offset": 3400, "note": "Cutoff Hz: darker as it grows"}
+     ]},
+    {"id": 6, "name": "Time", "kind": "time", "min": 80, "max": 450, "default": 230, "row": 6,
+     "encoder": {"index": 0, "step": 1}, "tempoName": "Tempo",
+     "map": [{"to": "delay", "id": 3, "note": "Time ms"}]},
+    {"id": 7, "name": "Down+", "kind": "enum", "options": ["Off", "Subtle", "Strong", "Max"], "default": 2, "row": 7,
+     "encoder": {"index": 1},
+     "map": [{"to": "wah", "id": 7, "note": "Down boost"}]}
+  ]
+}

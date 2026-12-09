@@ -20,7 +20,6 @@
 #include "tonestackeffect.h"
 #include "flangereffect.h"
 #include "motorwaheffect.h"
-#include "mysteriouseffect.h"
 #include "moddelayeffect.h"
 #include "paralleldelayeffect.h"
 #include "phasereffect.h"
@@ -160,10 +159,8 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     // Fly: autowah V2 -> delay at 3/16 (factory chain)
     AddFactoryChain(effects, "fly", sampleRate);
 
-    // Add mysterious compound effect
-    MysteriousEffect* mysteriousEffect = new MysteriousEffect();
-    mysteriousEffect->Init(sampleRate);
-    effects->push_back(mysteriousEffect);
+    // Mysterious: compressor -> twelve string -> autowah V2 -> flanger -> delay -> reverb
+    AddFactoryChain(effects, "mysterious", sampleRate);
 
     // Sandman: drive -> tone stack -> gate
     AddFactoryChain(effects, "sandman", sampleRate);
