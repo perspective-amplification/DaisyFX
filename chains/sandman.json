@@ -1,5 +1,6 @@
 {
   "key": "sandman",
+  "schema": 2,
   "name": "Sandman",
   "note": "Cascaded asymmetric drive, tone stack, then a gate keyed from the pedal input. A high-gain rhythm voice: the children are held at tuned values and a few macros are exposed. The gate is last: ahead of the cascade the drive would re-amplify whatever it attenuates. No cab stage: the pedal feeds a real amp and cab.",
   "envelope": "drive",
@@ -29,8 +30,8 @@
      "knob": {"index": 1, "curve": "lin"}, "macro": "depth",
      "note": "Total pre-gain into the cascade",
      "map": [{"to": "drive", "id": 0, "note": "Gain"}]},
-    {"id": 2, "name": "Gate", "min": -80, "max": -20, "default": -50,
-     "note": "Gate threshold: the muted chugs live or die on this one",
+    {"id": 2, "name": "Gate", "min": -80, "max": -10, "default": -20,
+     "note": "Gate threshold: the muted chugs live or die on this one. The drive's gain is so high that around -20 is needed to kill the noise; schema 2 raised the maximum from -20 and the default from -50",
      "map": [{"to": "gate", "id": 0, "note": "Threshold"}]},
     {"id": 3, "name": "Scoop", "min": 0, "max": 18, "default": 10,
      "note": "Mid dip ahead of each clipping stage",

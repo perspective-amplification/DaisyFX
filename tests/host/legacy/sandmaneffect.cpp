@@ -42,6 +42,7 @@ SandmanEffect::~SandmanEffect() {
 // ---------------------------------------------------------------------------
 
 void SandmanEffect::Init(float sampleRate) {
+    SetSchemaVersion(2);  // As the chain
     drive_ = new DriveEffect();
     AddEffect(drive_);
 
@@ -79,7 +80,7 @@ void SandmanEffect::Init(float sampleRate) {
     AddParameter(1, gainParam);
 
     // Gate threshold — the muted chugs live or die on this one
-    AddParameter(2, new ValueParameter("Gate", -80.0f, -20.0f, -50.0f));
+    AddParameter(2, new ValueParameter("Gate", -80.0f, -10.0f, -20.0f));  // As the chain (schema 2)
 
     // Scoop — mid dip ahead of each clipping stage
     AddParameter(3, new ValueParameter("Scoop", 0.0f, 18.0f, 10.0f));
