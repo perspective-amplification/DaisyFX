@@ -23,6 +23,7 @@
 
 #include "core/chain/chain.h"
 #include "core/describe/description.h"
+#include "core/link/protocol.h"
 #include "effects/chaineffect.h"
 #include "effects/autowahv2effect.h"
 #include "effects/compressoreffect.h"
@@ -91,7 +92,9 @@ ChainEffect* MakeChain(const char* key) {
     if (!r) return nullptr;
     chain::Spec spec;
     if (chain::Decode(r->data, r->size, spec) != chain::Error::None) return nullptr;
-    return new ChainEffect(spec, CreateHostPrimitive);
+    ChainEffect* chain = new ChainEffect(spec, CreateHostPrimitive);
+    chain->SetRecord(r->data, r->size);  // As CreateFactoryChain() does
+    return chain;
 }
 
 // A guitar-like test signal: plucks with decaying partials, palm-muted chugs,
@@ -504,6 +507,37 @@ void TestRecords() {
         CHECK(chain::Encode(spec, again.data(), again.size()) == r.size);
         CHECK(std::memcmp(again.data(), r.data, r.size) == 0);
         CHECK(r.size <= 4096);  // One flash sector
+
+        // For the app: GET_CHAIN returns the record, and every description
+        // record fits its length byte and a message
+        ChainEffect* chain = MakeChain(r.key);
+        if (!chain) continue;
+        chain->Init(kSampleRate);
+        CHECK(describe::IsChain(chain));
+        uint8_t buf[link::kMaxPayload];
+        std::vector<uint8_t> joined;
+        uint16_t start = 0;
+        while (start < r.size) {
+            size_t n = describe::WriteChain(chain, 0, start, buf, sizeof(buf));
+            uint16_t count = static_cast<uint16_t>(buf[5] | (buf[6] << 8));
+            if (n < 7 || count == 0) break;
+            joined.insert(joined.end(), buf + 7, buf + n);
+            start = static_cast<uint16_t>(start + count);
+        }
+        CHECK(joined.size() == r.size && std::memcmp(joined.data(), r.data, r.size) == 0);
+        uint16_t total = 0;
+        start = 0;
+        do {
+            size_t n = describe::WriteDescription(chain, 0, start, buf, sizeof(buf));
+            if (n == 0) {
+                std::printf("  %s: description record %u does not fit\n", r.key, start);
+                CHECK(false);
+                break;
+            }
+            total = static_cast<uint16_t>(buf[1] | (buf[2] << 8));
+            start = static_cast<uint16_t>(start + buf[5]);
+        } while (start < total);
+        delete chain;
     }
 }
 

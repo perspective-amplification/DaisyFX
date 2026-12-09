@@ -47,6 +47,12 @@ public:
     bool IsValid() const { return valid_; }
     const char* GetError() const { return error_; }
 
+    // The record the chain was built from, which must outlive it (a factory
+    // chain's is in factorychains.h). Without one, GetChainRecord() returns
+    // nullptr and the app cannot read the chain's structure.
+    void SetRecord(const uint8_t* data, size_t size) { record_ = data; recordSize_ = size; }
+    const uint8_t* GetChainRecord(size_t& size) const override { size = recordSize_; return record_; }
+
     // The effect at a node, in pre-order as in the record; nullptr if none
     Effect* GetNode(size_t node) const { return node < nodes_.size() ? nodes_[node] : nullptr; }
 
@@ -84,6 +90,8 @@ private:
     std::vector<char*> strings_;               // Names and options the parameters point to
     std::vector<const char**> optionLists_;
     EffectParameter* tempoControl_ = nullptr;
+    const uint8_t* record_ = nullptr;
+    size_t recordSize_ = 0;
 };
 
 } // namespace perspective

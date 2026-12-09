@@ -100,7 +100,7 @@ This can start before the app, using a description compiled into the firmware. D
 - [x] Make everything a compound sets an ordinary parameter (for example the reverb setters).
 - [x] Forward display feedback generically (for example the drive envelope).
 - [x] One chain record format, with factory chains written as JSON and converted to a checked-in header.
-- [ ] Protocol version 5: `GET_CHAIN`, record lengths in `EFFECT_DESCRIPTION`, and the clarifications DaisyControl asked for.
+- [x] Protocol version 5: `GET_CHAIN`, record lengths in `EFFECT_DESCRIPTION`, and the clarifications DaisyControl asked for. Host-tested and on the test page; not yet checked on the pedal.
 - [x] Convert one at a time: Sandman, Fly, Mysterious, Parallel Delay, Streets. Older presets are converted where a parameter changes meaning. Host-tested against the C++ compounds (`tests/host/equivalencetests.cpp`); Mysterious and Streets change by design (chains.md).
 - [ ] A/B each chain by ear against `pre-usb-control`.
 - [ ] Delete the C++ compounds from `tests/host/legacy/` once their chains are accepted by ear. They are already out of the firmware build.

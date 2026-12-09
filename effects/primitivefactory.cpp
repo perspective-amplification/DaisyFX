@@ -84,7 +84,9 @@ ChainEffect* CreateFactoryChain(const char* key) {
         if (std::strcmp(r.key, key) != 0) continue;
         chain::Spec spec;
         if (chain::Decode(r.data, r.size, spec) != chain::Error::None) return nullptr;
-        return new ChainEffect(spec, CreatePrimitiveEffect);
+        ChainEffect* chain = new ChainEffect(spec, CreatePrimitiveEffect);
+        chain->SetRecord(r.data, r.size);
+        return chain;
     }
     return nullptr;
 }

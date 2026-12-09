@@ -102,6 +102,7 @@
     <button id="listBtn" disabled>List effects</button>
     <button id="describeBtn" disabled>Describe current effect</button>
     <button id="valuesBtn" disabled>Current values</button>
+    <button id="chainBtn" disabled>Chain structure</button>
   </div>
   <div id="effectOut"></div>
 </fieldset>
@@ -135,15 +136,15 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 4;
+const PROTOCOL_VERSION = 5;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
-  GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13,
+  GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
   SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24,
   GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95,
   PRESET: 0xA0, ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -388,7 +389,7 @@ function setConnected(on) {
   document.getElementById("disconnect").disabled = !on;
   document.getElementById("ping").disabled = !on;
   document.getElementById("level").disabled = !on;
-  for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn"]) document.getElementById(id).disabled = !on;
+  for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("liveOn").disabled = !on;
   for (const id of ["presetList", "presetBackup", "presetRestore"]) document.getElementById(id).disabled = !on;
   if (!on) stopLive();
@@ -631,7 +632,10 @@ async function listEffects() {
     total = r.u8(); r.u8();
     const count = r.u8();
     if (count === 0) break;
-    for (let i = 0; i < count; i++) effects.push({ key: r.str(), name: r.str(), compound: r.u8() !== 0, schema: r.u16() });
+    for (let i = 0; i < count; i++) {
+      const key = r.str(), name = r.str(), flags = r.u8(), schema = r.u16();
+      effects.push({ key, name, compound: (flags & 1) !== 0, chain: (flags & 2) !== 0, schema });
+    }
   } while (effects.length < total);
   return effects;
 }
@@ -646,7 +650,9 @@ async function describeEffect(index) {
     const count = r.u8();
     if (count === 0) break;
     for (let i = 0; i < count; i++) {
+      // Tag, length of the rest, fields; fields a later version adds are skipped
       const tag = r.u8();
+      const end = r.pos + 1 + r.u8();
       if (tag === 1) {
         nodes.push({ index: r.u8(), parent: r.u8(), routing: r.u8(), schema: r.u16(), key: r.str(), name: r.str() });
       } else if (tag === 2) {
@@ -656,9 +662,10 @@ async function describeEffect(index) {
         if (p.kind === 1) { p.options = []; for (let n = r.u8(); n > 0; n--) p.options.push(r.str()); }
         if (p.kind === 2) p.toggle = r.u8();
         params.push(p);
-      } else {
-        throw new Error(`unknown record tag ${tag}`);
       }
+      // An unknown tag is skipped whole
+      if (r.pos > end) throw new Error(`record ${start + i} is longer than its length`);
+      r.pos = end;
     }
     start += count;
   } while (start < total);
@@ -677,6 +684,91 @@ async function getValues(index) {
     for (let i = 0; i < count; i++) values.push({ node: r.u8(), id: r.u8(), value: r.f32() });
   } while (values.length < total);
   return values;
+}
+
+// ---- Chains (protocol version 5; record in docs/design/chains.md) ---------
+
+// The chain record's bytes, paged by byte offset
+async function getChain(index) {
+  const parts = [];
+  let start = 0, total = 0;
+  do {
+    const p = (await request(T.GET_CHAIN, Uint8Array.of(index, start & 0xFF, start >> 8))).payload;
+    const r = new PayloadReader(p);
+    r.u8(); total = r.u16(); r.u16();
+    const count = r.u16();
+    if (count === 0) break;
+    parts.push(p.slice(r.pos, r.pos + count));
+    start += count;
+  } while (start < total);
+  const bytes = new Uint8Array(start);
+  let at = 0;
+  for (const part of parts) { bytes.set(part, at); at += part.length; }
+  return bytes;
+}
+
+const NODE_KINDS = ["effect", "series", "parallel"];
+
+function parseChain(bytes) {
+  const r = new PayloadReader(bytes);
+  const format = r.u8();
+  if (format !== 1) throw new Error(`chain record format ${format}`);
+  const c = { key: r.str(), name: r.str(), schema: r.u16(), flags: r.u8(), tempo: r.u8(), envelope: r.u8(),
+              pulse: r.u8(), nodes: [], fixed: [], controls: [], mappings: [] };
+  for (let n = r.u8(); n > 0; n--) {
+    const node = { kind: r.u8(), parent: r.u8() };
+    if (node.kind === 0) node.key = r.str();
+    c.nodes.push(node);
+  }
+  for (let n = r.u8(); n > 0; n--) c.fixed.push({ node: r.u8(), id: r.u8(), value: r.f32() });
+  for (let n = r.u8(); n > 0; n--) {
+    const end = r.pos + 2 + r.u16();
+    const k = { id: r.u8(), kind: r.u8(), flags: r.u8(), binding: r.u8(), control: r.u8(), curve: r.u8(),
+                macro: r.u8(), row: r.u8(), min: r.f32(), max: r.f32(), def: r.f32(), step: r.f32(),
+                scale: r.f32(), name: r.str(), tempoName: r.str(), toggle: r.u8(), tempoLink: r.u8(), options: [] };
+    for (let o = r.u8(); o > 0; o--) {
+      const display = r.str(), label = r.str();
+      k.options.push(label || display);
+    }
+    r.pos = end;  // Fields a later version adds are skipped
+    c.controls.push(k);
+  }
+  for (let n = r.u8(); n > 0; n--) {
+    c.mappings.push({ control: r.u8(), node: r.u8(), id: r.u8(), kind: r.u8(), scale: r.f32(), offset: r.f32(),
+                      cond: r.u8(), option: r.u8() });
+  }
+  if (r.pos !== bytes.length) throw new Error("chain record has trailing bytes");
+  return c;
+}
+
+function chainLines(c) {
+  const num = (v) => Number(v.toPrecision(4)).toString();
+  const nodeName = (i) => `node ${i}${c.nodes[i]?.key ? " " + c.nodes[i].key : ""}`;
+  const lines = [`${c.name} [${c.key}, schema ${c.schema}]` +
+                 (c.tempo !== NONE ? `, tempo control #${c.tempo}` : "") +
+                 (c.envelope !== NONE ? `, envelope from node ${c.envelope}` : "") +
+                 (c.pulse !== NONE ? `, pulse from node ${c.pulse}` : "")];
+  const depth = (i) => c.nodes[i].parent === NONE ? 0 : depth(c.nodes[i].parent) + 1;
+  lines.push("Tree:");
+  c.nodes.forEach((n, i) => lines.push(`  ${"  ".repeat(depth(i))}${i}: ${n.kind === 0 ? n.key : NODE_KINDS[n.kind]}`));
+  if (c.fixed.length) lines.push("Fixed:");
+  for (const f of c.fixed) lines.push(`  ${nodeName(f.node)} #${f.id} = ${num(f.value)}`);
+  lines.push("Controls:");
+  for (const k of c.controls) {
+    const notes = [KINDS[k.kind] ?? k.kind];
+    if (k.binding) notes.push(`${BINDINGS[k.binding]} ${k.control}`);
+    if (k.macro) notes.push(MACROS[k.macro]);
+    if (k.row === NONE) notes.push("hidden");
+    const range = k.kind === 1 ? k.options.join(" | ") : `${num(k.min)}..${num(k.max)}`;
+    lines.push(`  #${k.id} ${k.name.padEnd(16)} default ${num(k.def)}, ${range}  (${notes.join(", ")})`);
+  }
+  lines.push("Mappings (in order; a later one wins):");
+  for (const m of c.mappings) {
+    const how = m.kind === 1 ? `${num(m.scale)} / x + ${num(m.offset)}` : `${num(m.scale)} x + ${num(m.offset)}`;
+    const when = m.cond !== NONE ? `  when #${m.cond} is option ${m.option}` : "";
+    lines.push(`  #${m.control} -> ${nodeName(m.node)} #${m.id} = ${how}${when}`);
+  }
+  return lines;
 }
 
 function formatValue(p, value) {
@@ -726,10 +818,13 @@ document.getElementById("stateBtn").onclick = () => runEffectCommand(async () =>
 
 document.getElementById("listBtn").onclick = () => runEffectCommand(async () =>
   (await listEffects()).map((e, i) => `${String(i).padStart(2)}  ${e.name.padEnd(16)} ${e.key.padEnd(16)} ` +
-                                       `schema ${e.schema}${e.compound ? "  compound" : ""}`));
+                                       `schema ${e.schema}${e.chain ? "  chain" : e.compound ? "  compound" : ""}`));
 
 document.getElementById("describeBtn").onclick = () => runEffectCommand(async () =>
   describeLines(await describeEffect(await currentEffectIndex())));
+
+document.getElementById("chainBtn").onclick = () => runEffectCommand(async () =>
+  chainLines(parseChain(await getChain(await currentEffectIndex()))));
 
 document.getElementById("valuesBtn").onclick = () => runEffectCommand(async () =>
   (await getValues(await currentEffectIndex())).map((v) => `node ${v.node}  #${v.id}  ${v.value}`));

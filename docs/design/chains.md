@@ -1,6 +1,6 @@
 # Effect chains
 
-Status: agreed design for roadmap phase 6 (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateFactoryChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/equivalencetests.cpp`). **Not yet implemented:** the protocol messages. The C++ compounds are out of the firmware build and kept in `tests/host/legacy/` as references for the tests until each chain is accepted by ear. The protocol messages below are a draft for DaisyControl and move into [the protocol](../protocol.md) when the firmware implements them.
+Status: agreed design for roadmap phase 6 (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateFactoryChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/equivalencetests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). The C++ compounds are out of the firmware build and kept in `tests/host/legacy/` as references for the tests until they are deleted.
 
 ## Principles
 
@@ -63,7 +63,7 @@ A record is checked before it is built: every key known, every (node, ID) existi
 
 ## Chain record
 
-One binary format, little-endian, used for factory chains now and for uploads and flash in phase 7. Strings are a length u8 followed by the characters.
+One binary format, used for factory chains now and for uploads and flash in phase 7, and read by the app with `GET_CHAIN`. Its layout is specified in [the protocol](../protocol.md#chain-record); `core/chain/chain.cpp` implements it. A summary:
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -114,11 +114,8 @@ Expected behaviour changes, to check by ear:
 - Streets's Time row in tempo mode shows and edits the chain's Tempo, as a single delay's does.
 - A single delay in time mode with a note other than a quarter: the preset conversion keeps its time; turning K5 afterwards no longer changes it.
 
-## Protocol version 5 (draft)
+## Protocol
 
-- **`GET_CHAIN` (0x14)** with an effect index; reply **`CHAIN` (0x95)** with the effect index, then the chain record, paged like `EFFECT_DESCRIPTION` if it does not fit one message. `NOT_SUPPORTED` for an effect that is not a chain.
-- **Record lengths in `EFFECT_DESCRIPTION`:** each node and parameter record gets a length byte after its tag, so later versions can add fields at the end of a record. This changes the message, so an app supporting both reads lengths only from version 5.
-- `LIST_EFFECTS` flag bit 1: the effect is a chain (has a `CHAIN`).
-- Clarifications DaisyControl asked for, in the same change: `PRESET` carries the request's sequence number; an out-of-range slot gets `BAD_PAYLOAD`; the pedal handles one request at a time and an app should wait for each reply (with a suggested timeout); how soon after its port appears a pedal answers `HELLO`; control index 0 is the control labelled K1 (or E1); the USB vendor and product IDs; the log level after an app is treated as gone.
+Protocol version 5 ([protocol](../protocol.md)) lets the app read chains: `EFFECT_LIST` flags an effect built from a chain record, and `GET_CHAIN` returns the record, the same bytes as in `effects/factorychains.h`. The app reads and edits a chain's controls as any effect's parameters. The same version added a length byte to each `EFFECT_DESCRIPTION` record, so later versions can add fields, and the clarifications DaisyControl asked for.
 
 Upload, storage and deletion of chains are phase 7.

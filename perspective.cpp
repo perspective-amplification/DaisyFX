@@ -300,11 +300,19 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             replyType = MessageType::EffectList;
             break;
         case MessageType::DescribeEffect:
-        case MessageType::GetValues: {
+        case MessageType::GetValues:
+        case MessageType::GetChain: {
             if (len != 3 || payload[0] >= effects_.size()) break;
             Effect* effect = effects_[payload[0]];
             uint16_t start = ReadU16(payload + 1);
-            if (type == MessageType::DescribeEffect) {
+            if (type == MessageType::GetChain) {
+                if (!describe::IsChain(effect)) {
+                    link.SendError(link::ErrorCode::NotSupported, static_cast<uint8_t>(type), seq);
+                    return true;
+                }
+                replyLen = describe::WriteChain(effect, payload[0], start, reply, sizeof(reply));
+                replyType = MessageType::Chain;
+            } else if (type == MessageType::DescribeEffect) {
                 replyLen = describe::WriteDescription(effect, payload[0], start, reply, sizeof(reply));
                 replyType = MessageType::EffectDescription;
             } else {

@@ -33,6 +33,19 @@ struct Writer {
         std::memcpy(&bits, &v, sizeof(bits));
         for (int i = 0; i < 4; ++i) U8(static_cast<uint8_t>(bits >> (8 * i)));
     }
+    // A record's length byte, filled in by EndRecord()
+    size_t BeginRecord(uint8_t tag) {
+        U8(tag);
+        size_t at = pos;
+        U8(0);
+        return at;
+    }
+    void EndRecord(size_t at) {
+        if (!ok) return;
+        size_t len = pos - at - 1;
+        if (len > 0xFF) { ok = false; return; }  // Too long to describe; the host tests check every effect
+        buf[at] = static_cast<uint8_t>(len);
+    }
     // Length-prefixed string, truncated to 255 bytes
     void Str(const char* s) {
         size_t len = s ? std::strlen(s) : 0;
@@ -106,13 +119,14 @@ uint8_t MacroCode(MacroRole role) {
 
 void WriteNodeRecord(Writer& w, const Tree& tree, uint8_t index) {
     const Node& node = tree.nodes[index];
-    w.U8(kRecordNode);
+    size_t at = w.BeginRecord(kRecordNode);
     w.U8(index);
     w.U8(node.parent);
     w.U8(RoutingCode(node.effect));
     w.U16(node.effect->GetSchemaVersion());
     w.Str(node.effect->GetTypeKey());
     w.Str(node.effect->GetName());
+    w.EndRecord(at);
 }
 
 void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
@@ -127,7 +141,7 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
     int display = p->GetDisplayIndex();
     int control = p->GetIndex();
 
-    w.U8(kRecordParameter);
+    size_t at = w.BeginRecord(kRecordParameter);
     w.U8(nodeIndex);
     w.U8(p->GetId());
     w.U8(KindCode(kind));
@@ -155,6 +169,7 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
         EnumParameter* toggle = static_cast<TimeParameter*>(p)->GetModeToggle();
         w.U8(toggle ? toggle->GetId() : kNoIndex);
     }
+    w.EndRecord(at);
 }
 
 // Internal parameters (EffectParameter::SetInternal(), a chain's block
@@ -198,7 +213,7 @@ size_t WriteEffectList(const std::vector<Effect*>& effects, uint8_t start,
         size_t mark = w.pos;
         w.Str(effect->GetTypeKey());
         w.Str(effect->GetName());
-        w.U8(effect->GetChildCount() > 0 ? 1 : 0);
+        w.U8((effect->GetChildCount() > 0 ? kListCompound : 0) | (IsChain(effect) ? kListChain : 0));
         w.U16(effect->GetSchemaVersion());
         if (!w.ok) {
             if (count == 0) return 0;
@@ -258,6 +273,34 @@ size_t WriteDescription(Effect* effect, uint8_t effectIndex, uint16_t start,
     }
 done:
     buf[countPos] = count;
+    return w.pos;
+}
+
+bool IsChain(const Effect* effect) {
+    size_t size = 0;
+    return effect && effect->GetChainRecord(size) && size > 0;
+}
+
+size_t WriteChain(Effect* effect, uint8_t effectIndex, uint16_t start,
+                  uint8_t* buf, size_t cap) {
+    size_t size = 0;
+    const uint8_t* record = effect ? effect->GetChainRecord(size) : nullptr;
+    if (!record || size == 0 || size > 0xFFFF || start > size) return 0;
+
+    Writer w{buf, cap};
+    w.U8(effectIndex);
+    w.U16(static_cast<uint16_t>(size));
+    w.U16(start);
+    size_t countPos = w.pos;
+    w.U16(0);
+    if (!w.ok) return 0;
+
+    size_t count = size - start;
+    if (count > cap - w.pos) count = cap - w.pos;
+    std::memcpy(buf + w.pos, record + start, count);
+    w.pos += count;
+    buf[countPos] = static_cast<uint8_t>(count);
+    buf[countPos + 1] = static_cast<uint8_t>(count >> 8);
     return w.pos;
 }
 

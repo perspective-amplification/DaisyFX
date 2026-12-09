@@ -82,6 +82,10 @@ public:
     virtual Effect* GetChild(size_t index) const;
     virtual RoutingMode GetRoutingMode() const;
 
+    // The chain record the effect was built from (docs/design/chains.md),
+    // for GET_CHAIN; nullptr, with size 0, if it is not a chain
+    virtual const uint8_t* GetChainRecord(size_t& size) const { size = 0; return nullptr; }
+
     // Enable/disable the effect
     void SetEnabled(bool enabled);
     bool IsEnabled() const;

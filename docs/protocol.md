@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **4**.
+Protocol version: **5**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -27,13 +27,19 @@ The maximum payload is 508 bytes (512-byte decoded frame). Larger data, such as 
 
 ### Sequence numbers
 
-The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `VALUES`, `VALUES_CHANGED`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, the `STATE` and `VALUES_CHANGED` notifications, and `ERROR` for a frame it could not read) use sequence number 0.
+The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `VALUES`, `VALUES_CHANGED`, `CHAIN`, `PRESET`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, the `STATE` and `VALUES_CHANGED` notifications, and `ERROR` for a frame it could not read) use sequence number 0.
 
 ## Connection
 
+The pedal is a USB CDC serial device: vendor ID `0x0483`, product ID `0x5740` (in its firmware update mode it is instead `0483:df11`, see [firmware update](firmware-update.md)). These are STMicroelectronics' IDs, which other devices also use, so an app should confirm the device with `HELLO`.
+
 The pedal sends nothing until it receives a valid frame. The app opens the port and sends `HELLO`; the pedal replies with `INFO`, then sends any log messages it buffered since startup, then live log messages.
 
-The pedal treats the app as gone if the USB device is no longer configured, or if it cannot transmit for 250 ms (for example, because the port was closed and nothing is reading). It then discards anything queued and returns to buffering log messages until the next valid frame. The app should send `HELLO` each time it opens the port.
+The port appears early in the pedal's startup, before its effects and presets are loaded. Requests sent then are held (up to 1 KiB) and answered when startup finishes. Startup time has not been measured; an app should allow 2 seconds for the first `INFO`, sending `HELLO` again if none comes.
+
+The pedal handles requests one at a time, in the order they arrive, replying to each before handling the next. An app should wait for each reply before sending the next request (notifications may arrive in between). Most replies come within a few milliseconds; `PUT_PRESET` and `DELETE_PRESET` write flash first and take up to about 100 ms. A timeout of 1 second is suggested; on a timeout the app should send `HELLO` and start again.
+
+The pedal treats the app as gone if the USB device is no longer configured, or if it cannot transmit for 250 ms (for example, because the port was closed and nothing is reading). It then discards anything queued, sets the log level back to 2 (info) and returns to buffering log messages until the next valid frame. The app should send `HELLO` each time it opens the port.
 
 While not connected, the pedal keeps log messages in a fixed buffer. When the buffer is full, new messages are dropped and counted (see `LOG`).
 
@@ -51,6 +57,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x11` | `LIST_EFFECTS` | app → pedal | `EFFECT_LIST` or `ERROR` |
 | `0x12` | `DESCRIBE_EFFECT` | app → pedal | `EFFECT_DESCRIPTION` or `ERROR` |
 | `0x13` | `GET_VALUES` | app → pedal | `VALUES` or `ERROR` |
+| `0x14` | `GET_CHAIN` | app → pedal | `CHAIN` or `ERROR` |
 | `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
 | `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
@@ -68,6 +75,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x92` | `EFFECT_DESCRIPTION` | pedal → app | |
 | `0x93` | `VALUES` | pedal → app | |
 | `0x94` | `VALUES_CHANGED` | pedal → app | |
+| `0x95` | `CHAIN` | pedal → app | |
 | `0xA0` | `PRESET` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
@@ -110,7 +118,7 @@ If there is no Daisy bootloader the pedal replies `ERROR` with `NOT_SUPPORTED`.
 | --- | --- |
 | level | u8 (0 error, 1 warning, 2 info, 3 debug) |
 
-The pedal sends log messages at this level and more severe ones. The default at startup is 2 (info). Replies `ACK`, or `ERROR` with `BAD_PAYLOAD` for an unknown level.
+The pedal sends log messages at this level and more severe ones. The default at startup is 2 (info), and the level returns to it when the pedal treats the app as gone. Replies `ACK`, or `ERROR` with `BAD_PAYLOAD` for an unknown level.
 
 ### `ACK` (0x80)
 
@@ -165,7 +173,7 @@ In preset mode the effect index is the preset's effect, with the preset's values
 | total | u8 | Number of selectable effects |
 | start | u8 | As requested |
 | count | u8 | Entries in this message |
-| entries | | `count` times: key length u8, key, name length u8, name, flags u8 (bit 0 compound), schema version u16 |
+| entries | | `count` times: key length u8, key, name length u8, name, flags u8 (bit 0 compound: it has children; bit 1 chain: `GET_CHAIN` reads its structure), schema version u16 |
 
 Request again with `start + count` until `start + count` equals `total`. The tuner and the amp build's cab simulator are not selectable effects and are not listed.
 
@@ -188,13 +196,14 @@ Request again with `start + count` until `start + count` equals `total`. The tun
 | count | u8 | Records in this message |
 | records | | `count` records |
 
-Records come in pre-order: each node record is followed by that node's parameter records, in the order the effect defines them (not display order; see display row). Each record starts with a tag byte.
+Records come in pre-order: each node record is followed by that node's parameter records, in the order the effect defines them (not display order; see display row). Each record starts with a tag byte and a length byte, the number of bytes in the record after the length. An app reads the fields it knows and skips to the end of the record, so later versions can add fields; it skips a record with a tag it does not know. (Protocol version 4 had no length byte.)
 
 Node record (tag 1):
 
 | Field | Type | Notes |
 | --- | --- | --- |
 | tag | u8 | 1 |
+| length | u8 | Bytes after this field |
 | node | u8 | |
 | parent | u8 | Parent node, or 255 for node 0 |
 | routing | u8 | 0 a primitive effect with no children, 1 series, 2 parallel |
@@ -207,13 +216,14 @@ Parameter record (tag 2):
 | Field | Type | Notes |
 | --- | --- | --- |
 | tag | u8 | 2 |
+| length | u8 | Bytes after this field |
 | node | u8 | |
 | id | u8 | Parameter ID |
 | kind | u8 | 0 value, 1 enum, 2 time (milliseconds), 3 integer |
 | flags | u8 | Bit 0 derived, bit 1 primary for its macro role, bit 2 enum wraps, bit 3 encoder reversed |
 | display row | u8 | Row on the pedal's display, from 0, or 255 if hidden |
 | binding | u8 | 0 none, 1 knob, 2 encoder, 3 button |
-| control | u8 | Control index within the binding's kind, or 255 for none |
+| control | u8 | Control index within the binding's kind, from 0, or 255 for none. Knob 0 is the knob labelled K1, encoder 0 the encoder labelled E1, and so on |
 | macro role | u8 | 0 none, 1 mix, 2 depth, 3 rate, 4 feedback, 5 subdivision |
 | min | f32 | |
 | max | f32 | |
@@ -251,6 +261,85 @@ Request again with `start + count` until it equals `total`. A record never spans
 | entries | | `count` times: node u8, parameter ID u8, value f32 |
 
 Values come in the same order as the parameter records of `EFFECT_DESCRIPTION`.
+
+### `GET_CHAIN` (0x14) and `CHAIN` (0x95)
+
+An effect flagged as a chain in `EFFECT_LIST` is built from a chain record: its blocks, effects, fixed settings, controls and how each control sets the effects' parameters. `GET_CHAIN` reads that record, so the app can show how the chain is built. Its parameters are read and edited as for any effect, with `DESCRIBE_EFFECT`, `GET_VALUES` and `SET_PARAMETER`. (Protocol version 5.)
+
+`GET_CHAIN`:
+
+| Field | Type |
+| --- | --- |
+| effect index | u8 |
+| start | u16 (byte offset in the record) |
+
+`CHAIN`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| effect index | u8 | As requested |
+| total | u16 | Bytes in the whole record |
+| start | u16 | As requested |
+| count | u16 | Bytes in this message |
+| bytes | | `count` bytes of the record, from `start` |
+
+Request again with `start + count` until it equals `total`. An effect that is not a chain gets `ERROR` with `NOT_SUPPORTED`; a start past the end gets `BAD_PAYLOAD`.
+
+#### Chain record
+
+Little-endian. Strings are a length u8 followed by the characters.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| format | u8 | 1. Another value is a format this app does not know |
+| key | string | The chain's type key, as in `EFFECT_LIST` |
+| name | string | |
+| schema version | u16 | As in `EFFECT_LIST` |
+| flags | u8 | Reserved, 0 |
+| tempo control | u8 | ID of the control holding the chain's tempo in BPM, or 255 |
+| envelope node | u8 | Node whose envelope the pedal's LED shows, or 255 |
+| pulse node | u8 | Node whose tempo pulse the LED shows, or 255 for the first tempo effect in tempo mode |
+| node count | u8 | Then each node, in pre-order: kind u8 (0 effect, 1 series block, 2 parallel block), parent u8 (255 for node 0), and for an effect its type key (string) |
+| fixed count | u8 | Then each: node u8, parameter ID u8, value f32. Set once when the chain is built |
+| control count | u8 | Then each control record (below) |
+| mapping count | u8 | Then each mapping (below) |
+
+Nodes are numbered as in `EFFECT_DESCRIPTION`. Node 0 is the chain itself: a block whose parameters, after the block's own, are the controls. Effect type keys are those of the pedal's primitive effects; an app that does not know one can still show it by key.
+
+A block's settings are parameters of its node with IDs from 128, set by fixed values: a parallel block's dry level (128), each branch's gain (144 + branch) and whether each branch is wet only (176 + branch, 1 for wet only). They are not in `EFFECT_DESCRIPTION` or `VALUES`.
+
+Each control record starts with its length (u16, the bytes after it). An app reads the fields it knows and skips to the end, so later versions can add fields.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| length | u16 | Bytes after this field |
+| id | u8 | Parameter ID on node 0, 0-127 |
+| kind | u8 | As in a parameter record |
+| flags | u8 | Bit 0 primary for its macro role, bit 1 enum wraps, bit 2 encoder reversed, bit 3 the display shows the value × display scale |
+| binding | u8 | As in a parameter record |
+| control | u8 | As in a parameter record |
+| knob curve | u8 | 0 linear, 1 log, 2 log A, 3 reverse log, 4 W, 5 squared, 6 cubed |
+| macro role | u8 | As in a parameter record |
+| display row | u8 | 255 hidden, 254 the next free row |
+| min, max, default, step, display scale | f32 each | |
+| name | string | As shown on the pedal |
+| tempo-mode name | string | Time only: the name in tempo mode, or empty |
+| mode toggle | u8 | Time only: control ID of the enum control that selects tempo mode, or 255 |
+| tempo link | u8 | Time only: control ID of the control holding the tempo in BPM, or 255 |
+| option count | u8 | Enum only; then each option as its display string and its label (empty if the same as the display string). The display string may use the pedal's font glyphs; show the label |
+
+A mapping sets a parameter of a node from a control whenever the effect updates:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| control | u8 | Control ID |
+| node, parameter ID | u8 each | The parameter set |
+| kind | u8 | 0 linear: offset + scale × value. 1 reciprocal: offset + scale / value, skipped when the value is 0 |
+| scale, offset | f32 each | |
+| condition control | u8 | Enum control ID, or 255 for always |
+| condition option | u8 | The mapping applies only while the condition control has this option |
+
+Mappings apply in order, so a later one wins when two set the same parameter. The result is clamped to the parameter's range. These parameters are marked derived in `EFFECT_DESCRIPTION`.
 
 ## Editing and notifications
 
@@ -335,7 +424,7 @@ Strings are a length u8 followed by the characters. Nodes and parameter IDs are 
 
 ### `GET_PRESET` (0x30) and `PRESET` (0xA0)
 
-`GET_PRESET` carries the slot (u8). `PRESET`:
+`GET_PRESET` carries the slot (u8). A slot past the last gets `ERROR` with `BAD_PAYLOAD`, as for `PUT_PRESET` and `DELETE_PRESET`. `PRESET`:
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -391,5 +480,6 @@ The protocol version increases when a change would break an existing app or firm
 | 2 | Effect messages `0x10`-`0x13` |
 | 3 | Editing and notifications `0x20`-`0x24`, `VALUES_CHANGED`, error `BAD_STATE` |
 | 4 | Presets `0x30`-`0x32`, `PRESET`, error `STORAGE_FAILED` |
+| 5 | `GET_CHAIN` and `CHAIN`; `EFFECT_LIST` chain flag; a length byte in each `EFFECT_DESCRIPTION` record; the log level returns to info when the app is gone. Clarified: connection timing, one request at a time, USB IDs, control indices |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
