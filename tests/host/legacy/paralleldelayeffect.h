@@ -3,11 +3,15 @@
 #ifndef PERSPECTIVE_PARALLELDELAYEFFECT_H
 #define PERSPECTIVE_PARALLELDELAYEFFECT_H
 
-#include "compoundeffect.h"
-#include "delayeffect.h"
+#include "effects/compoundeffect.h"
+#include "effects/delayeffect.h"
 
 namespace perspective {
 
+// Reference only: the C++ Parallel Delay as it was before it became a
+// factory chain (chains/parallel_delay.json); the C++ Streets used it too.
+// Not built into the firmware; the host equivalence tests check the chain
+// against it.
 class ParallelDelayEffect : public CompoundEffect {
 public:
     ParallelDelayEffect();

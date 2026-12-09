@@ -7,7 +7,7 @@ This repository contains the working C++ firmware for a flexible Daisy Seed guit
 - Read the relevant implementation before editing. Header comments include historical descriptions; executable code takes precedence.
 - Keep changes focused; do not refactor DSP algorithms or change sounds incidentally. Explain audible changes and compatibility consequences.
 - Do not edit the `dependencies/` submodules or generated `build-*` outputs for routine application work. Add new application `.cpp` files to the explicit `CPP_SOURCES` list in `Makefile`.
-- Factory chains (all of today's compounds but Streets) are JSON in `chains/`. `effects/factorychains.h` is generated from them: do not edit it; run `python tools/chains/chainc.py` after changing a chain, and commit both. See [chains.md](docs/design/chains.md).
+- Factory chains (Sandman, Fly, Mysterious, Parallel Delay, Streets) are JSON in `chains/`. `effects/factorychains.h` is generated from them: do not edit it; run `python tools/chains/chainc.py` after changing a chain, and commit both. See [chains.md](docs/design/chains.md).
 - Use the existing `perspective` namespace, file naming and nearby formatting. C++20 is enabled; RTTI and exceptions are disabled. Do not introduce `dynamic_cast` or exceptions.
 - Keep design documents aligned with changes to routing, controls, effect lifecycle or persistence. Future ideas belong in `roadmap.md`; do not describe them as implemented.
 
@@ -48,7 +48,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Hardware, pins, display, input polling | `hardware.h/.cpp`, `hardware_pins.h`, `controls.h` |
 | Events, knobs, switches, encoders | `ui/` |
 | Effect contracts, registration, composition | `effects/effect.*`, `effects/effectfactory.h`, `effects/compoundeffect.*` |
-| Chains: record, blocks, factory chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `chains/`, `tools/chains/chainc.py` |
+| Chains: record, blocks, factory chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `effects/chainmigrations.*`, `chains/`, `tools/chains/chainc.py` |
 | Parameter semantics | `parameters/` |
 | Preset RAM model | `preset.h/.cpp` |
 | Platform and build selection | `platform.h`, `Makefile` |

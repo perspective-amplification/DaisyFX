@@ -21,12 +21,10 @@
 #include "flangereffect.h"
 #include "motorwaheffect.h"
 #include "moddelayeffect.h"
-#include "paralleldelayeffect.h"
 #include "phasereffect.h"
 #include "tremoloeffect.h"
 #include "reverbeffect.h"
 #include "slapbackdelayeffect.h"
-#include "streetseffect.h"
 #include "tunereffect.h"
 #include "twelvestringeffect.h"
 #include "waheffect.h"
@@ -79,8 +77,7 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     reverbEffect->Init(sampleRate);
     effects->push_back(reverbEffect);
     
-    // Parallel Delay: two delays in parallel (factory chain). The C++
-    // ParallelDelayEffect stays only as part of Streets until that converts.
+    // Parallel Delay: two delays in parallel (factory chain)
     AddFactoryChain(effects, "parallel_delay", sampleRate);
     
     // Add chorus effect
@@ -150,10 +147,8 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
 
     // --- Compound effects and factory chains (chains/*.json) below this line ---
 
-    // Add streets effect
-    StreetsEffect* streetsEffect = new StreetsEffect();
-    streetsEffect->Init(sampleRate);
-    effects->push_back(streetsEffect);
+    // Streets: two delays in parallel, then a slapback
+    AddFactoryChain(effects, "streets", sampleRate);
 
     // Fly: autowah V2 -> delay at 3/16 (factory chain)
     AddFactoryChain(effects, "fly", sampleRate);

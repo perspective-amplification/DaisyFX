@@ -1,0 +1,57 @@
+{
+  "key": "streets",
+  "name": "Streets",
+  "note": "Two delays in parallel, then a 50 ms slapback. Delay 1 is the main echo: in tempo mode the beat x K5's note (a dotted eighth by default), in time mode Time alone. Delay 2 is always a quarter note x Perc, slightly off the beat for the percussive flam, so it stays in step when the tempo changes. Tap tempo sets the Tempo control, which both delays follow.",
+  "tempo": 9,
+  "tree": {"series": [
+    {"parallel": [
+      {"effect": "delay", "as": "d1"},
+      {"effect": "delay", "as": "d2"}
+    ], "as": "split"},
+    {"effect": "slapback", "as": "slap"}
+  ]},
+  "fixed": [
+    {"node": "split", "id": 176, "value": 1, "note": "Delay 1 wet only"},
+    {"node": "split", "id": 177, "value": 1, "note": "Delay 2 wet only"},
+    {"node": "d2", "id": 2, "value": 3, "note": "Note: a quarter"},
+    {"node": "d2", "id": 4, "value": 1, "note": "Mode: tempo, always"},
+    {"node": "slap", "id": 1, "value": 0.25, "note": "Feedback"},
+    {"node": "slap", "id": 2, "value": 50, "note": "Time ms"}
+  ],
+  "controls": [
+    {"id": 0, "name": "K1 Mix", "min": 0, "max": 1, "default": 0.5, "row": 0, "scale": 100,
+     "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+     "map": [{"to": "d1", "id": 0, "note": "Mix"}]},
+    {"id": 1, "name": "K4 Feedback", "min": 0, "max": 0.95, "default": 0.5, "row": 1, "scale": 100,
+     "knob": {"index": 3, "curve": "lin"}, "macro": "feedback",
+     "map": [{"to": "d1", "id": 1, "note": "Feedback"}]},
+    {"id": 2, "name": "K5 Subdivision 1", "kind": "enum", "default": 2, "row": 2,
+     "options": [{"display": "_", "label": "1/16"}, {"display": "^", "label": "1/8"}, {"display": "^ `", "label": "1/8 dotted"}, {"display": "]", "label": "1/4"}, {"display": "] _", "label": "5/16"}, {"display": "] `", "label": "1/4 dotted"}, {"display": "] ` `", "label": "1/4 double-dotted"}, {"display": "\\", "label": "1/2"}],
+     "knob": {"index": 4, "curve": "lin"}, "macro": "subdivision",
+     "map": [{"to": "d1", "id": 2, "note": "Note, in tempo mode"}]},
+    {"id": 3, "name": "Mix 2", "min": 0, "max": 1, "default": 0.35, "row": 4, "scale": 100,
+     "macro": "mix", "primary": false,
+     "map": [{"to": "d2", "id": 0, "note": "Mix"}]},
+    {"id": 4, "name": "Feedback 2", "min": 0, "max": 0.95, "default": 0.5, "row": 5, "scale": 100,
+     "macro": "feedback", "primary": false,
+     "map": [{"to": "d2", "id": 1, "note": "Feedback"}]},
+    {"id": 5, "name": "K6 Slap Mix", "min": 0, "max": 0.75, "default": 0.5, "row": 6, "scale": 100,
+     "knob": {"index": 5, "curve": "lin"}, "macro": "mix", "primary": false,
+     "map": [{"to": "slap", "id": 0, "note": "Mix"}]},
+    {"id": 6, "name": "Time", "kind": "time", "min": 250, "max": 2000, "default": 500, "row": 3,
+     "encoder": {"index": 0, "step": 1, "reversed": true},
+     "tempoName": "Tempo", "modeToggle": 8, "tempoLink": 9,
+     "note": "Delay 1's time in time mode; in tempo mode the row shows and edits Tempo",
+     "map": [{"to": "d1", "id": 3, "note": "Time ms"}]},
+    {"id": 7, "name": "Perc", "min": 0.5, "max": 2, "default": 1.06675, "row": 7,
+     "encoder": {"index": 1, "step": 0.01},
+     "note": "Delay 2 as a multiple of the beat: 510 ms at 125.5 BPM by default",
+     "map": [{"to": "d2", "id": 5, "note": "Ratio"}]},
+    {"id": 8, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 1,
+     "button": 5, "row": "hidden",
+     "map": [{"to": "d1", "id": 4, "note": "Mode"}]},
+    {"id": 9, "name": "Tempo BPM", "min": 30, "max": 300, "default": 125.5, "row": "hidden",
+     "note": "The chain's tempo: tap tempo writes it",
+     "map": [{"to": "d1", "id": 6, "note": "Tempo"}, {"to": "d2", "id": 6, "note": "Tempo"}]}
+  ]
+}

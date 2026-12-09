@@ -34,6 +34,9 @@ public:
     // Length of a subdivision option (0-7) in quarter notes
     static float SubdivisionMultiplier(int index);
 
+    // The delay time the current parameters give, in seconds
+    float GetDelayTime() { return CalculateDelayTime(); }
+
     static constexpr float kMinBpm = 30.0f;
     static constexpr float kMaxBpm = 300.0f;
     static constexpr float kDefaultBpm = 120.0f;

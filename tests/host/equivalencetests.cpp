@@ -14,7 +14,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\equivalencetests.cpp tests\host\legacy\sandmaneffect.cpp tests\host\legacy\flyeffect.cpp tests\host\legacy\mysteriouseffect.cpp effects\paralleldelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:equivalencetests.exe && equivalencetests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\equivalencetests.cpp tests\host\legacy\sandmaneffect.cpp tests\host\legacy\flyeffect.cpp tests\host\legacy\mysteriouseffect.cpp tests\host\legacy\paralleldelayeffect.cpp tests\host\legacy\streetseffect.cpp effects\slapbackdelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\chainmigrations.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:equivalencetests.exe && equivalencetests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -34,9 +34,12 @@
 #include "effects/factorychains.h"
 #include "effects/noisegateeffect.h"
 #include "effects/tonestackeffect.h"
-#include "effects/paralleldelayeffect.h"
+#include "effects/slapbackdelayeffect.h"
+#include "preset.h"
 #include "tests/host/legacy/flyeffect.h"
 #include "tests/host/legacy/mysteriouseffect.h"
+#include "tests/host/legacy/paralleldelayeffect.h"
+#include "tests/host/legacy/streetseffect.h"
 #include "tests/host/legacy/sandmaneffect.h"
 
 using namespace perspective;
@@ -72,6 +75,7 @@ Effect* CreateHostPrimitive(const char* key) {
     if (std::strcmp(key, "twelve_string") == 0) return new TwelveStringEffect();
     if (std::strcmp(key, "flanger") == 0) return new FlangerEffect();
     if (std::strcmp(key, "reverb") == 0) return new ReverbEffect();
+    if (std::strcmp(key, "slapback") == 0) return new SlapbackDelayEffect();
     return nullptr;
 }
 
@@ -155,12 +159,21 @@ void Process(Effect* e, const std::vector<float>& in, std::vector<float>& out) {
 // Selects the effect as the pedal does, runs the script, then deselects it.
 // The old and new effects run one after the other, not interleaved: some
 // primitives share a single DSP instance (the reverb, the twelve string's
-// pitch shifter), claimed and reset on selection.
+// pitch shifter, the slapback's delay line). Half a second of silence after
+// selecting flushes what the other left in the slapback, which is not reset
+// on selection; for a freshly built effect it changes nothing.
 Run RunScript(Effect* e, const Setting* settings, size_t count,
               const std::vector<float>& in, const std::vector<float>& inR) {
     Run r;
     e->OnSelected();
     e->Update();
+    {
+        std::vector<float> silence(24000, 0.0f), outL(24000), outR(24000);
+        for (size_t pos = 0; pos + kBlock <= silence.size(); pos += kBlock) {
+            e->SetKeyInput(silence.data() + pos, kBlock);
+            e->ProcessStereo(silence.data() + pos, silence.data() + pos, outL.data() + pos, outR.data() + pos, kBlock);
+        }
+    }
     r.values.push_back(Values(e));
     r.mono.emplace_back();
     Process(e, in, r.mono.back());
@@ -265,7 +278,7 @@ void TestFly() {
 }
 
 void TestParallelDelay() {
-    ParallelDelayEffect old;  // Still in the firmware as part of Streets
+    ParallelDelayEffect old;
     const Setting settings[] = {
         {0, 0.0f}, {0, 1.0f}, {1, 0.0f}, {1, 0.95f}, {3, 0.0f}, {3, 1.0f}, {4, 0.0f}, {4, 0.95f},
         {0, 0.5f}, {3, 0.5f}, {1, 0.6f}, {4, 0.4f},
@@ -278,6 +291,150 @@ void TestParallelDelay() {
         {8, 0.0f}, {9, 0.0f},             // Back to time mode
     };
     delete CheckEquivalent(old, "parallel_delay", settings, sizeof(settings) / sizeof(settings[0]));
+}
+
+// The largest difference between two runs, relative to the first's peak
+float RelativeDiff(const Run& a, const Run& b) {
+    float d = 0.0f, peak = 1e-9f;
+    for (size_t i = 0; i < a.mono.size() && i < b.mono.size(); i++) {
+        d = std::fmax(d, MaxDiff(a.mono[i], b.mono[i]));
+        peak = std::fmax(peak, Peak(a.mono[i]));
+    }
+    d = std::fmax(d, std::fmax(MaxDiff(a.stereoL, b.stereoL), MaxDiff(a.stereoR, b.stereoR)));
+    return d / peak;
+}
+
+TempoEffect* Delay(Effect* streets, size_t which) {
+    // Old: series[ParallelDelay[d1, d2], slapback]; chain nodes 2 and 3
+    Effect* split = streets->GetChild(0);
+    return split ? static_cast<TempoEffect*>(split->GetChild(which)) : nullptr;
+}
+
+// A preset as the C++ Streets saved it: IDs 0-8, Time as the beat in ms,
+// Perc as Delay 2's time in ms
+PresetData OldStreetsPreset(bool tempoMode, float beatMs, float note, float percMs) {
+    PresetData p{};
+    p.occupied = true;
+    std::snprintf(p.effectKey, sizeof(p.effectKey), "streets");
+    p.schemaVersion = 1;
+    std::snprintf(p.name, sizeof(p.name), "Old");
+    const float values[9] = {0.6f, 0.4f, note, 0.45f, 0.3f, 0.3f, beatMs, percMs, tempoMode ? 1.0f : 0.0f};
+    for (uint8_t id = 0; id < 9; id++) p.params[p.paramCount++] = {0, id, values[id]};
+    return p;
+}
+
+void TestStreets() {
+    // Streets changed by design: Delay 2 is a ratio of the beat, so it moves
+    // with tap tempo; K5 picks Delay 1's note in tempo mode; Delay 1 plays
+    // Time alone in time mode. Where old and new should sound the same, they
+    // must, within float rounding of the delay times: the beat is now
+    // 60 / BPM rather than a time in ms, so Delay 2 is a few thousandths of a
+    // sample from where it was, which high feedback compounds to a fraction
+    // of a percent. Older presets are converted.
+    StreetsEffect old;
+    old.Init(kSampleRate);
+    ChainEffect* chain = MakeChain("streets");
+    CHECK(chain != nullptr);
+    if (!chain) return;
+    chain->Init(kSampleRate);
+    CHECK(chain->IsValid());
+    if (!chain->IsValid()) {
+        std::printf("  streets: %s\n", chain->GetError());
+        delete chain;
+        return;
+    }
+    const std::vector<float> in = TestSignal(48000 * 2, 1);
+    const std::vector<float> inR = TestSignal(48000 * 2, 2);
+
+    // Defaults and the controls that did not change, in tempo mode
+    const Setting same[] = {
+        {0, 0.0f}, {0, 1.0f}, {1, 0.0f}, {1, 0.95f}, {3, 0.0f}, {3, 1.0f},
+        {4, 0.0f}, {4, 0.95f}, {5, 0.0f}, {5, 0.75f}, {0, 0.5f}, {1, 0.5f},
+    };
+    const size_t sameCount = sizeof(same) / sizeof(same[0]);
+    Run a = RunScript(&old, same, sameCount, in, inR);
+    Run b = RunScript(chain, same, sameCount, in, inR);
+    float rel = RelativeDiff(a, b);
+    std::printf("  streets, unchanged controls: largest difference %.2g of peak\n", rel);
+    CHECK(rel < 1e-2f && Peak(a.mono[0]) > 0.01f);
+    for (size_t d = 0; d < 2; d++) {
+        CHECK(std::fabs(Delay(&old, d)->GetDelayTime() - Delay(chain, d)->GetDelayTime()) < 1e-6f);
+    }
+
+    // Presets the C++ Streets saved sound as they did: tempo mode, where K5
+    // was ignored, and time mode, where Time x note was Delay 1
+    const PresetData presets[] = {
+        OldStreetsPreset(true, 400.0f, 5.0f, 430.0f),
+        OldStreetsPreset(false, 600.0f, 4.0f, 700.0f),
+        OldStreetsPreset(true, 1200.0f, 0.0f, 1000.0f),
+    };
+    for (const PresetData& p : presets) {
+        ApplyPresetValues(p, &old);
+        ApplyPresetValues(p, chain);
+        old.Update();
+        chain->Update();
+        for (size_t d = 0; d < 2; d++) {
+            float to = Delay(&old, d)->GetDelayTime(), tn = Delay(chain, d)->GetDelayTime();
+            if (std::fabs(to - tn) >= 1e-6f) std::printf("  streets preset delay %zu: %g s against %g s\n", d + 1, tn, to);
+            CHECK(std::fabs(to - tn) < 1e-6f);
+        }
+        a = RunScript(&old, nullptr, 0, in, inR);
+        b = RunScript(chain, nullptr, 0, in, inR);
+        rel = RelativeDiff(a, b);
+        std::printf("  streets, converted preset: largest difference %.2g of peak\n", rel);
+        CHECK(rel < 1e-2f);
+    }
+    // Converted: Tempo from the beat, Perc as the ratio
+    CHECK(std::fabs(chain->FindParameterById(9)->GetValue() - 50.0f) < 1e-4f);
+    CHECK(std::fabs(chain->FindParameterById(7)->GetValue() - 1000.0f / 1200.0f) < 1e-6f);
+
+    // A preset the chain saves has Tempo, and is not converted again
+    PresetBank bank;
+    uint8_t ids[16];
+    float values[16];
+    size_t n = 0;
+    for (size_t i = 0; i < chain->GetParameterCount(); i++) {
+        EffectParameter* p = chain->GetParameter(i);
+        if (p->IsInternal()) continue;
+        ids[n] = p->GetId();
+        values[n++] = p->GetValue();
+    }
+    bank.Save(0, "streets", 1, "New", ids, values, n);
+    CHECK(PresetHasValue(bank.Get(0), 0, 9));
+    chain->FindParameterById(7)->SetValue(1.5f);
+    ApplyPresetValues(bank.Get(0), chain);
+    CHECK(std::fabs(chain->FindParameterById(7)->GetValue() - 1000.0f / 1200.0f) < 1e-6f);
+
+    // New behaviour. Defaults: tempo mode at 125.5 BPM.
+    ApplyPresetValues(OldStreetsPreset(true, 60000.0f / 125.5f, 2.0f, 510.0f), chain);
+    chain->Update();
+    TempoEffect* d1 = Delay(chain, 0);
+    TempoEffect* d2 = Delay(chain, 1);
+    CHECK(std::fabs(d2->GetDelayTime() - 0.510f) < 1e-5f);
+    // Tap tempo moves both delays in step
+    chain->SetTempo(2.0f);  // 120 BPM
+    chain->Update();
+    CHECK(std::fabs(chain->FindParameterById(9)->GetValue() - 120.0f) < 1e-4f);
+    CHECK(std::fabs(d1->GetDelayTime() - 0.5f * 0.75f) < 1e-6f);
+    CHECK(std::fabs(d2->GetDelayTime() - 0.5f * 0.510f / (60.0f / 125.5f)) < 1e-5f);
+    // The Time row shows and edits the tempo in tempo mode
+    char text[16];
+    chain->FindParameterById(6)->GetValueAsString(text, sizeof(text));
+    CHECK(std::strcmp(text, "120.0") == 0);
+    // K5 picks Delay 1's note in tempo mode
+    chain->FindParameterById(2)->SetValue(3.0f);
+    chain->Update();
+    CHECK(std::fabs(d1->GetDelayTime() - 0.5f) < 1e-6f);
+    // Time mode: Delay 1 is Time alone; Delay 2 still follows the tempo
+    chain->FindParameterById(8)->SetValue(0.0f);
+    chain->FindParameterById(6)->SetValue(700.0f);
+    chain->Update();
+    CHECK(std::fabs(d1->GetDelayTime() - 0.7f) < 1e-6f);
+    chain->FindParameterById(2)->SetValue(7.0f);
+    chain->Update();
+    CHECK(std::fabs(d1->GetDelayTime() - 0.7f) < 1e-6f);
+    CHECK(std::fabs(d2->GetDelayTime() - 0.5f * 0.510f / (60.0f / 125.5f)) < 1e-5f);
+    delete chain;
 }
 
 void TestMysterious() {
@@ -328,6 +485,7 @@ int main() {
     TestFly();
     TestMysterious();
     TestParallelDelay();
+    TestStreets();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

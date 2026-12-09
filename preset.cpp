@@ -24,9 +24,17 @@ void perspective::ApplyPresetValues(const PresetData& preset, Effect* effect) {
 }
 
 bool perspective::PresetHasValue(const PresetData& preset, uint8_t node, uint8_t id) {
+    float value;
+    return FindPresetValue(preset, node, id, value);
+}
+
+bool perspective::FindPresetValue(const PresetData& preset, uint8_t node, uint8_t id, float& value) {
     size_t count = preset.paramCount < PRESET_MAX_PARAMS ? preset.paramCount : PRESET_MAX_PARAMS;
     for (size_t i = 0; i < count; i++) {
-        if (preset.params[i].node == node && preset.params[i].id == id) return true;
+        if (preset.params[i].node == node && preset.params[i].id == id) {
+            value = preset.params[i].value;
+            return true;
+        }
     }
     return false;
 }

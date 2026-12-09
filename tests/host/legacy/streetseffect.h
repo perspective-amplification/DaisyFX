@@ -3,12 +3,17 @@
 #ifndef PERSPECTIVE_STREETSEFFECT_H
 #define PERSPECTIVE_STREETSEFFECT_H
 
-#include "compoundeffect.h"
-#include "paralleldelayeffect.h"
-#include "slapbackdelayeffect.h"
+#include "effects/compoundeffect.h"
+#include "tests/host/legacy/paralleldelayeffect.h"
+#include "effects/slapbackdelayeffect.h"
 
 namespace perspective {
 
+// Reference only: the C++ Streets as it was before it became a factory chain
+// (chains/streets.json), which changed how Delay 2 and tap tempo work. Not
+// built into the firmware; the host equivalence tests compare the chain
+// with it where the two should sound the same, and check presets it saved
+// are converted to sound as they did.
 class StreetsEffect : public CompoundEffect {
 public:
     StreetsEffect();

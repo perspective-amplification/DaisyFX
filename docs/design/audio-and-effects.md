@@ -45,7 +45,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 15 | `CompressorEffect` | `compressor` |
 | 16 | `NoiseGateEffect` | `noise_gate` |
 | 17 | `ToneStackEffect` | `tone_stack` |
-| 18 | `StreetsEffect` | `streets` |
+| 18 | `ChainEffect` (factory chain `chains/streets.json`) | `streets` |
 | 19 | `ChainEffect` (factory chain `chains/fly.json`) | `fly` |
 | 20 | `ChainEffect` (factory chain `chains/mysterious.json`) | `mysterious` |
 | 21 | `ChainEffect` (factory chain `chains/sandman.json`) | `sandman` |

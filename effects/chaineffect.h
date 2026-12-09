@@ -36,6 +36,11 @@ public:
 
     // Tap tempo writes the chain's tempo control (in BPM), if it has one
     void SetTempo(float tempoHz) override;
+
+    // Converts a preset saved by the C++ compound this chain replaced, if
+    // the chain changed a control's meaning (MigrateChainPreset())
+    void OnPresetApplied(const PresetData& preset) override;
+
     float GetEnvelopeBrightness() const override;
     float GetTempoPulseBrightness() const override;
 
