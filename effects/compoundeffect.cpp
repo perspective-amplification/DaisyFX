@@ -114,13 +114,17 @@ void CompoundEffect::Process(const float* in, float* out, size_t size) {
         std::memset(out, 0, size * sizeof(float));
         
         // Add clean signal if enabled
-        if (passClean_) {
+        if (passClean_ && dryLevel_ == 1.0f) {
             std::memcpy(out, in, size * sizeof(float));
+        } else if (passClean_ && dryLevel_ != 0.0f) {
+            for (size_t i = 0; i < size; i++) out[i] = in[i] * dryLevel_;
         }
         
         // Process each effect and accumulate
-        float gain = scaleParallel_ ? (1.0f / static_cast<float>(effects_.size())) : 1.0f;
-        for (Effect* effect : effects_) {
+        float scale = scaleParallel_ ? (1.0f / static_cast<float>(effects_.size())) : 1.0f;
+        for (size_t e = 0; e < effects_.size(); e++) {
+            Effect* effect = effects_[e];
+            float gain = scale * (e < branchGains_.size() ? branchGains_[e] : 1.0f);
             if (effect) {
                 effect->Process(in, tempBufferL_, size);
                 
@@ -168,14 +172,21 @@ void CompoundEffect::ProcessStereo(const float* inL, const float* inR, float* ou
         std::memset(outR, 0, size * sizeof(float));
         
         // Add clean signal if enabled
-        if (passClean_) {
+        if (passClean_ && dryLevel_ == 1.0f) {
             std::memcpy(outL, inL, size * sizeof(float));
             std::memcpy(outR, inR, size * sizeof(float));
+        } else if (passClean_ && dryLevel_ != 0.0f) {
+            for (size_t i = 0; i < size; i++) {
+                outL[i] = inL[i] * dryLevel_;
+                outR[i] = inR[i] * dryLevel_;
+            }
         }
         
         // Process each effect and accumulate
-        float gain = scaleParallel_ ? (1.0f / static_cast<float>(effects_.size())) : 1.0f;
-        for (Effect* effect : effects_) {
+        float scale = scaleParallel_ ? (1.0f / static_cast<float>(effects_.size())) : 1.0f;
+        for (size_t e = 0; e < effects_.size(); e++) {
+            Effect* effect = effects_[e];
+            float gain = scale * (e < branchGains_.size() ? branchGains_[e] : 1.0f);
             if (effect) {
                 effect->ProcessStereo(inL, inR, tempBufferL_, tempBufferR_, size);
                 
@@ -221,7 +232,8 @@ void CompoundEffect::SetTempo(float tempoHz) {
     if (tempoHz > 0.0f) {
         for (EffectParameter* p : parameters_) {
             if (p && p->GetKind() == ParameterKind::TIME &&
-                static_cast<TimeParameter*>(p)->GetDisplayMode() == TimeDisplayMode::TEMPO_BPM) {
+                static_cast<TimeParameter*>(p)->GetDisplayMode() == TimeDisplayMode::TEMPO_BPM &&
+                !static_cast<TimeParameter*>(p)->GetTempoParameter()) {
                 p->SetValue(1000.0f / tempoHz);
             }
         }

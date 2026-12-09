@@ -240,7 +240,7 @@ bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_
     EffectParameter* param = describe::FindParameter(currentEffect_, payload[1], payload[2]);
     float value;
     std::memcpy(&value, payload + 3, sizeof(value));
-    if (!param || !std::isfinite(value)) {
+    if (!param || param->IsInternal() || !std::isfinite(value)) {
         return link.SendError(link::ErrorCode::BadPayload, type, seq);
     }
     // A child's parameters are set by its compound, which would overwrite an edit
@@ -1720,15 +1720,20 @@ void Perspective::SaveCachedEffectToPreset(size_t slot) {
     if (cachedEffectIndex_ >= effects_.size()) return;
     Effect* effect = effects_[cachedEffectIndex_];
 
-    // The cache holds values by position in this firmware's parameter list
+    // The cache holds values by position in this firmware's parameter list.
+    // Internal parameters (a chain's block settings) are not saved.
     uint8_t ids[PRESET_MAX_PARAMS];
-    size_t count = cachedParamCount_;
-    for (size_t p = 0; p < count; ++p) {
+    float values[PRESET_MAX_PARAMS];
+    size_t count = 0;
+    for (size_t p = 0; p < cachedParamCount_; ++p) {
         EffectParameter* param = effect->GetParameter(p);
-        ids[p] = param ? param->GetId() : 0;
+        if (!param || param->IsInternal()) continue;
+        ids[count] = param->GetId();
+        values[count] = cachedParamValues_[p];
+        count++;
     }
     presetBank_.Save(slot, effect->GetTypeKey(), effect->GetSchemaVersion(),
-                     effect->GetName(), ids, cachedParamValues_, count);
+                     effect->GetName(), ids, values, count);
 }
 
 bool Perspective::SaveSlotToFlash(size_t slot) {

@@ -119,7 +119,7 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
     ParameterKind kind = p->GetKind();
 
     uint8_t flags = 0;
-    if (nodeIndex != 0) flags |= kParamDerived;
+    if (nodeIndex != 0 || p->IsInternal()) flags |= kParamDerived;
     if (p->IsMacroPrimary() && p->GetMacroRole() != MacroRole::NONE) flags |= kParamPrimary;
     if (kind == ParameterKind::ENUM && static_cast<EnumParameter*>(p)->GetWrap()) flags |= kParamWrap;
     if (p->IsReversed()) flags |= kParamReversed;

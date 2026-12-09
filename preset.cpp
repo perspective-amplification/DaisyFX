@@ -12,13 +12,13 @@ void perspective::ApplyPresetValues(const PresetData& preset, Effect* effect) {
     if (!effect) return;
     for (size_t i = 0; i < effect->GetParameterCount(); i++) {
         EffectParameter* p = effect->GetParameter(i);
-        if (p) p->SetValue(p->GetDefault());
+        if (p && !p->IsInternal()) p->SetValue(p->GetDefault());
     }
     size_t count = preset.paramCount < PRESET_MAX_PARAMS ? preset.paramCount : PRESET_MAX_PARAMS;
     for (size_t i = 0; i < count; i++) {
         if (preset.params[i].node != 0) continue;
         EffectParameter* p = effect->FindParameterById(preset.params[i].id);
-        if (p) p->SetValue(preset.params[i].value);
+        if (p && !p->IsInternal()) p->SetValue(preset.params[i].value);
     }
     effect->OnPresetApplied(preset);
 }
@@ -129,7 +129,7 @@ PresetCheck perspective::CheckPreset(const PresetData& preset, const std::vector
             const PresetParamData& v = preset.params[i];
             if (v.node != 0) return PresetCheck::BadValue;
             EffectParameter* p = effect->FindParameterById(v.id);
-            if (!p || !std::isfinite(v.value)) return PresetCheck::BadValue;
+            if (!p || p->IsInternal() || !std::isfinite(v.value)) return PresetCheck::BadValue;
             if (v.value < p->GetMin() || v.value > p->GetMax()) return PresetCheck::BadValue;
             ParameterKind kind = p->GetKind();
             if ((kind == ParameterKind::ENUM || kind == ParameterKind::INTEGER) &&

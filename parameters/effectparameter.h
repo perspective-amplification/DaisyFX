@@ -120,6 +120,12 @@ public:
     MacroRole GetMacroRole() const;
     bool IsMacroPrimary() const;
 
+    // An internal parameter is part of how an effect is built, for example a
+    // block's dry level in a chain: it is not saved in presets, not reset by
+    // them, and the control app cannot set it.
+    void SetInternal(bool internal);
+    bool IsInternal() const;
+
     // ---- Control binding ----
     // Exactly one of these applies per parameter; effects call the one that
     // matches the physical control they want to drive this parameter with.
@@ -167,6 +173,7 @@ protected:
     float scaleFactor_;
     MacroRole macroRole_;
     bool macroPrimary_;
+    bool internal_ = false;
 
     ControlBinding controlBinding_;
     int controlIndex_;

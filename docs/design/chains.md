@@ -1,6 +1,6 @@
 # Effect chains
 
-Status: agreed design for roadmap phase 6 (December 2026). **Not yet implemented**, except the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, which are in place for the single delays and the existing compounds. Today's compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) are C++ classes derived from `CompoundEffect`; this document describes what replaces them. The protocol messages below are a draft for DaisyControl and move into [the protocol](../protocol.md) when the firmware implements them.
+Status: agreed design for roadmap phase 6 (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect` and `CreatePrimitiveEffect()` (`effects/`), with host tests (`tests/host/chaintests.cpp`). **Not yet implemented:** factory chains, the JSON converter, converting the compounds, and the protocol messages. Today's compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) are C++ classes derived from `CompoundEffect`; this document describes what replaces them. The protocol messages below are a draft for DaisyControl and move into [the protocol](../protocol.md) when the firmware implements them.
 
 ## Principles
 
@@ -21,13 +21,13 @@ The tree is a list of nodes in pre-order, as in the effect description: node 0 i
 | Series block | Children processed in order |
 | Parallel block | Children fed the same input; outputs summed with the dry signal |
 
-Block parameters, addressed by (node, parameter ID) like an effect's:
+Block parameters, addressed by (node, parameter ID) like an effect's. Their IDs start at 128, above the chain's control IDs (0-127), because the root block's parameters sit on node 0 beside the controls. They are internal (`EffectParameter::SetInternal()`): not saved in or reset by presets, flagged derived in the description, and refused by `SET_PARAMETER`.
 
 | Block | ID | Parameter | Range | Default | Replaces |
 | --- | --- | --- | --- | --- | --- |
-| Parallel | 0 | Dry level | 0-1 | 1 | `passClean` (on = 1, off = 0) |
-| Parallel | 16 + i | Branch i gain | 0-2 | 1 | `scaleParallel` (on = 1/N for every branch) |
-| Parallel | 48 + i | Branch i wet only | Off, On | Off | `SetWetOnly()` on a child |
+| Parallel | 128 | Dry level | 0-1 | 1 | `passClean` (on = 1, off = 0) |
+| Parallel | 144 + i | Branch i gain | 0-2 | 1 | `scaleParallel` (on = 1/N for every branch) |
+| Parallel | 176 + i | Branch i wet only | Off, On | Off | `SetWetOnly()` on a child |
 
 Series blocks have no parameters yet. With the values today's compounds use, the blocks process exactly as `CompoundEffect` does now.
 
@@ -41,7 +41,7 @@ A chain's own parameters, which the pedal and the app show and presets store, ex
 
 ### Mappings
 
-A mapping writes `offset + scale × control value` to a (node, parameter ID), clamped to the target's range. One control can drive any number of targets; a scale of -1 inverts. A mapping may apply only while an enum control has a given option. Mappings run in order in the chain's `Update()`, so a later mapping to the same target wins.
+A linear mapping writes `offset + scale × control value` to a (node, parameter ID), clamped to the target's range; a reciprocal mapping writes `offset + scale / control value` (for example ms to BPM with scale 60000), and is skipped while the control is 0. A mapping targets the tree: on node 0 only the root block's parameters, not the controls. One control can drive any number of targets; a scale of -1 inverts. A mapping may apply only while an enum control has a given option. Mappings run in order in the chain's `Update()`, so a later mapping to the same target wins.
 
 ### Tempo
 
@@ -78,9 +78,9 @@ One binary format, little-endian, used for factory chains now and for uploads an
 | node count | u8 | Then each node: kind u8 (0 effect, 1 series, 2 parallel), parent u8 (255 for node 0), and for an effect its type key |
 | fixed count | u8 | Then each: node u8, parameter ID u8, value f32 |
 | control count | u8 | Then each control record (below) |
-| mapping count | u8 | Then each: control ID u8, node u8, parameter ID u8, scale f32, offset f32, condition control ID u8 (255 for none), condition option u8 |
+| mapping count | u8 | Then each: control ID u8, node u8, parameter ID u8, kind u8 (0 linear, 1 reciprocal), scale f32, offset f32, condition control ID u8 (255 for none), condition option u8 |
 
-Each control record starts with its own length (u8, the bytes after it), so fields can be added at the end. It then carries the fields of a parameter record in `EFFECT_DESCRIPTION`, without the tag, node and value.
+Each control record starts with its own length (u16, the bytes after it), so fields can be added at the end and a reader skips those it does not know. Then: ID u8 (0-127), kind u8 (0 value, 1 enum, 2 time, 3 integer), flags u8 (1 primary for its macro role, 2 wrap, 4 encoder reversed, 8 scaled display), binding u8 (0 none, 1 knob, 2 encoder, 3 button), control index u8 (255 for none), knob curve u8, macro role u8, display row u8 (255 hidden, 254 next free), min, max, default, encoder step and display scale as f32, name, tempo-mode name (time; empty for none), mode toggle control ID u8 and tempo control ID u8 (time; 255 for none), option count u8, then each option as its display string and its label (empty if the same).
 
 Limits (to be confirmed against memory): 32 nodes, depth 6, 32 controls, 128 fixed values, 64 mappings. The largest record fits one 4 KiB flash sector.
 

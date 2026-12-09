@@ -54,6 +54,11 @@ protected:
     
     // Scale parallel effects output by 1/N (default false)
     bool scaleParallel_;
+
+    // Parallel: level of the clean signal while passClean_ is set (default
+    // 1), and a gain for each child in order (default 1 for any not set)
+    float dryLevel_ = 1.0f;
+    std::vector<float> branchGains_;
     
     // Child effects
     std::vector<Effect*> effects_;
