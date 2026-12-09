@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 3;
+constexpr uint16_t kProtocolVersion = 4;
 
 // Decoded frame: type, seq, payload, crc16.
 constexpr size_t kFrameOverhead = 4;
@@ -41,6 +41,9 @@ enum class MessageType : uint8_t {
     SetBypass       = 0x22,
     LoadPreset      = 0x23,
     Subscribe       = 0x24,
+    GetPreset       = 0x30,
+    PutPreset       = 0x31,
+    DeletePreset    = 0x32,
 
     // Pedal to app
     Ack               = 0x80,
@@ -52,6 +55,7 @@ enum class MessageType : uint8_t {
     EffectDescription = 0x92,
     Values            = 0x93,
     ValuesChanged     = 0x94,
+    Preset            = 0xA0,
     Error = 0xFF,
 };
 
@@ -62,6 +66,7 @@ enum class ErrorCode : uint8_t {
     BadPayload   = 4,
     NotSupported = 5,
     BadState     = 6,
+    StorageFailed = 7,
 };
 
 enum class LogLevel : uint8_t {

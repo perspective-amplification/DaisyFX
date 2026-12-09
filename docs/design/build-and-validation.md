@@ -53,7 +53,7 @@ For persistence format changes, add meaningful host tests for bounds, invalid fi
 
 ## Control link test page
 
-`tools/link-test/index.html` connects over Web Serial (Chrome or Edge) and shows firmware information and live logs, pings, sets the log level and enters the bootloader. It also updates firmware over WebUSB ([firmware update](../firmware-update.md)); it is published with each release at `https://perspective-amplification.github.io/DaisyFX/link-test/`. Web Serial needs a secure context, so serve it locally:
+`tools/link-test/index.html` connects over Web Serial (Chrome or Edge) and shows firmware information and live logs, pings, sets the log level and enters the bootloader. It lists, describes and edits effects (Effects and Live editing), and backs presets up to a JSON file and restores them (Presets). It also updates firmware over WebUSB ([firmware update](../firmware-update.md)); it is published with each release at `https://perspective-amplification.github.io/DaisyFX/link-test/`. Web Serial needs a secure context, so serve it locally:
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory tools/link-test

@@ -123,12 +123,14 @@ void Perspective::Exec() {
             eventHandler_.ProcessEvents();
         }
 
-        // Service deferred flash save outside the audio ISR to avoid a glitch.
-        // switchingEffect_ mutes the audio callback for the duration of the write.
-        if (pendingFlashSave_) {
-            pendingFlashSave_ = false;
+        // Service deferred preset saves outside the audio ISR, one slot per
+        // pass. switchingEffect_ passes audio through dry during the write.
+        if (pendingPresetSaves_ != 0) {
+            size_t slot = 0;
+            while (!(pendingPresetSaves_ & (1u << slot))) slot++;
+            pendingPresetSaves_ &= ~(1u << slot);
             switchingEffect_ = true;
-            SavePresetsToFlash();
+            SaveSlotToFlash(slot);
             switchingEffect_ = false;
         }
 
@@ -346,6 +348,11 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             ReplyState(link, seq);
             return true;
         }
+        case MessageType::GetPreset:
+        case MessageType::PutPreset:
+        case MessageType::DeletePreset:
+            HandlePresetMessage(link, type, seq, payload, len);
+            return true;
         case MessageType::Subscribe: {
             if (len != 1 || payload[0] > 1) break;
             subscribed_ = payload[0] != 0;
@@ -1504,20 +1511,20 @@ void Perspective::ExecutePresetEditAction() {
         case PresetEditOption::SAVE: {
             if (!presetBank_.IsOccupied(currentPresetSlot_)) {
                 SaveCachedEffectToPreset(currentPresetSlot_);
-                pendingFlashSave_ = true;
+                pendingPresetSaves_ |= 1u << currentPresetSlot_;
                 LoadPresetAtIndex(currentPresetSlot_);
             }
             break;
         }
         case PresetEditOption::OVERWRITE: {
             SaveCachedEffectToPreset(currentPresetSlot_);
-            pendingFlashSave_ = true;
+            pendingPresetSaves_ |= 1u << currentPresetSlot_;
             LoadPresetAtIndex(currentPresetSlot_);
             break;
         }
         case PresetEditOption::DELETE: {
             presetBank_.ClearSlot(currentPresetSlot_);
-            pendingFlashSave_ = true;
+            pendingPresetSaves_ |= 1u << currentPresetSlot_;
             LoadPresetAtIndex(currentPresetSlot_);
             break;
         }
@@ -1543,67 +1550,121 @@ void Perspective::UpdateTunerDisplay() {
 }
 
 // ---------------------------------------------------------------------------
-// Preset flash persistence
+// Preset flash persistence (docs/design/presets-and-storage.md)
 //
-// Storage layout (one 4 KB sector at the end of the 8 MB IS25LP064A):
-//   Offset 0x7FF000 : uint32_t magic   (0x50525354 = "PRST")
-//   Offset 0x7FF004 : uint32_t version (currently 1)
-//   Offset 0x7FF008 : PresetData[PRESET_COUNT]
-//
-// The QSPI peripheral is initialised in MEMORY_MAPPED mode by DaisySeed::Init().
-// Writing requires a temporary switch to INDIRECT_POLLING mode, then back.
-// Running from BOOT_SRAM means we are never executing from QSPI, so the mode
-// switch is safe at any time (outside the audio ISR).
+// Each slot is a record (EncodePreset()) in a storage::SlotStore: two sectors
+// per slot, so a power cut during a save loses at most that save. The store
+// sits just below kLegacyPresetOffset, where format 2 kept the whole bank in
+// one sector; that sector is read once, to migrate, and not written again.
 // ---------------------------------------------------------------------------
 
-static constexpr uint32_t kPresetFlashOffset = 0x7FF000; // last 4 KB of 8 MB IS25LP064A
-static constexpr uint32_t kPresetMagic       = 0x50525354; // "PRST"
-// Version 2 stores effects by type key and parameters by ID. Bumping the
-// version clears every saved preset.
-static constexpr uint32_t kPresetVersion     = 2;
-static constexpr size_t   kPresetSectorSize  = 4096;
+namespace {
 
-struct PresetFlashHeader {
+// Format 2 (firmware v0.2.0 and v0.3.0), read only to migrate
+constexpr uint32_t kLegacyPresetMagic   = 0x50525354; // "PRST"
+constexpr uint32_t kLegacyPresetVersion = 2;
+constexpr size_t   kLegacyMaxParams     = 16;
+
+struct LegacyPresetParam {
+    uint8_t id;
+    float value;
+};
+
+struct LegacyPresetData {
+    bool occupied;
+    char effectKey[16];
+    uint16_t schemaVersion;
+    char name[24];
+    uint8_t paramCount;
+    LegacyPresetParam params[kLegacyMaxParams];
+};
+static_assert(sizeof(LegacyPresetData) == 176, "Format 2 layout");
+
+struct LegacyPresetHeader {
     uint32_t magic;
     uint32_t version;
 };
 
-void Perspective::LoadPresetsFromFlash() {
-    // In MEMORY_MAPPED mode the flash contents are directly readable via GetData().
-    const auto* hdr = static_cast<const PresetFlashHeader*>(hardware.qspi.GetData(kPresetFlashOffset));
+static_assert(PRESET_COUNT <= 32, "pendingPresetSaves_ has one bit per slot");
 
-    if (hdr->magic != kPresetMagic || hdr->version != kPresetVersion) {
-        // First boot or layout change – start with a blank bank plus whatever
-        // factory presets we ship.
-        presetBank_.Clear();
-        SeedFactoryPresets();
-        logging::Info("Presets: no valid flash data, seeded factory presets.");
+} // namespace
+
+bool Perspective::ReadLegacyPresets() {
+    LegacyPresetHeader header;
+    presetFlash_.Read(kLegacyPresetOffset, &header, sizeof(header));
+    if (header.magic != kLegacyPresetMagic || header.version != kLegacyPresetVersion) return false;
+
+    presetBank_.Clear();
+    for (size_t i = 0; i < PRESET_COUNT; ++i) {
+        LegacyPresetData old;
+        presetFlash_.Read(kLegacyPresetOffset + sizeof(header) + i * sizeof(old), &old, sizeof(old));
+        if (!old.occupied) continue;
+
+        uint8_t ids[kLegacyMaxParams];
+        float values[kLegacyMaxParams];
+        size_t count = old.paramCount < kLegacyMaxParams ? old.paramCount : kLegacyMaxParams;
+        for (size_t p = 0; p < count; ++p) {
+            ids[p] = old.params[p].id;
+            values[p] = old.params[p].value;
+        }
+        // Copy the key and name through bounded buffers: flash contents are untrusted
+        char key[PRESET_KEY_LEN];
+        char name[PRESET_NAME_LEN];
+        strncpy(key, old.effectKey, PRESET_KEY_LEN - 1);
+        key[PRESET_KEY_LEN - 1] = '\0';
+        strncpy(name, old.name, PRESET_NAME_LEN - 1);
+        name[PRESET_NAME_LEN - 1] = '\0';
+        presetBank_.Save(i, key, old.schemaVersion, name, ids, values, count);
+    }
+    return true;
+}
+
+void Perspective::LoadPresetsFromFlash() {
+    static uint8_t record[storage::SlotStore::kMaxPayload];
+    static PresetData preset;
+    bool initialised = false;
+    unsigned unreadable = 0;
+
+    presetBank_.Clear();
+    for (size_t slot = 0; slot < PRESET_COUNT; ++slot) {
+        size_t len = 0;
+        switch (presetStore_.Load(slot, record, len)) {
+            case storage::SlotStore::Status::Present:
+                initialised = true;
+                if (DecodePreset(record, len, preset)) {
+                    presetBank_.Set(slot, preset);
+                } else {
+                    unreadable++;
+                }
+                break;
+            case storage::SlotStore::Status::Deleted:
+                initialised = true;
+                break;
+            case storage::SlotStore::Status::Missing:
+                unreadable++;
+                break;
+        }
+    }
+
+    if (initialised) {
+        if (unreadable > 0) {
+            logging::Warn("Presets: %u slot(s) could not be read and are empty.", unreadable);
+        }
+        logging::Info("Presets: loaded from flash.");
         return;
     }
 
-    const auto* src = reinterpret_cast<const PresetData*>(hdr + 1);
-    for (size_t i = 0; i < PRESET_COUNT; ++i) {
-        if (src[i].occupied) {
-            uint8_t ids[PRESET_MAX_PARAMS];
-            float values[PRESET_MAX_PARAMS];
-            size_t count = src[i].paramCount < PRESET_MAX_PARAMS ? src[i].paramCount : PRESET_MAX_PARAMS;
-            for (size_t p = 0; p < count; ++p) {
-                ids[p] = src[i].params[p].id;
-                values[p] = src[i].params[p].value;
-            }
-            // Copy the key and name through bounded buffers: flash contents are untrusted
-            char key[PRESET_KEY_LEN];
-            char name[PRESET_NAME_LEN];
-            strncpy(key, src[i].effectKey, PRESET_KEY_LEN - 1);
-            key[PRESET_KEY_LEN - 1] = '\0';
-            strncpy(name, src[i].name, PRESET_NAME_LEN - 1);
-            name[PRESET_NAME_LEN - 1] = '\0';
-            presetBank_.Save(i, key, src[i].schemaVersion, name, ids, values, count);
-        } else {
-            presetBank_.ClearSlot(i);
-        }
+    // Nothing saved in this format yet: migrate, or start with the factory
+    // presets, then write every slot so the store counts as set up
+    if (ReadLegacyPresets()) {
+        logging::Info("Presets: migrating from the previous format.");
+    } else {
+        SeedFactoryPresets();
+        logging::Info("Presets: none saved; seeded factory presets.");
     }
-    logging::Info("Presets: loaded from flash.");
+    for (size_t slot = 0; slot < PRESET_COUNT; ++slot) {
+        SaveSlotToFlash(slot);
+    }
 }
 
 // Populate the factory presets. Each entry captures an effect's own default
@@ -1667,33 +1728,93 @@ void Perspective::SaveCachedEffectToPreset(size_t slot) {
                      effect->GetName(), ids, cachedParamValues_, count);
 }
 
-void Perspective::SavePresetsToFlash() {
-    // Build the sector image in a static buffer to avoid a large stack allocation.
-    static constexpr size_t kBufSize = sizeof(PresetFlashHeader) + sizeof(PresetData) * PRESET_COUNT;
-    static_assert(kBufSize <= kPresetSectorSize, "Presets must fit their flash sector");
-    static uint8_t buf[kBufSize];
+bool Perspective::SaveSlotToFlash(size_t slot) {
+    static uint8_t record[kPresetRecordMax];
+    bool ok;
+    if (presetBank_.IsOccupied(slot)) {
+        size_t len = EncodePreset(presetBank_.Get(slot), record, sizeof(record));
+        ok = len > 0 && presetStore_.Save(slot, record, len);
+    } else {
+        ok = presetStore_.Delete(slot);
+    }
+    if (ok) {
+        logging::Info("Presets: slot %u saved.", static_cast<unsigned>(slot + 1));
+    } else {
+        logging::Error("Presets: saving slot %u failed.", static_cast<unsigned>(slot + 1));
+    }
+    return ok;
+}
 
-    auto* hdr = reinterpret_cast<PresetFlashHeader*>(buf);
-    hdr->magic   = kPresetMagic;
-    hdr->version = kPresetVersion;
+// GET_PRESET, PUT_PRESET and DELETE_PRESET (docs/protocol.md). Changes are
+// written straight away, so the reply reports whether the write succeeded.
+void Perspective::HandlePresetMessage(link::Link& link, link::MessageType type, uint8_t seq,
+                                      const uint8_t* payload, size_t len) {
+    using link::ErrorCode;
+    using link::MessageType;
+    const uint8_t typeByte = static_cast<uint8_t>(type);
+    if (len < 1 || payload[0] >= PRESET_COUNT) {
+        link.SendError(ErrorCode::BadPayload, typeByte, seq);
+        return;
+    }
+    const size_t slot = payload[0];
 
-    auto* dst = reinterpret_cast<PresetData*>(hdr + 1);
-    for (size_t i = 0; i < PRESET_COUNT; ++i) {
-        dst[i] = presetBank_.Get(i);
+    if (type == MessageType::GetPreset) {
+        if (len != 1) {
+            link.SendError(ErrorCode::BadPayload, typeByte, seq);
+            return;
+        }
+        static uint8_t reply[2 + kPresetRecordMax];
+        size_t replyLen = 2;
+        reply[0] = static_cast<uint8_t>(slot);
+        reply[1] = 0;  // Empty
+        if (presetBank_.IsOccupied(slot)) {
+            const PresetData& preset = presetBank_.Get(slot);
+            // Valid, or invalid when the effect or its schema version is unknown
+            reply[1] = CheckPreset(preset, effects_, nullptr, false) == PresetCheck::Ok ? 1 : 2;
+            replyLen += EncodePreset(preset, reply + 2, sizeof(reply) - 2);
+        }
+        link.Send(MessageType::Preset, seq, reply, replyLen);
+        return;
     }
 
-    // Switch QSPI to indirect-polling mode for erase/write.
-    hardware.qspi.DeInit();
-    hardware.qspi_config.mode = QSPIHandle::Config::Mode::INDIRECT_POLLING;
-    hardware.qspi.Init(hardware.qspi_config);
+    static PresetData incoming;
+    if (type == MessageType::PutPreset) {
+        if (!DecodePreset(payload + 1, len - 1, incoming)
+            || CheckPreset(incoming, effects_) != PresetCheck::Ok) {
+            link.SendError(ErrorCode::BadPayload, typeByte, seq);
+            return;
+        }
+    } else if (len != 1) {
+        link.SendError(ErrorCode::BadPayload, typeByte, seq);
+        return;
+    }
+    if (mode_ == PerspectiveMode::PRESET && presetEditMode_) {
+        link.SendError(ErrorCode::BadState, typeByte, seq);
+        return;
+    }
 
-    hardware.qspi.EraseSector(kPresetFlashOffset);
-    hardware.qspi.Write(kPresetFlashOffset, kBufSize, buf);
+    static PresetData previous;
+    previous = presetBank_.Get(slot);
+    if (type == MessageType::PutPreset) {
+        presetBank_.Set(slot, incoming);
+    } else {
+        presetBank_.ClearSlot(slot);
+    }
+    pendingPresetSaves_ &= ~(1u << slot);
 
-    // Restore memory-mapped mode.
-    hardware.qspi.DeInit();
-    hardware.qspi_config.mode = QSPIHandle::Config::Mode::MEMORY_MAPPED;
-    hardware.qspi.Init(hardware.qspi_config);
+    // The audio passes through dry during the write, as for a save on the pedal
+    switchingEffect_ = true;
+    bool ok = SaveSlotToFlash(slot);
+    switchingEffect_ = false;
+    if (!ok) {
+        presetBank_.Set(slot, previous);
+        link.SendError(ErrorCode::StorageFailed, typeByte, seq);
+        return;
+    }
 
-    logging::Info("Presets: saved to flash.");
+    // Show the new contents if the pedal is on that slot
+    if (mode_ == PerspectiveMode::PRESET && slot == currentPresetSlot_) {
+        LoadPresetAtIndex(slot);
+    }
+    link.Send(MessageType::Ack, seq, nullptr, 0);
 }

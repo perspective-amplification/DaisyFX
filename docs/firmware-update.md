@@ -86,7 +86,7 @@ Needs Chrome or Edge (WebUSB and Web Serial). On Windows, see the driver step be
 `dfu-update.js` enforces these itself:
 
 - It only writes the application region in external flash, from `0x90040000`. It never writes internal flash, where the bootloader lives: the pedal's BOOT and RESET buttons are not accessible, so a damaged bootloader could not be repaired without opening the pedal. Installing the bootloader stays a bench job (`make program-boot`).
-- The last sector it erases must end at or before `0x907FF000`, the preset sector.
+- The last sector it erases must end at or before `0x90780000`, where the area reserved for presets and settings starts.
 - The DFU interface's memory map must cover the region as writable and erasable.
 
 ## Windows driver

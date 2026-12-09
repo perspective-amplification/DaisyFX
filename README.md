@@ -26,7 +26,17 @@ make PLATFORM=stereo program-dfu   # flash via the Daisy bootloader (alters atta
 
 Display fonts are not included: see [fonts/README.md](fonts/README.md) before the first build.
 
-Details, deployment assumptions (`BOOT_SRAM`, preset sector at `0x7FF000`) and hardware checks are in [docs/design/build-and-validation.md](docs/design/build-and-validation.md).
+Details, deployment assumptions (`BOOT_SRAM`, presets and settings in the top 512 KiB of QSPI) and hardware checks are in [docs/design/build-and-validation.md](docs/design/build-and-validation.md).
+
+## Test page
+
+`tools/link-test/index.html` talks to the pedal over USB from Chrome or Edge. It shows firmware information and live logs, lists, describes and edits effects, backs presets up and restores them, and updates firmware. The browser only allows USB access from a secure page, so serve it locally from the repository root:
+
+```sh
+python -m http.server 8000 --bind 127.0.0.1 --directory tools/link-test
+```
+
+Then open http://localhost:8000/ and click **Connect**. Stop the server with Ctrl+C. After changing the page, reload with Ctrl+Shift+R so the browser does not use a cached copy. Each release also publishes the page at https://perspective-amplification.github.io/DaisyFX/link-test/; use the local copy to test firmware newer than the latest release. See [docs/design/build-and-validation.md](docs/design/build-and-validation.md#control-link-test-page) and [docs/firmware-update.md](docs/firmware-update.md).
 
 ## Documentation
 
