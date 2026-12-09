@@ -15,7 +15,6 @@ public:
 
     void Init(float sampleRate) override;
     void Update() override;
-    void SetTempo(float tempoHz) override;
 
 private:
     // Pointers to child effects so we can control them

@@ -29,6 +29,13 @@ public:
 
     void SetModeToggle(EnumParameter* modeToggle);
     EnumParameter* GetModeToggle() const;
+
+    // Optional tempo in BPM, kept in a separate parameter. When linked, tempo
+    // mode shows and edits that parameter instead of this one, so the pedal
+    // keeps one display row for Time and Tempo while each is stored on its
+    // own (see TempoEffect).
+    void SetTempoParameter(EffectParameter* tempo);
+    EffectParameter* GetTempoParameter() const;
     TimeDisplayMode GetDisplayMode() const;
 
     // Overridden to handle BPM-aware stepping while in tempo mode; defers to
@@ -38,13 +45,15 @@ public:
 
     void GetValueAsString(char* buffer, size_t bufferSize) const override;
 
-    // Get value as BPM (converts from ms)
+    // Tempo in BPM: the linked tempo parameter in tempo mode, otherwise
+    // converted from this value in ms
     float GetValueAsBPM() const;
     // Get value as milliseconds (value is already stored this way)
     float GetValueAsMs() const;
 
 private:
     EnumParameter* modeToggle_;
+    EffectParameter* tempoParam_ = nullptr;
     char* timeModeName_;  // Name shown/used in time mode
     char* tempoModeName_; // Optional alternate name shown/used in tempo mode
 

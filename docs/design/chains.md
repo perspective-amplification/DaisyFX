@@ -1,6 +1,6 @@
 # Effect chains
 
-Status: agreed design for roadmap phase 6 (December 2026). **Not yet implemented.** Today's compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) are C++ classes derived from `CompoundEffect`; this document describes what replaces them. The protocol messages below are a draft for DaisyControl and move into [the protocol](../protocol.md) when the firmware implements them.
+Status: agreed design for roadmap phase 6 (December 2026). **Not yet implemented**, except the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, which are in place for the single delays and the existing compounds. Today's compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) are C++ classes derived from `CompoundEffect`; this document describes what replaces them. The protocol messages below are a draft for DaisyControl and move into [the protocol](../protocol.md) when the firmware implements them.
 
 ## Principles
 

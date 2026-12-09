@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "compoundeffect.h"
+#include "../parameters/timeparameter.h"
 #include <cstring>
 #include <algorithm>
 
@@ -213,6 +214,18 @@ void CompoundEffect::SetKeyInput(const float* key, size_t size) {
 
 void CompoundEffect::SetTempo(float tempoHz) {
     tempo_ = tempoHz;
+
+    // A compound keeps its tempo in its own time parameters (as a beat in ms)
+    // and passes it to its children in Update(). Tap tempo sets those that
+    // are in tempo mode.
+    if (tempoHz > 0.0f) {
+        for (EffectParameter* p : parameters_) {
+            if (p && p->GetKind() == ParameterKind::TIME &&
+                static_cast<TimeParameter*>(p)->GetDisplayMode() == TimeDisplayMode::TEMPO_BPM) {
+                p->SetValue(1000.0f / tempoHz);
+            }
+        }
+    }
     
     // Propagate tempo to all child effects
     for (Effect* effect : effects_) {

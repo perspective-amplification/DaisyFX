@@ -847,8 +847,11 @@ void Perspective::HandleTapTempo() {
         // interval is in milliseconds, so frequency = 1000 / interval
         float tempoHz = 1000.0f / static_cast<float>(tapInterval_);
         
-        // Set tempo on effect
+        // Tap tempo sets the effect's tempo parameter (or a compound's time
+        // parameters in tempo mode): update the effect and show the new value
         currentEffect_->SetTempo(tempoHz);
+        UpdateCurrentEffect();
+        RefreshParameterDisplays();
     }
     
     // Store current tap time for next tap

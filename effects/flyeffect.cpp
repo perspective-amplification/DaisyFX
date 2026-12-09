@@ -94,7 +94,6 @@ void FlyEffect::Init(float sampleRate) {
 void FlyEffect::Update() {
     TimeParameter* flyTimeParam = nullptr;
     EnumParameter* flyTempoModeParam = nullptr;
-    float tempoHz = 2.0f;
 
     if (timeParamIndex_ >= 0 && timeParamIndex_ < static_cast<int>(GetParameterCount()) &&
         tempoModeParamIndex_ >= 0 && tempoModeParamIndex_ < static_cast<int>(GetParameterCount())) {
@@ -131,7 +130,15 @@ void FlyEffect::Update() {
             delayEffect_->GetParameter(2)->SetValue(2.0f); // 3/16 subdivision
 
             if (flyTimeParam && delayEffect_->GetParameterCount() >= 4) {
-                delayEffect_->GetParameter(3)->SetValue(flyTimeParam->GetValueAsMs());
+                // The delay follows its Tempo in tempo mode and uses Time
+                // alone in time mode, where Fly has always applied 3/16
+                bool tempoOn = flyTimeParam->GetDisplayMode() == TimeDisplayMode::TEMPO_BPM;
+                float ms = flyTimeParam->GetValueAsMs();
+                delayEffect_->GetParameter(3)->SetValue(
+                    tempoOn ? ms : ms * TempoEffect::SubdivisionMultiplier(2));
+                if (EffectParameter* tempo = delayEffect_->FindParameterById(6)) {
+                    tempo->SetValue(flyTimeParam->GetValueAsBPM());
+                }
             }
 
             if (flyTempoModeParam && delayEffect_->GetParameterCount() >= 5) {
@@ -151,21 +158,10 @@ void FlyEffect::Update() {
             RequestParameterDisplayUpdate(timeParamIndex_);
         }
 
-        // Convert BPM to Hz for SetTempo (SetTempo expects Hz)
-        float bpm = flyTimeParam->GetValueAsBPM();
-        tempoHz = bpm / 60.0f;
     }
-
-    SetTempo(tempoHz);
     
     // Call parent Update to update child effects
     CompoundEffect::Update();
 }
 
-void FlyEffect::SetTempo(float tempoHz) {
-    // Tempo should only drive delay timing in Fly.
-    tempo_ = tempoHz;
-    if (delayEffect_) {
-        delayEffect_->SetTempo(tempoHz);
-    }
-}
+

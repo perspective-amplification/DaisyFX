@@ -133,9 +133,6 @@ void ParallelDelayEffect::Update() {
             tempoMode1_ = newTempoMode1;
             // Request display update since the parameter name changed
             RequestParameterDisplayUpdate(kParamD1Time); // Index 6 is delay 1 time parameter
-
-            // Force update of delay 1 when tempo mode changes
-            lastDelayTime1_ = -1.0f; // Force recalculation
         }
 
         // Delay 2 tempo mode comes from the linked mode toggle (index 9)
@@ -144,66 +141,16 @@ void ParallelDelayEffect::Update() {
             tempoMode2_ = newTempoMode2;
             // Request display update since the parameter name changed
             RequestParameterDisplayUpdate(kParamD2Time); // Index 7 is delay 2 time parameter
+        }
+        
+        // Each delay follows its Tempo in tempo mode and uses its Time alone
+        // in time mode, so pass the tempo as BPM and, in time mode, apply the
+        // subdivision here as the delays used to.
+        // DelayEffect: 0 Mix, 1 Feedback, 2 Subdivision, 3 Time, 4 Tempo
+        // mode; ID 6 Tempo.
+        bool delay1Changed = PushToDelay(delay1_, mix1, feedback1, subdivision1, delayTime1, tempoMode1_);
+        bool delay2Changed = PushToDelay(delay2_, mix2, feedback2, subdivision2, delayTime2, tempoMode2_);
 
-            // Force update of delay 2 when tempo mode changes
-            lastDelayTime2_ = -1.0f; // Force recalculation
-        }
-        
-        // Update Delay 1 parameters only if they've changed
-        // DelayEffect parameter indices: 0=Mix, 1=Feedback, 2=Subdivision, 3=Time/BPM, 4=TempoToggle
-        bool delay1Changed = false;
-        if (delay1_->GetParameterCount() >= 5) {
-            if (mix1 != lastMix1_) {
-                delay1_->GetParameter(0)->SetValue(mix1);
-                lastMix1_ = mix1;
-                delay1Changed = true;
-            }
-            if (feedback1 != lastFeedback1_) {
-                delay1_->GetParameter(1)->SetValue(feedback1);
-                lastFeedback1_ = feedback1;
-                delay1Changed = true;
-            }
-            if (subdivision1 != lastSubdivision1_) {
-                delay1_->GetParameter(2)->SetValue(subdivision1);
-                lastSubdivision1_ = subdivision1;
-                delay1Changed = true;
-            }
-            if (delayTime1 != lastDelayTime1_) {
-                delay1_->GetParameter(3)->SetValue(delayTime1);
-                lastDelayTime1_ = delayTime1;
-                delay1Changed = true;
-            }
-            float tempoModeValue1 = tempoMode1_ ? 1.0f : 0.0f;
-            delay1_->GetParameter(4)->SetValue(tempoModeValue1);
-        }
-        
-        // Update Delay 2 parameters only if they've changed
-        bool delay2Changed = false;
-        if (delay2_->GetParameterCount() >= 5) {
-            if (mix2 != lastMix2_) {
-                delay2_->GetParameter(0)->SetValue(mix2);
-                lastMix2_ = mix2;
-                delay2Changed = true;
-            }
-            if (feedback2 != lastFeedback2_) {
-                delay2_->GetParameter(1)->SetValue(feedback2);
-                lastFeedback2_ = feedback2;
-                delay2Changed = true;
-            }
-            if (subdivision2 != lastSubdivision2_) {
-                delay2_->GetParameter(2)->SetValue(subdivision2);
-                lastSubdivision2_ = subdivision2;
-                delay2Changed = true;
-            }
-            if (delayTime2 != lastDelayTime2_) {
-                delay2_->GetParameter(3)->SetValue(delayTime2);
-                lastDelayTime2_ = delayTime2;
-                delay2Changed = true;
-            }
-            float tempoModeValue2 = tempoMode2_ ? 1.0f : 0.0f;
-            delay2_->GetParameter(4)->SetValue(tempoModeValue2);
-        }
-        
         // Only call Update() on child delays if their parameters actually changed
         if (delay1Changed) {
             delay1_->Update();
@@ -212,4 +159,24 @@ void ParallelDelayEffect::Update() {
             delay2_->Update();
         }
     }
+}
+
+bool ParallelDelayEffect::PushToDelay(DelayEffect* delay, float mix, float feedback, float subdivision,
+                                      float timeMs, bool tempoMode) {
+    if (!delay || delay->GetParameterCount() < 5) return false;
+    bool changed = false;
+    auto set = [&changed](EffectParameter* p, float value) {
+        if (p && p->GetValue() != value) {
+            p->SetValue(value);
+            changed = true;
+        }
+    };
+    set(delay->GetParameter(0), mix);
+    set(delay->GetParameter(1), feedback);
+    set(delay->GetParameter(2), subdivision);
+    set(delay->GetParameter(3),
+        tempoMode ? timeMs : timeMs * TempoEffect::SubdivisionMultiplier(static_cast<int>(subdivision)));
+    set(delay->GetParameter(4), tempoMode ? 1.0f : 0.0f);
+    if (timeMs > 0.0f) set(delay->FindParameterById(6), 60000.0f / timeMs);
+    return changed;
 }

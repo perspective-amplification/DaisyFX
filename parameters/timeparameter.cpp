@@ -42,6 +42,14 @@ EnumParameter* TimeParameter::GetModeToggle() const {
     return modeToggle_;
 }
 
+void TimeParameter::SetTempoParameter(EffectParameter* tempo) {
+    tempoParam_ = tempo;
+}
+
+EffectParameter* TimeParameter::GetTempoParameter() const {
+    return tempoParam_;
+}
+
 TimeDisplayMode TimeParameter::GetDisplayMode() const {
     if (modeToggle_ != nullptr && modeToggle_->GetSelectedIndex() == 1) {
         return TimeDisplayMode::TEMPO_BPM;
@@ -63,6 +71,10 @@ void TimeParameter::Increment(int steps) {
         float newBpm = IsReversed()
             ? currentBpm + (BPM_STEP_SIZE * steps)
             : currentBpm - (BPM_STEP_SIZE * steps);
+        if (tempoParam_) {
+            tempoParam_->SetValue(newBpm);
+            return;
+        }
         newBpm = clamp(newBpm, 30.0f, 200.0f);
         SetValue(60000.0f / newBpm);
     } else {
@@ -77,6 +89,10 @@ void TimeParameter::Decrement(int steps) {
         float newBpm = IsReversed()
             ? currentBpm - (BPM_STEP_SIZE * steps)
             : currentBpm + (BPM_STEP_SIZE * steps);
+        if (tempoParam_) {
+            tempoParam_->SetValue(newBpm);
+            return;
+        }
         newBpm = clamp(newBpm, 30.0f, 200.0f);
         SetValue(60000.0f / newBpm);
     } else {
@@ -92,7 +108,9 @@ void TimeParameter::GetValueAsString(char* buffer, size_t bufferSize) const {
     float value = GetValue();
 
     if (GetDisplayMode() == TimeDisplayMode::TEMPO_BPM) {
-        if (value > 0.0f) {
+        if (tempoParam_) {
+            snprintf(buffer, bufferSize, "%.1f", tempoParam_->GetValue());
+        } else if (value > 0.0f) {
             snprintf(buffer, bufferSize, "%.1f", 60000.0f / value);
         } else {
             snprintf(buffer, bufferSize, "--");
@@ -103,6 +121,9 @@ void TimeParameter::GetValueAsString(char* buffer, size_t bufferSize) const {
 }
 
 float TimeParameter::GetValueAsBPM() const {
+    if (tempoParam_ && GetDisplayMode() == TimeDisplayMode::TEMPO_BPM) {
+        return tempoParam_->GetValue();
+    }
     float ms = GetValue();
     return ms > 0.0f ? 60000.0f / ms : 0.0f;
 }
