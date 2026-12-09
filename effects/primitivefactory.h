@@ -12,6 +12,14 @@ class Effect;
 // effect that is not used in chains (the tuner and the amp's cab sim).
 Effect* CreatePrimitiveEffect(const char* key);
 
+class ChainEffect;
+
+// Creates an uninitialised ChainEffect from the factory chain with this key
+// (chains/*.json, compiled into factorychains.h). Returns nullptr if there is
+// no such chain or its record does not decode; a chain that decodes but
+// cannot be built reports it after Init() (ChainEffect::IsValid()).
+ChainEffect* CreateFactoryChain(const char* key);
+
 } // namespace perspective
 
 #endif // PERSPECTIVE_PRIMITIVEFACTORY_H

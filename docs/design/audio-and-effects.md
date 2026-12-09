@@ -19,7 +19,7 @@ The amp's input 1 comes from the analogue power amp simulator and produces a cab
 
 Main-path branch precedence is switching, tuner, empty preset, enabled current effect while not bypassed, then passthrough. `switchingEffect_` produces dry passthrough rather than silence, despite comments referring to muting. Stereo fold-down follows every branch; volume follows fold-down. The physical relay is separately driven active-low for true bypass. Software routing alone cannot establish what external analogue relay wiring does.
 
-Before processing the selected effect, the callback passes raw input 0 as a block-lifetime sidechain key. Compounds forward this pointer to children. Sandman routes drive -> tone stack -> noise gate, while the gate detector follows dry guitar input rather than the compressed drive output.
+Before processing the selected effect, the callback passes raw input 0 as a block-lifetime sidechain key. Compounds and chains forward this pointer to children. Sandman routes drive -> tone stack -> noise gate, while the gate detector follows dry guitar input rather than the compressed drive output.
 
 ## Effect registration and lifecycle
 
@@ -48,7 +48,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 18 | `StreetsEffect` | `streets` |
 | 19 | `FlyEffect` | `fly` |
 | 20 | `MysteriousEffect` | `mysterious` |
-| 21 | `SandmanEffect` | `sandman` |
+| 21 | `ChainEffect` (factory chain `chains/sandman.json`) | `sandman` |
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 

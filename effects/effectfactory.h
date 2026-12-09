@@ -17,7 +17,6 @@
 #include "delayeffect.h"
 #include "driveeffect.h"
 #include "noisegateeffect.h"
-#include "sandmaneffect.h"
 #include "tonestackeffect.h"
 #include "flangereffect.h"
 #include "flyeffect.h"
@@ -33,6 +32,8 @@
 #include "tunereffect.h"
 #include "twelvestringeffect.h"
 #include "waheffect.h"
+#include "chaineffect.h"
+#include "primitivefactory.h"
 
 namespace perspective {
 
@@ -41,6 +42,20 @@ namespace perspective {
  * @param effects Pointer to vector to populate with effect instances
  * @param sampleRate Sample rate to initialize effects with
  */
+// Adds a factory chain (chains/*.json) to the list, or logs why it cannot
+inline void AddFactoryChain(std::vector<Effect*>* effects, const char* key, float sampleRate) {
+    ChainEffect* chain = CreateFactoryChain(key);
+    if (!chain) {
+        logging::Error("Chain %s: no record, or it does not decode", key);
+        return;
+    }
+    chain->Init(sampleRate);
+    if (!chain->IsValid()) logging::Error("Chain %s: %s", key, chain->GetError());
+    // Listed even if invalid (it passes audio through), so presets that name
+    // it still resolve and the fault shows
+    effects->push_back(chain);
+}
+
 inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     if (!effects) return;
 
@@ -153,10 +168,10 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     mysteriousEffect->Init(sampleRate);
     effects->push_back(mysteriousEffect);
 
-    // Add Sandman compound effect
-    SandmanEffect* sandmanEffect = new SandmanEffect();
-    sandmanEffect->Init(sampleRate);
-    effects->push_back(sandmanEffect);
+    // --- Factory chains (chains/*.json) ---
+
+    // Sandman: drive -> tone stack -> gate
+    AddFactoryChain(effects, "sandman", sampleRate);
 
     logging::Info("Done populating effects.");
 }

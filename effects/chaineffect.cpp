@@ -212,10 +212,16 @@ bool ChainEffect::Resolve() {
 
 void ChainEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
-    if (!BuildTree()) return;
-    BlockEffect::Init(sampleRate);  // Initialises the tree, adds the root block's parameters
-    if (!AddControls() || !Resolve()) return;
-    Update();
+    if (BuildTree()) {
+        BlockEffect::Init(sampleRate);  // Initialises the tree, adds the root block's parameters
+        if (AddControls() && Resolve()) Update();
+    }
+    // Built: only the header fields are needed from here on (the controls'
+    // option text alone is several KiB)
+    std::vector<chain::Node>().swap(spec_.nodes);
+    std::vector<chain::Fixed>().swap(spec_.fixed);
+    std::vector<chain::Control>().swap(spec_.controls);
+    std::vector<chain::Mapping>().swap(spec_.mappings);
 }
 
 void ChainEffect::Update() {

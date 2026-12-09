@@ -2,12 +2,12 @@
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "sandmaneffect.h"
 
-#include "noisegateeffect.h"
-#include "driveeffect.h"
-#include "tonestackeffect.h"
-#include "../controls.h"
-#include "../parameters/valueparameter.h"
-#include "../parameters/enumparameter.h"
+#include "effects/noisegateeffect.h"
+#include "effects/driveeffect.h"
+#include "effects/tonestackeffect.h"
+#include "controls.h"
+#include "parameters/valueparameter.h"
+#include "parameters/enumparameter.h"
 
 using namespace perspective;
 

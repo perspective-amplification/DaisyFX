@@ -1,0 +1,45 @@
+{
+  "key": "sandman",
+  "name": "Sandman",
+  "note": "Cascaded asymmetric drive, tone stack, then a gate keyed from the pedal input. A high-gain rhythm voice: the children are held at tuned values and a few macros are exposed. The gate is last: ahead of the cascade the drive would re-amplify whatever it attenuates. No cab stage: the pedal feeds a real amp and cab.",
+  "envelope": "drive",
+  "tree": {"series": [
+    {"effect": "drive", "as": "drive"},
+    {"effect": "tone_stack", "as": "tone"},
+    {"effect": "noise_gate", "as": "gate"}
+  ]},
+  "fixed": [
+    {"node": "gate", "id": 1, "value": 7.0, "note": "Hysteresis dB"},
+    {"node": "gate", "id": 2, "value": 0.8, "note": "Attack ms: fast open"},
+    {"node": "gate", "id": 3, "value": 30.0, "note": "Hold ms: no chatter on a sustained note"},
+    {"node": "gate", "id": 4, "value": 60.0, "note": "Release ms: a palm mute stops dead"},
+    {"node": "drive", "id": 2, "value": 0.5, "note": "Asym"},
+    {"node": "drive", "id": 4, "value": 600.0, "note": "Scoop Hz: low, hollowing the mids without thinning the lows"},
+    {"node": "drive", "id": 5, "value": -8.0, "note": "Level dB"},
+    {"node": "tone", "id": 0, "value": 3.0, "note": "Bass dB: a little low-end lift"},
+    {"node": "tone", "id": 1, "value": -5.0, "note": "Mid dB: a narrower dip above the drive's scoop"},
+    {"node": "tone", "id": 2, "value": 900.0, "note": "Mid Hz"}
+  ],
+  "controls": [
+    {"id": 0, "name": "K1 Level", "min": -18, "max": 6, "default": -3,
+     "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+     "note": "Output trim, on the tone stack as the last tone stage",
+     "map": [{"to": "tone", "id": 4, "note": "Level"}]},
+    {"id": 1, "name": "K2 Gain", "min": 12, "max": 48, "default": 34,
+     "knob": {"index": 1, "curve": "lin"}, "macro": "depth",
+     "note": "Total pre-gain into the cascade",
+     "map": [{"to": "drive", "id": 0, "note": "Gain"}]},
+    {"id": 2, "name": "Gate", "min": -80, "max": -20, "default": -50,
+     "note": "Gate threshold: the muted chugs live or die on this one",
+     "map": [{"to": "gate", "id": 0, "note": "Threshold"}]},
+    {"id": 3, "name": "Scoop", "min": 0, "max": 18, "default": 10,
+     "note": "Mid dip ahead of each clipping stage",
+     "map": [{"to": "drive", "id": 3, "note": "Scoop"}]},
+    {"id": 4, "name": "Treble", "min": -15, "max": 15, "default": 3.5,
+     "note": "Tone stack high shelf",
+     "map": [{"to": "tone", "id": 3, "note": "Treble"}]},
+    {"id": 5, "name": "Stages", "kind": "enum", "options": ["2", "3", "4"], "default": 1,
+     "note": "3 for the album grind, 2 if it feels too compressed",
+     "map": [{"to": "drive", "id": 1, "note": "Stages"}]}
+  ]
+}

@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Oliver Gardiner
 #include "primitivefactory.h"
 
+#include "chaineffect.h"
+#include "factorychains.h"
+
 #include "autowaheffect.h"
 #include "autowahv2effect.h"
 #include "choruseffect.h"
@@ -71,6 +74,17 @@ Effect* CreatePrimitiveEffect(const char* key) {
             }
             return effect;
         }
+    }
+    return nullptr;
+}
+
+ChainEffect* CreateFactoryChain(const char* key) {
+    if (!key) return nullptr;
+    for (const factory_chains::Record& r : factory_chains::kAll) {
+        if (std::strcmp(r.key, key) != 0) continue;
+        chain::Spec spec;
+        if (chain::Decode(r.data, r.size, spec) != chain::Error::None) return nullptr;
+        return new ChainEffect(spec, CreatePrimitiveEffect);
     }
     return nullptr;
 }

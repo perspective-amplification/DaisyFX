@@ -3,10 +3,14 @@
 #ifndef PERSPECTIVE_SANDMANEFFECT_H
 #define PERSPECTIVE_SANDMANEFFECT_H
 
-#include "compoundeffect.h"
+#include "effects/compoundeffect.h"
 
 namespace perspective {
 
+// Reference only: the C++ Sandman as it was before it became a factory chain
+// (chains/sandman.json). Not built into the firmware; the host equivalence
+// tests (tests/host/equivalencetests.cpp) check the chain against it.
+//
 // Sandman: cascaded asymmetric drive -> tone stack -> gate.
 //
 // A high-gain rhythm voice in the Enter Sandman mould. The children are held at

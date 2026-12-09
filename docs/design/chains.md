@@ -1,6 +1,6 @@
 # Effect chains
 
-Status: agreed design for roadmap phase 6 (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect` and `CreatePrimitiveEffect()` (`effects/`), with host tests (`tests/host/chaintests.cpp`). **Not yet implemented:** factory chains, the JSON converter, converting the compounds, and the protocol messages. Today's compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) are C++ classes derived from `CompoundEffect`; this document describes what replaces them. The protocol messages below are a draft for DaisyControl and move into [the protocol](../protocol.md) when the firmware implements them.
+Status: agreed design for roadmap phase 6 (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateFactoryChain()` (`effects/`), the JSON converter, and Sandman as a factory chain, with host tests (`tests/host/chaintests.cpp`, `tests/host/equivalencetests.cpp`). **Not yet implemented:** converting the other compounds, and the protocol messages. The other compounds (Fly, Mysterious, Parallel Delay, Streets) are still C++ classes derived from `CompoundEffect`; this document describes what replaces them. The protocol messages below are a draft for DaisyControl and move into [the protocol](../protocol.md) when the firmware implements them.
 
 ## Principles
 
@@ -84,7 +84,9 @@ Each control record starts with its own length (u16, the bytes after it), so fie
 
 Limits (to be confirmed against memory): 32 nodes, depth 6, 32 controls, 128 fixed values, 64 mappings. The largest record fits one 4 KiB flash sector.
 
-Factory chains are written as JSON in `chains/`, one file per chain. A converter in `tools/chains/` checks them and writes the records into a generated C++ header, which is checked in so the build needs only Make and the ARM toolchain. Host tests check the generated header is up to date and that each chain builds.
+Factory chains are written as JSON in `chains/`, one file per chain named for its key. `python tools/chains/chainc.py` checks them and writes the records into `effects/factorychains.h`, which is checked in so the build needs only Make and the ARM toolchain; `--check` fails if the header is out of date. The JSON format is described at the top of the converter. `PopulateEffects()` adds a factory chain by key with `AddFactoryChain()`, at the place in the effect list its compound had. A chain that cannot be built is logged and still listed, passing audio through. The host tests decode every record, encode it back to the same bytes, and build the converted chains from the real primitives.
+
+`ChainEffect` keeps only the record's header after `Init()`; the controls, fixed values and mappings live on as parameters and resolved pointers.
 
 ## Presets
 
@@ -101,8 +103,8 @@ Each conversion is keyed on the preset lacking the new parameter's ID, and is ho
 
 1. Prerequisites: the tempo parameters above; Mysterious's reverb setters replaced by writes to the reverb's Mix, Feedback and Cutoff parameters, after checking they act the same.
 2. Chain model, record codec and checks, with host tests; `ChainEffect`; the JSON converter.
-3. Convert one compound at a time, in this order: Sandman, Fly, Mysterious, Parallel Delay, Streets. For each, a host test builds the old class and the new chain side by side, drives the same control values through both and checks that every primitive ends with the same parameter values. Then the owner A/Bs it by ear against a `pre-usb-control` build. Both cannot run on the pedal at once: Mysterious and the reverb's single buffer, for example.
-4. Remove each C++ compound once its chain is accepted.
+3. Convert one compound at a time, in this order: Sandman (done), Fly, Mysterious, Parallel Delay, Streets. For each, the old class moves to `tests/host/legacy/`, out of the firmware build, and `tests/host/equivalencetests.cpp` builds it and the new chain side by side: the same description and values for the app, and the same output sample for sample, mono and stereo, at the defaults and across each control's range. Then the owner A/Bs it by ear against a `pre-usb-control` build. Both cannot run on the pedal at once: Mysterious and the reverb's single buffer, for example. Effects that use DaisySP (delays, reverb, wahs) need DaisySP built on the host before their compounds can be tested this way.
+4. Remove each reference class from `tests/host/legacy/` once all the compounds are converted and accepted.
 
 Expected behaviour changes, to check by ear:
 
