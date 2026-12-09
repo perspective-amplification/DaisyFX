@@ -261,6 +261,36 @@ void TestSandman() {
         {3, 0.0f}, {3, 18.0f}, {4, -15.0f}, {4, 15.0f}, {5, 0.0f}, {5, 2.0f}, {5, 1.0f},
     };
     delete CheckEquivalent(old, "sandman", settings, sizeof(settings) / sizeof(settings[0]));
+
+    // The gate is keyed from the clean input, which the chain passes down to
+    // it: without the key it watches the distorted signal and gates
+    // differently. Quiet notes against a high threshold show it.
+    ChainEffect* chain = MakeChain("sandman");
+    if (!chain) return;
+    chain->Init(kSampleRate);
+    chain->FindParameterById(2)->SetValue(-30.0f);  // Gate threshold
+    chain->Update();
+    chain->OnSelected();
+    const std::vector<float> in = TestSignal(48000, 3);
+    std::vector<float> keyed(in.size()), unkeyed(in.size());
+    for (size_t pos = 0; pos + kBlock <= in.size(); pos += kBlock) {
+        chain->SetKeyInput(in.data() + pos, kBlock);
+        chain->Process(in.data() + pos, keyed.data() + pos, kBlock);
+    }
+    delete chain;
+    chain = MakeChain("sandman");
+    chain->Init(kSampleRate);
+    chain->FindParameterById(2)->SetValue(-30.0f);
+    chain->Update();
+    chain->OnSelected();
+    for (size_t pos = 0; pos + kBlock <= in.size(); pos += kBlock) {
+        chain->SetKeyInput(nullptr, 0);
+        chain->Process(in.data() + pos, unkeyed.data() + pos, kBlock);
+    }
+    delete chain;
+    float d = MaxDiff(keyed, unkeyed);
+    std::printf("  sandman: keyed and unkeyed gate differ by %.2g\n", d);
+    CHECK(d > 0.01f);
 }
 
 void TestFly() {
