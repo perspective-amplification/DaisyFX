@@ -14,7 +14,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\equivalencetests.cpp tests\host\legacy\sandmaneffect.cpp tests\host\legacy\flyeffect.cpp tests\host\legacy\mysteriouseffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:equivalencetests.exe && equivalencetests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\equivalencetests.cpp tests\host\legacy\sandmaneffect.cpp tests\host\legacy\flyeffect.cpp tests\host\legacy\mysteriouseffect.cpp effects\paralleldelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:equivalencetests.exe && equivalencetests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -34,6 +34,7 @@
 #include "effects/factorychains.h"
 #include "effects/noisegateeffect.h"
 #include "effects/tonestackeffect.h"
+#include "effects/paralleldelayeffect.h"
 #include "tests/host/legacy/flyeffect.h"
 #include "tests/host/legacy/mysteriouseffect.h"
 #include "tests/host/legacy/sandmaneffect.h"
@@ -263,6 +264,22 @@ void TestFly() {
     delete CheckEquivalent(old, "fly", settings, sizeof(settings) / sizeof(settings[0]));
 }
 
+void TestParallelDelay() {
+    ParallelDelayEffect old;  // Still in the firmware as part of Streets
+    const Setting settings[] = {
+        {0, 0.0f}, {0, 1.0f}, {1, 0.0f}, {1, 0.95f}, {3, 0.0f}, {3, 1.0f}, {4, 0.0f}, {4, 0.95f},
+        {0, 0.5f}, {3, 0.5f}, {1, 0.6f}, {4, 0.4f},
+        // Time mode: Time x note, every note on delay 1, a few on delay 2
+        {2, 0.0f}, {2, 1.0f}, {2, 2.0f}, {2, 4.0f}, {2, 5.0f}, {2, 6.0f}, {2, 7.0f},
+        {5, 0.0f}, {5, 7.0f}, {6, 250.0f}, {6, 1300.0f}, {7, 2000.0f}, {7, 700.0f},
+        {255, 2.0f},                      // Tap in time mode: no effect on the times
+        // Tempo mode on delay 1 only, then both
+        {8, 1.0f}, {2, 2.0f}, {6, 600.0f}, {255, 2.5f}, {9, 1.0f}, {5, 1.0f}, {255, 1.25f},
+        {8, 0.0f}, {9, 0.0f},             // Back to time mode
+    };
+    delete CheckEquivalent(old, "parallel_delay", settings, sizeof(settings) / sizeof(settings[0]));
+}
+
 void TestMysterious() {
     MysteriousEffect old;  // With Echo and Space wired to the reverb
     const Setting settings[] = {
@@ -310,6 +327,7 @@ int main() {
     TestSandman();
     TestFly();
     TestMysterious();
+    TestParallelDelay();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

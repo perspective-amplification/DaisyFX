@@ -79,10 +79,9 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     reverbEffect->Init(sampleRate);
     effects->push_back(reverbEffect);
     
-    // Add parallel delay effect
-    ParallelDelayEffect* parallelDelayEffect = new ParallelDelayEffect();
-    parallelDelayEffect->Init(sampleRate);
-    effects->push_back(parallelDelayEffect);
+    // Parallel Delay: two delays in parallel (factory chain). The C++
+    // ParallelDelayEffect stays only as part of Streets until that converts.
+    AddFactoryChain(effects, "parallel_delay", sampleRate);
     
     // Add chorus effect
     ChorusEffect* chorusEffect = new ChorusEffect();

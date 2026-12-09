@@ -31,7 +31,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 1 | `ModDelayEffect` | `mod_delay` |
 | 2 | `SlapbackDelayEffect` | `slapback` |
 | 3 | `ReverbEffect` | `reverb` |
-| 4 | `ParallelDelayEffect` | `parallel_delay` |
+| 4 | `ChainEffect` (factory chain `chains/parallel_delay.json`) | `parallel_delay` |
 | 5 | `ChorusEffect` | `chorus` |
 | 6 | `FlangerEffect` | `flanger` |
 | 7 | `PhaserEffect` | `phaser` |

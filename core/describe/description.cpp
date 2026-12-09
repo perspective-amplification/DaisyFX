@@ -119,7 +119,7 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
     ParameterKind kind = p->GetKind();
 
     uint8_t flags = 0;
-    if (nodeIndex != 0 || p->IsInternal()) flags |= kParamDerived;
+    if (nodeIndex != 0) flags |= kParamDerived;
     if (p->IsMacroPrimary() && p->GetMacroRole() != MacroRole::NONE) flags |= kParamPrimary;
     if (kind == ParameterKind::ENUM && static_cast<EnumParameter*>(p)->GetWrap()) flags |= kParamWrap;
     if (p->IsReversed()) flags |= kParamReversed;
@@ -157,9 +157,24 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
     }
 }
 
+// Internal parameters (EffectParameter::SetInternal(), a chain's block
+// settings) are how an effect is built, not settings: the description,
+// values and change reports leave them out
+bool Listed(const EffectParameter* p) {
+    return p && !p->IsInternal();
+}
+
+size_t ListedParameters(Effect* effect) {
+    size_t count = 0;
+    for (size_t k = 0; k < effect->GetParameterCount(); ++k) {
+        if (Listed(effect->GetParameter(k))) ++count;
+    }
+    return count;
+}
+
 size_t TotalParameters(const Tree& tree) {
     size_t total = 0;
-    for (size_t i = 0; i < tree.count; ++i) total += tree.nodes[i].effect->GetParameterCount();
+    for (size_t i = 0; i < tree.count; ++i) total += ListedParameters(tree.nodes[i].effect);
     return total;
 }
 
@@ -218,8 +233,9 @@ size_t WriteDescription(Effect* effect, uint8_t effectIndex, uint16_t start,
     for (size_t n = 0; n < tree.count; ++n) {
         Effect* node = tree.nodes[n].effect;
         // The node record, then each of its parameters
-        for (size_t k = 0; k <= node->GetParameterCount(); ++k, ++record) {
-            if (record < start) continue;
+        for (size_t k = 0; k <= node->GetParameterCount(); ++k) {
+            if (k > 0 && !Listed(node->GetParameter(k - 1))) continue;
+            if (record++ < start) continue;
             if (count == 0xFF) goto done;
             size_t mark = w.pos;
             if (k == 0) {
@@ -266,9 +282,10 @@ size_t WriteValues(Effect* effect, uint8_t effectIndex, uint16_t start,
     size_t index = 0;
     for (size_t n = 0; n < tree.count; ++n) {
         Effect* node = tree.nodes[n].effect;
-        for (size_t k = 0; k < node->GetParameterCount(); ++k, ++index) {
-            if (index < start) continue;
+        for (size_t k = 0; k < node->GetParameterCount(); ++k) {
             EffectParameter* p = node->GetParameter(k);
+            if (!Listed(p)) continue;
+            if (index++ < start) continue;
             if (count == 0xFF || w.pos + 6 > cap) goto done;
             w.U8(static_cast<uint8_t>(n));
             w.U8(p ? p->GetId() : 0);
@@ -286,7 +303,8 @@ EffectParameter* FindParameter(Effect* effect, uint8_t node, uint8_t id) {
     Tree tree;
     Collect(tree, effect, kNoIndex);
     if (node >= tree.count) return nullptr;
-    return tree.nodes[node].effect->FindParameterById(id);
+    EffectParameter* p = tree.nodes[node].effect->FindParameterById(id);
+    return Listed(p) ? p : nullptr;
 }
 
 void ValueTracker::Reset(Effect* effect) {
@@ -301,7 +319,7 @@ void ValueTracker::Reset(Effect* effect) {
         Effect* node = tree.nodes[n].effect;
         for (size_t k = 0; k < node->GetParameterCount() && count_ < kCapacity; ++k) {
             EffectParameter* p = node->GetParameter(k);
-            if (!p) continue;
+            if (!Listed(p)) continue;
             params_[count_] = p;
             nodes_[count_] = static_cast<uint8_t>(n);
             values_[count_] = p->GetValue();

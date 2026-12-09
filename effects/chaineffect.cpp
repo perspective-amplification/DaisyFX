@@ -213,8 +213,13 @@ bool ChainEffect::Resolve() {
 void ChainEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
     if (BuildTree()) {
-        BlockEffect::Init(sampleRate);  // Initialises the tree, adds the root block's parameters
-        if (AddControls() && Resolve()) Update();
+        CompoundEffect::Init(sampleRate);  // Initialises the tree
+        // The controls first, then the root block's parameters (hidden and
+        // internal), so the controls keep their places in the parameter list
+        if (AddControls()) {
+            AddBlockParameters();
+            if (Resolve()) Update();
+        }
     }
     // Built: only the header fields are needed from here on (the controls'
     // option text alone is several KiB)

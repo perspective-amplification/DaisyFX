@@ -20,7 +20,11 @@ BlockEffect::BlockEffect(const char* key, const char* name, RoutingMode mode)
 
 void BlockEffect::Init(float sampleRate) {
     CompoundEffect::Init(sampleRate);
-    if (routingMode_ != RoutingMode::PARALLEL) return;
+    AddBlockParameters();
+}
+
+void BlockEffect::AddBlockParameters() {
+    if (routingMode_ != RoutingMode::PARALLEL || dryLevelIndex_ >= 0) return;
 
     // Hidden (no display row) and internal: see EffectParameter::SetInternal()
     dryLevelIndex_ = static_cast<int>(GetParameterCount());

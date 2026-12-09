@@ -1,0 +1,69 @@
+{
+  "key": "parallel_delay",
+  "name": "Parallel Delay",
+  "note": "Two delays in parallel, each wet only, summed with the dry signal. Each delay has its own mix, feedback, note, time and tempo mode. In time mode a delay's time is Time x its note; in tempo mode it follows Time as the beat, with the note applied by the delay.",
+  "tree": {"parallel": [
+    {"effect": "delay", "as": "d1"},
+    {"effect": "delay", "as": "d2"}
+  ]},
+  "fixed": [
+    {"node": "root", "id": 176, "value": 1, "note": "Delay 1 wet only"},
+    {"node": "root", "id": 177, "value": 1, "note": "Delay 2 wet only"}
+  ],
+  "controls": [
+    {"id": 0, "name": "K1 Mix", "min": 0, "max": 1, "default": 0.5, "scale": 100,
+     "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+     "map": [{"to": "d1", "id": 0, "note": "Mix"}]},
+    {"id": 1, "name": "K4 Feedback", "min": 0, "max": 0.95, "default": 0.5, "scale": 100,
+     "knob": {"index": 3, "curve": "lin"}, "macro": "feedback",
+     "map": [{"to": "d1", "id": 1, "note": "Feedback"}]},
+    {"id": 2, "name": "K5 Subdivision 1", "kind": "enum", "default": 3,
+     "options": [{"display": "_", "label": "1/16"}, {"display": "^", "label": "1/8"}, {"display": "^ `", "label": "1/8 dotted"}, {"display": "]", "label": "1/4"}, {"display": "] _", "label": "5/16"}, {"display": "] `", "label": "1/4 dotted"}, {"display": "] ` `", "label": "1/4 double-dotted"}, {"display": "\\", "label": "1/2"}],
+     "knob": {"index": 4, "curve": "lin"}, "macro": "subdivision",
+     "map": [{"to": "d1", "id": 2, "note": "Note"}]},
+    {"id": 3, "name": "Mix 2", "min": 0, "max": 1, "default": 0.5, "scale": 100,
+     "macro": "mix", "primary": false,
+     "map": [{"to": "d2", "id": 0, "note": "Mix"}]},
+    {"id": 4, "name": "Feedback 2", "min": 0, "max": 0.95, "default": 0.5, "scale": 100,
+     "macro": "feedback", "primary": false,
+     "map": [{"to": "d2", "id": 1, "note": "Feedback"}]},
+    {"id": 5, "name": "K6 Subdivision 2", "kind": "enum", "default": 3,
+     "options": [{"display": "_", "label": "1/16"}, {"display": "^", "label": "1/8"}, {"display": "^ `", "label": "1/8 dotted"}, {"display": "]", "label": "1/4"}, {"display": "] _", "label": "5/16"}, {"display": "] `", "label": "1/4 dotted"}, {"display": "] ` `", "label": "1/4 double-dotted"}, {"display": "\\", "label": "1/2"}],
+     "knob": {"index": 5, "curve": "lin"}, "macro": "subdivision", "primary": false,
+     "map": [{"to": "d2", "id": 2, "note": "Note"}]},
+    {"id": 6, "name": "Time 1", "kind": "time", "min": 250, "max": 2000, "default": 500,
+     "encoder": {"index": 0, "step": 1}, "tempoName": "Tempo 1", "modeToggle": 8,
+     "map": [
+       {"to": "d1", "id": 3, "scale": 0.25, "when": {"control": 2, "option": 0}, "note": "Time mode: x 1/16"},
+       {"to": "d1", "id": 3, "scale": 0.5, "when": {"control": 2, "option": 1}, "note": "Time mode: x 1/8"},
+       {"to": "d1", "id": 3, "scale": 0.75, "when": {"control": 2, "option": 2}, "note": "Time mode: x 1/8 dotted"},
+       {"to": "d1", "id": 3, "scale": 1.0, "when": {"control": 2, "option": 3}, "note": "Time mode: x 1/4"},
+       {"to": "d1", "id": 3, "scale": 1.25, "when": {"control": 2, "option": 4}, "note": "Time mode: x 5/16"},
+       {"to": "d1", "id": 3, "scale": 1.5, "when": {"control": 2, "option": 5}, "note": "Time mode: x 1/4 dotted"},
+       {"to": "d1", "id": 3, "scale": 1.75, "when": {"control": 2, "option": 6}, "note": "Time mode: x 1/4 double-dotted"},
+       {"to": "d1", "id": 3, "scale": 2.0, "when": {"control": 2, "option": 7}, "note": "Time mode: x 1/2"},
+       {"to": "d1", "id": 3, "when": {"control": 8, "option": 1}, "note": "Tempo mode: the beat, unused by the delay; after the notes, so it wins"},
+       {"to": "d1", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
+     ]},
+    {"id": 7, "name": "Time 2", "kind": "time", "min": 250, "max": 2000, "default": 500,
+     "encoder": {"index": 1, "step": 1}, "tempoName": "Tempo 2", "modeToggle": 9,
+     "map": [
+       {"to": "d2", "id": 3, "scale": 0.25, "when": {"control": 5, "option": 0}, "note": "Time mode: x 1/16"},
+       {"to": "d2", "id": 3, "scale": 0.5, "when": {"control": 5, "option": 1}, "note": "Time mode: x 1/8"},
+       {"to": "d2", "id": 3, "scale": 0.75, "when": {"control": 5, "option": 2}, "note": "Time mode: x 1/8 dotted"},
+       {"to": "d2", "id": 3, "scale": 1.0, "when": {"control": 5, "option": 3}, "note": "Time mode: x 1/4"},
+       {"to": "d2", "id": 3, "scale": 1.25, "when": {"control": 5, "option": 4}, "note": "Time mode: x 5/16"},
+       {"to": "d2", "id": 3, "scale": 1.5, "when": {"control": 5, "option": 5}, "note": "Time mode: x 1/4 dotted"},
+       {"to": "d2", "id": 3, "scale": 1.75, "when": {"control": 5, "option": 6}, "note": "Time mode: x 1/4 double-dotted"},
+       {"to": "d2", "id": 3, "scale": 2.0, "when": {"control": 5, "option": 7}, "note": "Time mode: x 1/2"},
+       {"to": "d2", "id": 3, "when": {"control": 9, "option": 1}, "note": "Tempo mode: the beat, unused by the delay; after the notes, so it wins"},
+       {"to": "d2", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
+     ]},
+    {"id": 8, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 0,
+     "button": 5, "row": "hidden",
+     "map": [{"to": "d1", "id": 4, "note": "Mode"}]},
+    {"id": 9, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 0,
+     "button": 4, "row": "hidden",
+     "map": [{"to": "d2", "id": 4, "note": "Mode"}]}
+  ]
+}

@@ -300,10 +300,24 @@ void TestChainBuild() {
         CHECK(e != nullptr);
         if (node == 0) continue;
         EffectParameter* first = e->GetParameterCount() ? e->GetParameter(0) : nullptr;
-        if (first) CHECK(describe::FindParameter(&chain, node, first->GetId()) == first);
+        if (first && !first->IsInternal()) CHECK(describe::FindParameter(&chain, node, first->GetId()) == first);
     }
     CHECK(std::strcmp(chain.GetNode(2)->GetTypeKey(), "parallel") == 0);
     CHECK(chain.GetNode(2)->GetRoutingMode() == RoutingMode::PARALLEL);
+
+    // Block parameters are internal: not in the description or values, and
+    // the app cannot find them to set
+    CHECK(describe::FindParameter(&chain, 2, BlockEffect::kDryLevelId) == nullptr);
+    {
+        std::vector<uint8_t> desc(8192), values(4096);
+        desc.resize(describe::WriteDescription(&chain, 0, 0, desc.data(), desc.size()));
+        values.resize(describe::WriteValues(&chain, 0, 0, values.data(), values.size()));
+        // Header: effect u8, total u16, start u16, count u8. Records: 5
+        // nodes, 4 controls, and 4 parameters on each of the 3 gains; none
+        // of the parallel block's 5
+        CHECK(desc.size() > 6 && (desc[1] | (desc[2] << 8)) == 5 + 4 + 3 * 4 && desc[5] == 5 + 4 + 3 * 4);
+        CHECK(values.size() > 6 && (values[1] | (values[2] << 8)) == 4 + 3 * 4 && values[5] == 4 + 3 * 4);
+    }
 
     // Controls became parameters, with their settings
     EffectParameter* mix = chain.FindParameterById(0);

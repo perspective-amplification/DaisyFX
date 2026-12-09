@@ -32,6 +32,11 @@ public:
     void Update() override;
 
 protected:
+    // Adds the block parameters (parallel only); Init() calls it after
+    // initialising the children. A chain calls it after adding its controls,
+    // so the controls come first in its parameter list.
+    void AddBlockParameters();
+
     // Applies the block parameters; called by Update()
     void ApplyBlockParameters();
 
