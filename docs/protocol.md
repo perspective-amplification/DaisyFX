@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **3**.
+Protocol version: **4**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
