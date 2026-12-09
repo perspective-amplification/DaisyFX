@@ -91,16 +91,19 @@ Covered by host tests (`tests/host/storagetests.cpp`). Checked on stereo hardwar
 
 #### 6. Chain description format (`chain-format`)
 
-This can start before the app, using a description compiled into the firmware.
+This can start before the app, using a description compiled into the firmware. Design agreed in December 2026: [docs/design/chains.md](docs/design/chains.md).
 
-- [ ] Series and parallel groups, nested, including routing options such as pass-clean.
+- [ ] Series and parallel blocks over primitive effects, nested, with block options (dry level, branch gain, wet only) as parameters. No chain-specific classes.
 - [ ] Fixed child settings; exposed controls with name, range, default and binding.
-- [ ] One control to many parameters, with scale and offset (including inversion).
-- [ ] Time/tempo switching and subdivisions.
-- [ ] Make everything a compound sets an ordinary parameter (for example the reverb setters and slapback `SetWetOnly`).
+- [ ] One control to many parameters, with scale and offset (including inversion), optionally conditional on an enum control.
+- [ ] One tempo per chain, followed only by effects in Tempo mode; tempo effects get Mode, Note, Ratio, Time and Tempo parameters, and tap tempo writes the chain's tempo.
+- [ ] Make everything a compound sets an ordinary parameter (for example the reverb setters).
 - [ ] Forward display feedback generically (for example the drive envelope).
-- [ ] Convert one at a time, A/B against `pre-usb-control`: Sandman, Fly, Mysterious, Streets. Review `ParallelDelayEffect` too.
+- [ ] One chain record format, with factory chains written as JSON and converted to a checked-in header.
+- [ ] Protocol version 5: `GET_CHAIN`, record lengths in `EFFECT_DESCRIPTION`, and the clarifications DaisyControl asked for.
+- [ ] Convert one at a time, A/B against `pre-usb-control`: Sandman, Fly, Mysterious, Parallel Delay, Streets. Older presets are converted where a parameter changes meaning.
 - [ ] Remove each C++ compound only after its replacement is accepted by ear.
+- [x] Drop `E1`/`E2` labels from effect parameter names: the encoders select and edit any parameter.
 
 #### 7. User chains
 

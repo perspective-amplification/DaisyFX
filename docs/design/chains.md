@@ -1,0 +1,119 @@
+# Effect chains
+
+Status: agreed design for roadmap phase 6 (December 2026). **Not yet implemented.** Today's compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) are C++ classes derived from `CompoundEffect`; this document describes what replaces them. The protocol messages below are a draft for DaisyControl and move into [the protocol](../protocol.md) when the firmware implements them.
+
+## Principles
+
+- A chain is built only from **series and parallel blocks** over **primitive effects**. There are no chain-specific classes and no chain refers to another chain. Reuse (for example a "parallel delay" block in Streets) happens while writing a chain: the sources, and later the app, copy the block, and the firmware sees only the expanded tree.
+- Everything a chain does is **structure, fixed values and mappings**. Block options are parameters like any other, so a chain can fix them or drive them from a control.
+- Factory chains and user chains (phase 7) use the same format.
+- A converted chain keeps its compound's type key, control IDs and ranges, so existing presets still load.
+
+## Model
+
+### Nodes
+
+The tree is a list of nodes in pre-order, as in the effect description: node 0 is the root, then each child followed by its own children. Each node is one of:
+
+| Kind | Contents |
+| --- | --- |
+| Effect | A primitive effect, by type key |
+| Series block | Children processed in order |
+| Parallel block | Children fed the same input; outputs summed with the dry signal |
+
+Block parameters, addressed by (node, parameter ID) like an effect's:
+
+| Block | ID | Parameter | Range | Default | Replaces |
+| --- | --- | --- | --- | --- | --- |
+| Parallel | 0 | Dry level | 0-1 | 1 | `passClean` (on = 1, off = 0) |
+| Parallel | 16 + i | Branch i gain | 0-2 | 1 | `scaleParallel` (on = 1/N for every branch) |
+| Parallel | 48 + i | Branch i wet only | Off, On | Off | `SetWetOnly()` on a child |
+
+Series blocks have no parameters yet. With the values today's compounds use, the blocks process exactly as `CompoundEffect` does now.
+
+### Fixed values
+
+(node, parameter ID, value) entries set when the chain is built, for example Sandman's gate hold of 30 ms.
+
+### Controls
+
+A chain's own parameters, which the pedal and the app show and presets store, exactly as a compound's are today: ID, kind (value, enum, time, integer), name, display name, range, default, enum options, binding (knob, encoder or button, with taper, step and reversal), macro role and whether primary, display row, and for a time control the ID of its mode toggle.
+
+### Mappings
+
+A mapping writes `offset + scale × control value` to a (node, parameter ID), clamped to the target's range. One control can drive any number of targets; a scale of -1 inverts. A mapping may apply only while an enum control has a given option. Mappings run in order in the chain's `Update()`, so a later mapping to the same target wins.
+
+### Tempo
+
+- Each **tempo effect** (the delays today) has these parameters: **Mode** (Tempo or Absolute), **Note** (the subdivision enum), **Ratio** (a multiplier, 0.5-2, default 1), **Time** (ms) and **Tempo** (BPM).
+- In **Tempo** mode its time is beat × note × ratio, where the beat is 60 / Tempo. In **Absolute** mode its time is Time, and Note, Ratio and Tempo are ignored.
+- A **chain has one tempo**: a control flagged as the chain's tempo, mapped to the Tempo parameter of every tempo effect. Only effects in Tempo mode follow it. A tempo effect selected on its own uses its own Tempo parameter.
+- **Tap tempo** writes the top-level tempo: the chain's tempo control, or a single effect's Tempo parameter. It is saved in presets like any other value. This replaces each delay storing its own BPM in its Time parameter and tap tempo overriding it through `SetTempo()`.
+- Ratio lets an effect follow the tempo off the grid. Streets's Delay 2 is a quarter note × about 1.07 (510 ms against a 478 ms beat at its default 125.5 BPM), so its flam against Delay 1 stays in step when the tempo changes.
+
+### Display feedback
+
+A chain names the node the LED follows for the envelope (Sandman: the drive) and for the tempo pulse (the first tempo effect in Tempo mode, unless named), instead of a compound overriding `GetEnvelopeBrightness()`.
+
+## Runtime
+
+`ChainEffect` builds the tree from a chain record at startup: primitives from the effect factory, blocks as series and parallel containers. Its `Update()` applies the mappings, then updates the children. It runs through `Perspective::UpdateCurrentEffect()` like any `Update()` and stays within the same budget (the `Timing:` debug log). Children's parameters that a mapping or fixed value sets are derived in the effect description; deeper edits from the app are later work.
+
+A record is checked before it is built: every key known, every (node, ID) existing, values and ranges valid, tree depth and sizes within limits, delay pool and reverb capacity available. A factory chain that fails the check is a build error in the host tests, not something found on the pedal.
+
+## Chain record
+
+One binary format, little-endian, used for factory chains now and for uploads and flash in phase 7. Strings are a length u8 followed by the characters.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| format | u8 | 1 |
+| key | string | The chain's type key, as an effect's |
+| name | string | |
+| schema version | u16 | As an effect's |
+| flags | u8 | Reserved, 0 |
+| tempo control | u8 | Control ID of the chain's tempo, or 255 |
+| envelope node | u8 | Or 255 |
+| pulse node | u8 | Or 255 for the first tempo effect in Tempo mode |
+| node count | u8 | Then each node: kind u8 (0 effect, 1 series, 2 parallel), parent u8 (255 for node 0), and for an effect its type key |
+| fixed count | u8 | Then each: node u8, parameter ID u8, value f32 |
+| control count | u8 | Then each control record (below) |
+| mapping count | u8 | Then each: control ID u8, node u8, parameter ID u8, scale f32, offset f32, condition control ID u8 (255 for none), condition option u8 |
+
+Each control record starts with its own length (u8, the bytes after it), so fields can be added at the end. It then carries the fields of a parameter record in `EFFECT_DESCRIPTION`, without the tag, node and value.
+
+Limits (to be confirmed against memory): 32 nodes, depth 6, 32 controls, 128 fixed values, 64 mappings. The largest record fits one 4 KiB flash sector.
+
+Factory chains are written as JSON in `chains/`, one file per chain. A converter in `tools/chains/` checks them and writes the records into a generated C++ header, which is checked in so the build needs only Make and the ARM toolchain. Host tests check the generated header is up to date and that each chain builds.
+
+## Presets
+
+Converted chains keep their compound's key, control IDs and ranges, so their presets load unchanged. Parameters that change meaning are converted when an older preset loads, instead of bumping the schema version and losing the preset:
+
+| Effect | Change | Conversion of a preset saved before it |
+| --- | --- | --- |
+| Tempo effects (delays) | Tempo moves from Time to a new Tempo parameter; Absolute time no longer applies the note | In tempo mode, Tempo = 60000 / Time. In time mode, Time = Time × note multiplier |
+| Streets | Perc becomes Delay 2's ratio | Ratio = Perc / beat at the saved tempo |
+
+Each conversion is keyed on the preset lacking the new parameter's ID, and is host-tested.
+
+## Converting the compounds
+
+1. Prerequisites: the tempo parameters above; Mysterious's reverb setters replaced by writes to the reverb's Mix, Feedback and Cutoff parameters, after checking they act the same.
+2. Chain model, record codec and checks, with host tests; `ChainEffect`; the JSON converter.
+3. Convert one compound at a time, in this order: Sandman, Fly, Mysterious, Parallel Delay, Streets. For each, a host test builds the old class and the new chain side by side, drives the same control values through both and checks that every primitive ends with the same parameter values. Then the owner A/Bs it by ear against a `pre-usb-control` build. Both cannot run on the pedal at once: Mysterious and the reverb's single buffer, for example.
+4. Remove each C++ compound once its chain is accepted.
+
+Expected behaviour changes, to check by ear:
+
+- Streets in tempo mode: K5 picks Delay 1's note instead of it being forced to 3/16, which is also K5's default position.
+- A single delay in time mode with a note other than a quarter: the preset conversion keeps its time; turning K5 afterwards no longer changes it.
+
+## Protocol version 5 (draft)
+
+- **`GET_CHAIN` (0x14)** with an effect index; reply **`CHAIN` (0x95)** with the effect index, then the chain record, paged like `EFFECT_DESCRIPTION` if it does not fit one message. `NOT_SUPPORTED` for an effect that is not a chain.
+- **Record lengths in `EFFECT_DESCRIPTION`:** each node and parameter record gets a length byte after its tag, so later versions can add fields at the end of a record. This changes the message, so an app supporting both reads lengths only from version 5.
+- `LIST_EFFECTS` flag bit 1: the effect is a chain (has a `CHAIN`).
+- Clarifications DaisyControl asked for, in the same change: `PRESET` carries the request's sequence number; an out-of-range slot gets `BAD_PAYLOAD`; the pedal handles one request at a time and an app should wait for each reply (with a suggested timeout); how soon after its port appears a pedal answers `HELLO`; control index 0 is the control labelled K1 (or E1); the USB vendor and product IDs; the log level after an app is treated as gone.
+
+Upload, storage and deletion of chains are phase 7.
