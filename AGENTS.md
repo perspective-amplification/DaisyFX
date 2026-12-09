@@ -21,20 +21,22 @@ make PLATFORM=amp
 
 The default is stereo; VS Code's default build task is amp. Each variant uses its own `build-<platform>` directory. Let the Makefile manage dependency builds and their `BUILD_DIR=build` overrides. Required tools are GNU Make and the ARM GNU `arm-none-eabi` toolchain. See [build-and-validation.md](docs/design/build-and-validation.md).
 
+The control-link test page (`tools/link-test/index.html`) is served locally with `python -m http.server 8000 --bind 127.0.0.1 --directory tools/link-test` and opened at `http://localhost:8000/` in Chrome or Edge (Web Serial and WebUSB need a secure context). Keep it in step with protocol changes (`PROTOCOL_VERSION`, message and error codes) so they can be exercised on hardware.
+
 For code changes, build both variants when shared code changes, and report exact commands and results. There is no application-owned automated test suite in this tree; dependency tests are not firmware tests. Use targeted host tests for substantial pure-logic changes where practical and describe required hardware checks. Documentation-only changes need link/source consistency checks, not new tests. Never report hardware validation unless performed. Do not flash a pedal unless requested; programming commands alter attached hardware.
 
 ## Invariants to protect
 
 - Audio runs in the libDaisy callback; controls and event dispatch run in the foreground `Perspective::Exec()`. `UPDATE_RATE` is a nominal configuration value, not proof of a timer-driven control loop.
-- Firmware updates must never write internal flash or erase the preset sector; `tools/link-test/dfu-update.js` enforces this. Keep the `FirmwareIdentity` layout in `version.h` fixed.
+- Firmware updates must never write internal flash or erase the reserved storage area; `tools/link-test/dfu-update.js` enforces this. Keep the `FirmwareIdentity` layout in `version.h` fixed.
 - Log with `perspective::logging` (`core/link/log.h`), never libDaisy's `PrintLine`/`StartLog`: the control link must be the only writer to the USB port.
 - Keep callback work bounded. Do not add allocation, display calls, logging, flash writes or blocking work to audio processing. Existing `CompoundEffect::EnsureBufferSize()` can allocate above its 128-sample capacity; preserve or improve this deliberately rather than copying it as a pattern.
 - Foreground code and audio share state and DSP objects. Call the current effect's `Update()` only through `Perspective::UpdateCurrentEffect()`, which holds interrupts off while it runs, and keep `Update()` short (it measures 12 µs or less) with no display, logging, allocation or blocking work; the `Timing:` debug log shows its duration. Other foreground changes (tap tempo, metronome, effect transitions) are not held. `switchingEffect_` is a plain flag, not a general synchronization mechanism; marking fields `volatile` does not solve synchronization.
 - Stereo effects must maintain appropriate independent channel state or intentionally linked stereo state. The base `Effect::ProcessStereo()` calls mono processing twice on the same object and is unsafe for ordinary stateful mono implementations.
 - Amp input/output channel 0 is the mono FX loop. Channel 1 independently processes input 1 through the cab simulator, including while the FX loop is bypassed, tuning, switching or on an empty preset. Do not derive its input from FX output 0.
 - Parameter kind and physical binding are independent. Route controls by `ControlBinding`; use `ParameterKind` for edit semantics. Include `controls.h` directly when using control indices. Knob and encoder indices occupy separate spaces; preserve the existing encoder-button mapping until wiring is verified.
-- Presets and the control protocol identify effects by type key (the first `Effect` constructor argument) and parameters by the stable ID given to `AddParameter(id, ...)`. Never change a key or reuse or renumber an ID: give a new parameter a new ID. If an existing parameter's meaning or range changes, or enum options are reordered, bump that effect's schema version (`SetSchemaVersion()`), which invalidates its saved presets. Bump `kPresetVersion` only when the flash layout itself changes; that clears every preset.
-- Presets occupy the last 4 KiB QSPI sector at `0x7FF000`. The build uses `APP_TYPE=BOOT_SRAM`: firmware is stored in QSPI and runs in SRAM. Preserve the reserved sector and the execution assumption used when switching QSPI modes.
+- Presets and the control protocol identify effects by type key (the first `Effect` constructor argument) and parameters by the stable ID given to `AddParameter(id, ...)`. Never change a key or reuse or renumber an ID: give a new parameter a new ID. If an existing parameter's meaning or range changes, or enum options are reordered, bump that effect's schema version (`SetSchemaVersion()`), which invalidates its saved presets. Changing the preset record or slot format needs a new `SlotStore::kFormat` and a migration.
+- The top 512 KiB of QSPI (`0x780000`-`0x7FFFFF`) is reserved for storage: presets in two sectors per slot from `0x7DF000`, and the old format 2 bank at `0x7FF000`, read once to migrate. The build uses `APP_TYPE=BOOT_SRAM`: firmware is stored in QSPI and runs in SRAM. Preserve the reserved area and the execution assumption used when switching QSPI modes.
 - Effects are instantiated and initialized at startup. `Effect` deletes its parameter pointers; `CompoundEffect` deletes its child effects. Do not share owned parameter pointers between parent and child. Delay pools have finite capacity and stay claimed for instance lifetime.
 
 ## Entry points
@@ -86,7 +88,7 @@ A preset stores its effect's **type key and schema version**, and each value as 
 
 - Parameter order no longer matters. Adding a parameter with a new ID is safe: older presets give it its default (`ApplyPresetValues()`), and IDs the effect no longer has are ignored.
 - Reusing or renumbering an ID, or changing a key, silently reinterprets saved values. Changing an existing parameter's meaning or range, or reordering enum options (stored as the option index), needs a schema version bump for that effect; presets with another schema version show as invalid.
-- `kPresetVersion` guards the flash layout as a whole; bumping it wipes *all* presets.
+- In flash and over the control link a preset is the same record (`EncodePreset()`), stored by `storage::SlotStore` with a CRC and two copies per slot. See `docs/design/presets-and-storage.md`.
 - Parameter IDs are unique within an effect, not across a compound and its children. Every parameter of every effect, child effects included, needs one.
 
 ### Physical control indices (`controls.h`)

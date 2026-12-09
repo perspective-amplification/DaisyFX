@@ -16,6 +16,8 @@
 #include "preset.h"
 #include "ui/knobpickup.h"
 #include "core/describe/description.h"
+#include "core/storage/qspiflash.h"
+#include "core/storage/slotstore.h"
 
 #include <vector>
 
@@ -89,7 +91,12 @@ protected:
     void UpdateCurrentEffect();
     void UpdateStatusDisplay();
     void LoadPresetsFromFlash();
-    void SavePresetsToFlash();
+    // Writes one slot from presetBank_ to flash (a deletion if it is empty)
+    bool SaveSlotToFlash(size_t slot);
+    // Reads presets saved in format 2 (protocol versions 2 and 3), to migrate
+    bool ReadLegacyPresets();
+    void HandlePresetMessage(link::Link& link, link::MessageType type, uint8_t seq,
+                             const uint8_t* payload, size_t len);
     void SeedFactoryPresets();
     // Index of the selectable effect with this type key, or -1
     int FindEffectByKey(const char* key) const;
@@ -181,7 +188,15 @@ protected:
     bool presetMuted_ = true;       // Mute when empty preset selected
     bool presetEditMode_ = false;   // Encoder 2 edit sub-mode
     int presetEditSelection_ = 0;   // Current edit option index
-    bool pendingFlashSave_ = false; // Set by preset actions; serviced in Exec() to avoid audio glitch
+    uint32_t pendingPresetSaves_ = 0; // Slots to save, one bit each; serviced in Exec()
+
+    // Preset storage (docs/design/presets-and-storage.md): two sectors per
+    // slot below the sector that held the whole bank in format 2
+    static constexpr uint32_t kLegacyPresetOffset = 0x7FF000;
+    static constexpr uint32_t kPresetStoreOffset =
+        kLegacyPresetOffset - storage::SlotStore::RegionSize(PRESET_COUNT);
+    storage::QspiFlash presetFlash_{hardware.qspi, hardware.qspi_config};
+    storage::SlotStore presetStore_{presetFlash_, kPresetStoreOffset, PRESET_COUNT};
 
     // Parameter select/edit state (EFFECT mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none

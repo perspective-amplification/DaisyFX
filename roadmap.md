@@ -84,8 +84,10 @@ Covered by host tests (`tests/host/edittests.cpp`). Checked on stereo hardware (
 
 #### 5. Preset backup and restore
 
-- [ ] Read and write presets from the app, with validation.
-- [ ] Plan storage for chains, deeper parameter edits and more than 16 parameters (presets now use one 4 KiB sector).
+- [x] Read and write presets from the app, with validation. Protocol version 4: `GET_PRESET`, `PUT_PRESET`, `DELETE_PRESET`; the pedal checks every value against the effect and writes before replying. The test page backs all slots up to a JSON file and restores from one.
+- [x] Plan storage for chains, deeper parameter edits and more than 16 parameters. The top 512 KiB of QSPI is reserved; each preset slot has two sectors with a CRC and sequence number, so an interrupted save loses only that save. Records hold up to 64 values, each with a node for parameters below the top level. Presets in the previous format are migrated once.
+
+Covered by host tests (`tests/host/storagetests.cpp`). Not yet checked on hardware.
 
 #### 6. Chain description format (`chain-format`)
 

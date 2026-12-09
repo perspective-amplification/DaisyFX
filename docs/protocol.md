@@ -56,6 +56,9 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
 | `0x23` | `LOAD_PRESET` | app → pedal | `STATE` or `ERROR` |
 | `0x24` | `SUBSCRIBE` | app → pedal | `STATE` or `ERROR` |
+| `0x30` | `GET_PRESET` | app → pedal | `PRESET` or `ERROR` |
+| `0x31` | `PUT_PRESET` | app → pedal | `ACK` or `ERROR` |
+| `0x32` | `DELETE_PRESET` | app → pedal | `ACK` or `ERROR` |
 | `0x80` | `ACK` | pedal → app | |
 | `0x81` | `INFO` | pedal → app | |
 | `0x82` | `PONG` | pedal → app | |
@@ -65,6 +68,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x92` | `EFFECT_DESCRIPTION` | pedal → app | |
 | `0x93` | `VALUES` | pedal → app | |
 | `0x94` | `VALUES_CHANGED` | pedal → app | |
+| `0xA0` | `PRESET` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
 ### `HELLO` (0x01)
@@ -311,6 +315,51 @@ Allowed in effect and preset modes. Uses the bypass type chosen in settings. Rep
 
 In effect mode, enters preset mode at that slot, as holding footswitch 1 does; in preset mode, moves to that slot. Refused in the tuner, in settings and while the preset edit menu is open. An empty or invalid slot mutes the effect, as on the pedal. Replies `STATE`.
 
+## Presets
+
+Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and write the pedal's preset slots, for backup and restore. Slots are numbered from 0; the pedal has 16.
+
+### Preset record
+
+The same record is stored in flash ([presets and storage](design/presets-and-storage.md)).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| effect key | string | 1-15 characters: `a`-`z`, `0`-`9`, `_` |
+| schema version | u16 | The effect's schema version when the preset was saved |
+| name | string | 0-23 printable ASCII characters |
+| count | u8 | At most 64 |
+| entries | | `count` times: node u8, parameter ID u8, value f32 |
+
+Strings are a length u8 followed by the characters. Nodes and parameter IDs are as in [identifiers](#identifiers). Only node 0, the effect's own parameters, is used at present: the pedal sets a compound's children from those. A parameter the record does not mention takes its default when the preset loads.
+
+### `GET_PRESET` (0x30) and `PRESET` (0xA0)
+
+`GET_PRESET` carries the slot (u8). `PRESET`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| slot | u8 | As requested |
+| status | u8 | 0 empty, 1 valid, 2 invalid (no effect has its key, or the effect's schema version differs) |
+| record | | Preset record; absent when empty |
+
+An invalid preset is returned as stored, so a backup keeps it.
+
+### `PUT_PRESET` (0x31)
+
+| Field | Type |
+| --- | --- |
+| slot | u8 |
+| record | Preset record, filling the rest of the payload |
+
+Replaces the slot. The pedal refuses, with `BAD_PAYLOAD`, a record that is malformed, names an effect it does not have or a different schema version, or has an entry for a node other than 0, an unknown or repeated parameter ID, or a value that is not finite, outside the parameter's range, or not whole for an enum or integer parameter. It writes the slot to flash before replying, so `ACK` means the preset is saved; this takes up to about 100 ms, during which the effect passes the signal through dry. If the write fails, the pedal keeps the previous contents and replies `STORAGE_FAILED`. If the pedal is in preset mode on that slot, it loads the new contents.
+
+### `DELETE_PRESET` (0x32)
+
+Carries the slot (u8). Empties it, with the same writing, replies and reloading as `PUT_PRESET`.
+
+`PUT_PRESET` and `DELETE_PRESET` are refused with `BAD_STATE` while the preset edit menu is open.
+
 ## Errors
 
 ### `ERROR` (0xFF)
@@ -328,6 +377,7 @@ In effect mode, enters preset mode at that slot, as holding footswitch 1 does; i
 | 4 | `BAD_PAYLOAD` | The payload length or a value is invalid for this type |
 | 5 | `NOT_SUPPORTED` | Valid request that this pedal cannot carry out |
 | 6 | `BAD_STATE` | Valid request that the pedal cannot carry out in its current mode (protocol version 3) |
+| 7 | `STORAGE_FAILED` | Writing to flash failed; nothing was changed (protocol version 4) |
 
 Errors for frames the pedal could not read are sent only while connected, with sequence number 0.
 
@@ -340,5 +390,6 @@ The protocol version increases when a change would break an existing app or firm
 | 1 | Connection, logging, bootloader entry |
 | 2 | Effect messages `0x10`-`0x13` |
 | 3 | Editing and notifications `0x20`-`0x24`, `VALUES_CHANGED`, error `BAD_STATE` |
+| 4 | Presets `0x30`-`0x32`, `PRESET`, error `STORAGE_FAILED` |
 
 Firmware and app should each say clearly when the other side's version is not one they support.

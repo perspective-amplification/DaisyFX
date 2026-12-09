@@ -8,8 +8,8 @@
 // - Only ever write the application region in external QSPI flash, starting
 //   at APP_ADDRESS. Never internal flash, where the Daisy bootloader lives:
 //   the pedal has no accessible BOOT button to recover a broken bootloader.
-// - Never erase the preset sector: the last sector erased must end at or
-//   before PRESET_SECTOR.
+// - Never erase the storage area holding presets and settings: the last
+//   sector erased must end at or before STORAGE_BASE.
 // - Only flash files carrying a DaisyFX identity record for the expected
 //   platform.
 
@@ -17,7 +17,7 @@
 
 const daisyUpdate = (() => {
   const APP_ADDRESS = 0x90040000;
-  const PRESET_SECTOR = 0x907FF000;
+  const STORAGE_BASE = 0x90780000;          // Top 512 KB of QSPI: presets and settings
   const MAX_APP_SIZE = 480 * 1024;          // BOOT_SRAM programs run from 480 KB of SRAM
   const USB_FILTER = { vendorId: 0x0483, productId: 0xdf11 };
   const IDENTITY_MAGIC = "PAFWID01";
@@ -195,7 +195,7 @@ const daisyUpdate = (() => {
   }
 
   // Checks that writing len bytes at APP_ADDRESS stays inside writable,
-  // erasable segments and leaves the preset sector alone.
+  // erasable segments and leaves the storage area alone.
   function checkRange(device, len) {
     let addr = APP_ADDRESS;
     const end = APP_ADDRESS + len;
@@ -206,8 +206,8 @@ const daisyUpdate = (() => {
       addr = seg.end;
     }
     const lastSectorEnd = device.getSectorEnd(end - 1);
-    if (lastSectorEnd > PRESET_SECTOR) {
-      throw new Error("The update would erase the preset sector; refusing.");
+    if (lastSectorEnd > STORAGE_BASE) {
+      throw new Error("The update would erase the preset storage; refusing.");
     }
   }
 
@@ -250,7 +250,7 @@ const daisyUpdate = (() => {
   }
 
   return {
-    APP_ADDRESS, PRESET_SECTOR, MAX_APP_SIZE, PLATFORM_NAMES,
+    APP_ADDRESS, STORAGE_BASE, MAX_APP_SIZE, PLATFORM_NAMES,
     parseIdentity, checkFile, sha256Hex, fetchLatest,
     findAllowedDevice, requestDevice, waitForAllowedDevice, flash,
   };
