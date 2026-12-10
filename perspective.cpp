@@ -112,13 +112,17 @@ void Perspective::Init() {
 void Perspective::Exec() {
     while(true) {
         if (mode_ == PerspectiveMode::TUNER) {
-            // In tuner mode skip control/event processing - only sw1 raw poll needed for exit.
+            // In tuner mode skip control/event processing - only sw1 is polled, for exit.
+            // Debounced, so the release after entering cannot bounce into an exit.
             perspective::Switch* sw1 = hardware.GetSwitch(0);
             if (sw1) {
-                bool pressed = sw1->RawState();
+                sw1->Process();
+                bool pressed = sw1->IsDown();
                 if (!tunerSw1ReleasedOnce_) {
                     if (!pressed) tunerSw1ReleasedOnce_ = true;
                 } else if (pressed) {
+                    // The press is spent: releasing it does not step to the next sound
+                    hardware.ConsumeSwitchPress(0);
                     ExitTunerMode();
                 }
             }

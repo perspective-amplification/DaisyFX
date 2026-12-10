@@ -10,6 +10,8 @@ Hardware polls seven ADC controls (six knobs plus expression), four footswitches
 
 Footswitch configuration uses inverted polarity with internal pull-ups by default. Encoder GPIO and its switch initializer use NOPULL. These settings must match the hardware revision; changing the footswitch pull macro does not configure every encoder input.
 
+Footswitches and encoder buttons are debounced by time (`perspective::Switch`, `ui/switch.cpp`): a press or release is accepted once the input has read the same for 20 ms (`Switch::kDebounceMs`), so contact bounce raises no extra edges however fast the loop runs. Until December 2026 it needed seven equal readings in a row, which on a fast foreground loop spanned well under a millisecond. A hold is timed from when the press settled.
+
 Hold detection uses 1000 ms. A recognized hold suppresses the subsequent ordinary release event. Paired holds mark both switches as handled. Although inputs use nominal 1 kHz configuration values, actual polling is foreground-loop driven; do not infer a measured control rate from those constants.
 
 ## Parameter model
@@ -63,6 +65,6 @@ Time-mode toggle buttons are dispatched through parameter bindings. A linked tim
 
 `controls.h` maps encoder-1 button to index 5 and encoder-2 button to index 4. `Hardware::InitControls()` appends encoder switches in array order (first at index 4, second at 5). This discrepancy may reflect physical labeling/wiring, but source review cannot establish that. The documented encoder roles follow handler constants; verify physical buttons before correcting the mapping. Some comments also reverse encoder selection/edit roles.
 
-TUNER bypasses ordinary control dispatch, updates its display every 100 ms, and exits on raw switch 1 after observing a release. Tuner analysis uses input 0 and mutes the main software path. Relay behaviour should be checked physically, particularly when entering tuner from true bypass, because entering tuner clears the bypass flag without explicitly updating the relay there.
+TUNER bypasses ordinary control dispatch, updates its display every 100 ms, and exits on a debounced press of switch 1 after observing a release. That press is consumed (`Hardware::ConsumeSwitchPress()`), so releasing it does not step to the next sound. Tuner analysis uses input 0 and mutes the main software path. Relay behaviour should be checked physically, particularly when entering tuner from true bypass, because entering tuner clears the bypass flag without explicitly updating the relay there.
 
 SETTINGS applies tuning reference, metronome level/mode and bypass choice on exit. Amp adds cab rolloff, presence and level. Settings are runtime values, not saved. Expression-volume mode requires an inserted pedal and an effect that does not claim expression; selecting an expression-using effect exits volume mode.

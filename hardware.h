@@ -71,6 +71,11 @@ namespace perspective {
             return nullptr;
         }
 
+        // The press under way has been acted on elsewhere: its release and
+        // hold raise no events
+        inline void ConsumeSwitchPress(int index) {
+            if (index >= 0 && index < static_cast<int>(sizeof(switchHoldFired_))) switchHoldFired_[index] = true;
+        }
         inline perspective::Switch* GetSwitch(int index) {
             if (index >= 0 && index < numSwitches) {
                 return &switches[index];

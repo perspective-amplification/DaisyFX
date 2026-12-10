@@ -11,10 +11,14 @@ void Switch::Init(Pin        pin,
                   Polarity   pol,
                   GPIO::Pull pu)
 {
-    last_update_  = System::GetUs();
     update_rate_  = update_rate;
-    state_        = 0x00;
     t_            = t;
+    down_         = false;
+    rising_       = false;
+    falling_      = false;
+    candidate_    = false;
+    candidate_since_  = System::GetNow();
+    rising_edge_time_ = candidate_since_;
     // Flip may seem opposite to logical direction,
     // but here 1 is pressed, 0 is not.
     flip_ = pol == POLARITY_INVERTED ? true : false;
@@ -32,11 +36,31 @@ void Switch::Init(Pin pin, float update_rate)
 
 void Switch::Process()
 {
-    // Read the raw hardware state and shift into debounced state
-    const bool new_val = hw_gpio_.Read();
-    state_ = (state_ << 1) | (flip_ ? !new_val : new_val);
-    
-    // Set time at which button was pressed
-    if(state_ == 0x7f)
-        rising_edge_time_ = System::GetNow();
+    const uint32_t now = System::GetNow();
+    const bool     raw = RawState();
+    rising_  = false;
+    falling_ = false;
+
+    // A change restarts the wait; bounces keep restarting it until the
+    // contacts settle
+    if(raw != candidate_)
+    {
+        candidate_       = raw;
+        candidate_since_ = now;
+        return;
+    }
+    // Tick differences survive the counter wrapping
+    if(raw != down_ && now - candidate_since_ >= kDebounceMs)
+    {
+        down_ = raw;
+        if(down_)
+        {
+            rising_           = true;
+            rising_edge_time_ = candidate_since_;  // Held from when it settled
+        }
+        else
+        {
+            falling_ = true;
+        }
+    }
 }
