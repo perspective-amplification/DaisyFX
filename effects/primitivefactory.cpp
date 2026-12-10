@@ -3,7 +3,6 @@
 #include "primitivefactory.h"
 
 #include "chaineffect.h"
-#include "factorychains.h"
 
 #include "autowaheffect.h"
 #include "autowahv2effect.h"
@@ -153,14 +152,6 @@ ChainEffect* CreateChain(const uint8_t* data, size_t size) {
     ChainEffect* chain = new ChainEffect(spec, CreatePrimitiveEffect);
     chain->SetRecord(data, size);
     return chain;
-}
-
-ChainEffect* CreateFactoryChain(const char* key) {
-    if (!key) return nullptr;
-    for (const factory_chains::Record& r : factory_chains::kAll) {
-        if (std::strcmp(r.key, key) == 0) return CreateChain(r.data, r.size);
-    }
-    return nullptr;
 }
 
 } // namespace perspective

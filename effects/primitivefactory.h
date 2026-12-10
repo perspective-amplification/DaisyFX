@@ -27,12 +27,6 @@ const char* PrimitiveKey(size_t index);
 
 class ChainEffect;
 
-// Creates an uninitialised ChainEffect from the factory chain with this key
-// (chains/*.json, compiled into factorychains.h). Returns nullptr if there is
-// no such chain or its record does not decode; a chain that decodes but
-// cannot be built reports it after Init() (ChainEffect::IsValid()).
-ChainEffect* CreateFactoryChain(const char* key);
-
 // Creates an uninitialised ChainEffect from a chain record, which must
 // outlive it. Returns nullptr if the record does not decode.
 ChainEffect* CreateChain(const uint8_t* data, size_t size);

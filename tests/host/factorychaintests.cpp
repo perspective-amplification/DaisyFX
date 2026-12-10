@@ -92,7 +92,7 @@ ChainEffect* MakeChain(const char* key) {
     chain::Spec spec;
     if (chain::Decode(r->data, r->size, spec) != chain::Error::None) return nullptr;
     ChainEffect* chain = new ChainEffect(spec, CreateHostPrimitive);
-    chain->SetRecord(r->data, r->size);  // As CreateFactoryChain() does
+    chain->SetRecord(r->data, r->size);  // As CreateChain() does
     return chain;
 }
 
