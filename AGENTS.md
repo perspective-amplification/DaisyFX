@@ -54,6 +54,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Chains: record, blocks, factory chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `chains/`, `tools/chains/chainc.py` |
 | Parameter semantics | `parameters/` |
 | Sounds: applying, checking, capturing | `sounds.h/.cpp` |
+| Sound list and sound menu | `pedal/soundlist.h/.cpp`, `Perspective::SelectSound()` |
 | Platform and build selection | `platform.h`, `Makefile` |
 | Control link (USB), logging, firmware version | `core/link/`, `docs/protocol.md`, `version.cpp` |
 | Effect description, editing and notifications for the control app | `core/describe/`, `Perspective::HandleMessage()`, `Perspective::ServiceAppSync()` |
