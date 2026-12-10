@@ -27,7 +27,7 @@ The maximum payload is 508 bytes (512-byte decoded frame). Larger data, such as 
 
 ### Sequence numbers
 
-The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `VALUES`, `VALUES_CHANGED`, `CHAIN`, `PRESET`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, the `STATE` and `VALUES_CHANGED` notifications, and `ERROR` for a frame it could not read) use sequence number 0.
+The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `VALUES`, `VALUES_CHANGED`, `CHAIN`, `PRESET`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, the `STATE`, `VALUES_CHANGED` and `SETTINGS` notifications, and `ERROR` for a frame it could not read) use sequence number 0.
 
 ## Connection
 
@@ -62,12 +62,14 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x16` | `GET_CONFIGURATION` | app → pedal | `CONFIGURATION` or `ERROR` |
 | `0x17` | `GET_LIMITS` | app → pedal | `LIMITS` or `ERROR` |
 | `0x18` | `GET_COSTS` | app → pedal | `COSTS` or `ERROR` |
+| `0x19` | `GET_SETTINGS` | app → pedal | `SETTINGS` or `ERROR` |
 | `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
 | `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
 | `0x23` | `LOAD_PRESET` | app → pedal | `STATE` or `ERROR` |
 | `0x24` | `SUBSCRIBE` | app → pedal | `STATE` or `ERROR` |
 | `0x25` | `SELECT_SOUND` | app → pedal | `STATE` or `ERROR` |
+| `0x26` | `SET_SETTING` | app → pedal | `SETTINGS` or `ERROR` |
 | `0x30` | `GET_PRESET` | app → pedal | `PRESET` or `ERROR` |
 | `0x31` | `PUT_PRESET` | app → pedal | `ACK` or `ERROR` |
 | `0x32` | `DELETE_PRESET` | app → pedal | `ACK` or `ERROR` |
@@ -88,6 +90,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x97` | `CONFIGURATION` | pedal → app | |
 | `0x98` | `LIMITS` | pedal → app | |
 | `0x99` | `COSTS` | pedal → app | |
+| `0x9A` | `SETTINGS` | pedal → app | |
 | `0xA0` | `PRESET` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
@@ -603,6 +606,49 @@ To estimate a chain being edited, the app can add up the entries of the effect t
 
 Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and wrote the 16 preset slots of firmware before sounds. Since version 6 the pedal replies `NOT_SUPPORTED` to `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET`, and never sends `PRESET`. The numbers stay reserved.
 
+## Settings
+
+Messages `0x19`, `0x26` and `0x9A` (protocol version 11) read and set the pedal's settings: what its settings menu holds, and the expression pedal's calibration ([storage](design/presets-and-storage.md#global-settings)). Settings belong to the pedal, not to a configuration.
+
+### `GET_SETTINGS` (0x19) and `SETTINGS` (0x9A)
+
+`GET_SETTINGS` carries the first setting wanted (u8). `SETTINGS`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| total | u8 | Settings in all |
+| start | u8 | As requested |
+| count | u8 | Settings in this message |
+| records | | `count` parameter records, as in [`EFFECT_DESCRIPTION`](#describe_effect-0x12-and-effect_description-0x92), with node 0 |
+
+Read on from `start + count` until `total`. A `start` past the end gets `BAD_PAYLOAD`. A setting's ID is stable and is what `SET_SETTING` names; the display row and control are where the settings menu shows it (Start On, a button, is encoder 1's push). The settings are:
+
+| ID | Setting | Range |
+| --- | --- | --- |
+| 0 | Tuner reference | 420-460 Hz |
+| 1 | Metronome level | 0-1 |
+| 2 | Metronome sound | Bass, Snare, High, Click |
+| 3 | Bypass type | Pass, True |
+| 4 | Cab rolloff (amp only) | 2500-7000 Hz |
+| 5 | Cab presence (amp only) | -6 to 9 dB |
+| 6 | Cab level (amp only) | -12 to 12 dB |
+| 7 | Start On | First, Last: the sound the pedal starts on |
+| 9 | Expression pedal heel | 0-1, the fraction of the input's range read at the heel |
+| 10 | Expression pedal toe | 0-1, read at the toe |
+
+ID 8, the sound to start on, is internal and not listed. A later version may add settings; an app shows what the records describe.
+
+While subscribed (`SUBSCRIBE`), the app is sent `SETTINGS` from start 0, with sequence number 0, when the settings change on the pedal: on leaving its settings menu with a change, which includes a sweep of the expression pedal. Read the rest of the pages if `count` is less than `total`.
+
+### `SET_SETTING` (0x26)
+
+| Field | Type |
+| --- | --- |
+| id | u8 |
+| value | f32 |
+
+Sets a setting and applies it at once; replies `SETTINGS` from start 0. The value is clamped to the range, and rounded for an enum. The pedal stores it two seconds after the last `SET_SETTING`, once the pedal has been quiet for a second, so a write passing audio dry is not heard; leaving the settings menu or entering the tuner stores it sooner. An unknown or internal ID, a value that is not finite, or a heel and toe less than 0.2 apart get `BAD_PAYLOAD`. `BAD_STATE` while the pedal is in its settings menu or the tuner, or a restart is pending.
+
 ## Errors
 
 ### `ERROR` (0xFF)
@@ -637,6 +683,7 @@ The protocol version increases when a change would break an existing app or firm
 | 5 | `GET_CHAIN` and `CHAIN`; `EFFECT_LIST` chain flag; a length byte in each `EFFECT_DESCRIPTION` record; the log level returns to info when the app is gone. Clarified: connection timing, one request at a time, USB IDs, control indices |
 | 9 | A chain's inner parameters that it does not set are editable: not flagged derived, set by `SET_PARAMETER`, saved in sounds and accepted by `PUT_SOUNDS` |
 | 10 | Chain record format 2: starting values for inner parameters, in `GET_CHAIN`, `CONFIGURATION` and `PUT_CONFIGURATION` |
+| 11 | Settings: `GET_SETTINGS`, `SET_SETTING`, `SETTINGS` and its notification |
 | 8 | `GET_LIMITS`, `LIMITS`, `GET_COSTS` and `COSTS`: what a configuration can hold and what each effect type and chain costs |
 | 7 | `GET_CONFIGURATION`, `CONFIGURATION` and `PUT_CONFIGURATION`: the configuration is read and replaced, and the pedal restarts to build it |
 | 6 | Sounds replace effect and preset modes: `GET_SOUNDS`, `SOUNDS`, `PUT_SOUNDS`, `SELECT_SOUND`, `SAVE_SOUND`; `STATE` reports the sound index, the edited flag and the sound count; `LOAD_PRESET` and the preset messages `0x30`-`0x32` reply `NOT_SUPPORTED` |

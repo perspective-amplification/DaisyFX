@@ -203,9 +203,9 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 ## Possible musical features
 
 - [x] Persist selected global settings separately from effect presets; decide desired startup behaviour and write frequency. Done ([presets and storage](docs/design/presets-and-storage.md#global-settings)). Decided in December 2026: the settings menu's values only, by stable ID, at `0x7AD000`; written on leaving the menu if any changed; applied at startup by the same code; the pedal still starts on the first sound, engaged, metronome off; not part of configurations.
-- [ ] Start on the last sound used, as an option; it would need a write on each sound change, which passes audio dry, so it would be deferred until the pedal is idle.
-- [ ] Read and set the global settings from the control app (`GET_SETTINGS`, `SET_SETTING`), with the same stable IDs.
-- [ ] Make expression calibration configurable for different pedals.
+- [x] Start on the last sound used, as an option; it would need a write on each sound change, which passes audio dry, so it would be deferred until the pedal is idle. Done (protocol version 11, [storage](docs/design/presets-and-storage.md#global-settings)). Decided in December 2026: a Start On setting, first or last; the position is kept with the settings and written once the pedal has stayed on a sound for five seconds and been quiet for one, or on entering the tuner.
+- [x] Read and set the global settings from the control app (`GET_SETTINGS`, `SET_SETTING`), with the same stable IDs. Done in the firmware and test page (protocol version 11, [protocol](docs/protocol.md#settings)); DaisyControl not yet. Decided in December 2026: settings as parameter records; a change applies at once and is stored two seconds after the last one, at a quiet moment; the pedal sends `SETTINGS` when they change on it.
+- [x] Make expression calibration configurable for different pedals. Done (protocol version 11, [storage](docs/design/presets-and-storage.md#expression-pedal-calibration)). Decided in December 2026: heel and toe settings, defaulting to the old fixed 30% and 95%; a sweep in the settings menu sets them, refused if under 20% of the range; the app can set them too.
 - [ ] Consider spillover/crossfades when switching effects, accounting for retained buffers, concurrent DSP cost and sound semantics.
 
 ## Decisions to make with the owner

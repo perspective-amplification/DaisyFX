@@ -14,7 +14,7 @@ A sound saved from the pedal stores every parameter of its chain except internal
 
 1. If the stored list (below) is valid, the pedal uses it. A sound whose chain is not built, or whose values were saved with another schema version, is kept and shows as invalid.
 2. Otherwise it stores the configuration's sounds as the list, the last of them dropped if there are more than 64.
-3. The pedal starts at sound 1, every time.
+3. The pedal starts at sound 1, or with the Start On setting at Last, the last sound used, if the list still has it ([storage](presets-and-storage.md#global-settings)).
 
 ## Switching
 

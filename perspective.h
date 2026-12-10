@@ -19,7 +19,9 @@
 #include "core/storage/slotstore.h"
 #include "effects/effectcost.h"
 #include "core/config/config.h"
+#include "globalsettings.h"
 
+#include <cstdint>
 #include <vector>
 
 namespace perspective {
@@ -75,7 +77,22 @@ protected:
     // menu if any changed
     void ApplySettings();
     void LoadSettings();
-    void SaveSettings();
+    // Writes the settings if they changed in the menu; true if they changed
+    bool SaveSettings();
+    // Writes the settings record now. dry passes the audio through dry
+    // during the write, as a sound save does
+    bool WriteSettings(bool dry);
+    // Expression pedal heel and toe, from the settings, on the input
+    void ApplyExpressionCalibration();
+    // Starts a sweep, or ends it and keeps the result if usable
+    void ToggleCalibration();
+    void ServiceCalibration();
+    // The settings menu's title row: "Settings" and the expression range,
+    // or a note in place of the range
+    void ShowSettingsTitle(const char* note = nullptr);
+    // A deferred settings write: the last sound, changes from the app
+    void ServiceSettingsWrite();
+    bool StartOnLast() const;
 
     // Sounds (docs/design/sounds.md)
     // Loads the stored list, or makes one from the configuration's sounds
@@ -147,6 +164,10 @@ protected:
     // Protocol version 8: limits and costs
     void HandleGetLimits(link::Link& link, uint8_t seq, size_t len);
     void HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    // Settings in the control app (protocol version 11)
+    void HandleGetSettings(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    void HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    void SendSettings(link::Link& link, uint8_t seq);
     void HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
 
     // Timing of Update() and the audio callback, logged at debug level
@@ -197,6 +218,24 @@ protected:
     static constexpr int kSettingsParamCabPresence = 5;
     static constexpr int kSettingsParamCabLevel = 6;
 #endif
+
+    // Settings that are not the menu's index (settings::kId...)
+    EffectParameter* startOnParam_ = nullptr;
+    EffectParameter* lastSoundParam_ = nullptr;
+    EffectParameter* expHeelParam_ = nullptr;
+    EffectParameter* expToeParam_ = nullptr;
+    // Expression pedal calibration in the settings menu (encoder 2's push)
+    bool calibrating_ = false;
+    settings::ExpSweep expSweep_;
+    uint32_t lastCalibrationDisplayMs_ = 0;
+    // Settings written when nobody would hear it (globalsettings.h): the
+    // sound to start on, and changes from the app
+    settings::QuietWrite settingsWrite_;
+    size_t trackedSound_ = SIZE_MAX;   // The sound a pending last-sound write is for
+    volatile float audioPeak_ = 0.0f;  // Loudest sample since the foreground last read it
+    bool settingsChanged_ = false;     // Send SETTINGS to a subscribed app
+    static constexpr uint32_t kLastSoundDelayMs = 5000;
+    static constexpr uint32_t kAppSettingsDelayMs = 2000;
 
     // Metronome mode (0 = Bass, 1 = Snare, 2 = High, 3 = Click)
     int metronomeMode_ = 0;

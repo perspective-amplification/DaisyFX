@@ -18,7 +18,7 @@ Channel numbers below are zero-based software buffer indices.
 
 The amp's input 1 comes from the analogue power amp simulator and produces a cab-filtered DI feed. It is not the output of the software FX chain. Older comments in `platform.h`/`perspective.h` describe different routing; the callback implements the independent path above.
 
-Main-path branch precedence is switching, tuner, the current effect while not bypassed, then passthrough, which covers bypass and an invalid sound. `switchingEffect_` produces dry passthrough rather than silence, despite comments referring to muting. Stereo fold-down follows every branch; volume follows fold-down. The physical relay is separately driven active-low for true bypass. Software routing alone cannot establish what external analogue relay wiring does.
+Main-path branch precedence is switching, tuner, the current effect while not bypassed, then passthrough, which covers bypass and an invalid sound. `switchingEffect_` produces dry passthrough rather than silence, despite comments referring to muting. Stereo fold-down follows every branch; volume follows fold-down. Last, the callback keeps the loudest input or output sample since the foreground last read it, so settings writes wait for a quiet moment ([storage](presets-and-storage.md#global-settings)). The physical relay is separately driven active-low for true bypass. Software routing alone cannot establish what external analogue relay wiring does.
 
 Before processing the selected effect, the callback passes raw input 0 as a block-lifetime sidechain key. Compounds and chains forward this pointer to children. Sandman routes drive -> tone stack -> noise gate, while the gate detector follows dry guitar input rather than the compressed drive output.
 
