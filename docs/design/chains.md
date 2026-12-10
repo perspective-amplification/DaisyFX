@@ -6,7 +6,7 @@ Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' 
 
 - A chain is built only from **series and parallel blocks** over **primitive effects**. There are no chain-specific classes and no chain refers to another chain. Reuse (for example a "parallel delay" block in Streets) happens while writing a chain: the sources, and later the app, copy the block, and the firmware sees only the expanded tree.
 - Everything a chain does is **structure, fixed values and mappings**. Block options are parameters like any other, so a chain can fix them or drive them from a control.
-- Factory chains and user chains (phase 7) use the same format.
+- Factory chains and the chains of an uploaded configuration (phase 7) use the same format.
 - A converted chain keeps its compound's type key, control IDs and ranges, so existing presets still load.
 
 ## Model
@@ -118,4 +118,4 @@ Expected behaviour changes, to check by ear:
 
 Protocol version 5 ([protocol](../protocol.md)) lets the app read chains: `EFFECT_LIST` flags an effect built from a chain record, and `GET_CHAIN` returns the record, the same bytes as in `effects/factorychains.h`. The app reads and edits a chain's controls as any effect's parameters. The same version added a length byte to each `EFFECT_DESCRIPTION` record, so later versions can add fields, and the clarifications DaisyControl asked for.
 
-Upload, storage and deletion of chains are phase 7.
+Uploading and storing configurations of chains, with their presets, is phase 7 ([roadmap](../../roadmap.md)).

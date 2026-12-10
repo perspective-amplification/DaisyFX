@@ -10,8 +10,8 @@ Agreed direction (December 2026). Phases 1 to 5 are done; each item says what ha
 
 - A browser app, published with GitHub Pages, that talks to the pedal over USB serial (Web Serial).
 - Show and select the current effect, whether a single effect or a nested chain, and edit its parameters.
-- Create chains by drag and drop. The app uploads a description; the pedal restarts and builds it.
-- Built-in compounds use the same description format as user chains. The firmware keeps the primitive effects and series/parallel routing.
+- Create chains by drag and drop, and keep complete pedal configurations (chains and presets) as files in the app. The app uploads a configuration; the pedal restarts and builds it.
+- The firmware keeps the primitive effects and series/parallel routing; which chains a pedal offers is set by its configuration, not the firmware.
 - Update firmware from the app, without build tools.
 
 Targets: Chrome or Edge on Windows first, then Android tablets.
@@ -106,20 +106,27 @@ This can start before the app, using a description compiled into the firmware. D
 - [x] Delete the C++ compounds once their chains are accepted by ear.
 - [x] Drop `E1`/`E2` labels from effect parameter names: the encoders select and edit any parameter.
 
-#### 7. User chains
+#### 7. Configurations
 
-- [ ] Drag and drop editor that works with mouse and touch.
-- [ ] Upload, validate, store, restart and build.
-- [ ] Keep factory chains as files in the repository and build them in as defaults.
+A pedal holds one configuration: an ordered list of chains, which is also the footswitch order, and optionally its presets. DaisyControl owns configurations as files and uploads one as a whole, so several complete setups can be kept on a PC. Single effects are one-effect chains, so the firmware no longer decides which effects are offered; the five compounds become an example configuration. Decided in December 2026:
+
+- Chains are set up before playing: an upload is followed by a restart, which builds the configuration. Switching between chains and presets never builds or clears anything (see the buffer item below), since a song can change tone mid-way.
+- Presets are part of the configuration. A configuration with presets replaces the pedal's presets; one without leaves them as they are.
+
+- [ ] Drag and drop editor that works with mouse and touch (DaisyControl).
+- [ ] A built-in default configuration: today's single effects and the five factory chains, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository.
+- [ ] Upload a configuration in pages into a second copy in flash, check it, then switch to it and restart once. An interrupted or refused upload leaves the previous configuration working. The reserved area has 380 KiB free below the presets.
+- [ ] Download the current configuration, with its presets, so presets saved on the pedal can be kept in a file.
 - [ ] Allow the same effect more than once in a chain, with at least 3 delays.
 - [ ] Size the delay pool from the memory budget. Today 8 stereo pairs of 4 s (about 1.5 MB each, 12.3 MB in all) out of 64 MB of SDRAM, with 15.6 MB used, so roughly 31 more pairs would fit before the other per-instance buffers. Choose the count with them and a margin (24-32 pairs, say), or a shorter maximum time per pair (2 s doubles the count) after checking the longest times the factory chains use.
 - [ ] Give every effect instance its own buffers from startup, so switching sets up nothing: the reverb, 12-string, slapback and mod delay as well as the delays. Measured (December 2026, [architecture](docs/design/architecture.md#ownership-and-shared-state)): most switches pass audio dry for under 25 us, but the reverb's and 12-string's clear on selection take 0.4 and 1.3 ms, and Mysterious 1.7 ms. Claiming delay buffers on selection instead was rejected: clearing a 1.5 MB pair would take several milliseconds.
-- [ ] Report limits clearly and fall back safely if a chain cannot be built.
-- [ ] Keep user chains working across firmware updates.
+- [ ] Report limits clearly and fall back safely: a configuration that does not fit is refused and the previous one kept; a chain that cannot be built is listed as invalid and passes audio through.
+- [ ] Keep configurations working across firmware updates.
+- [ ] Edit child parameters from the app: those no mapping or fixed value sets as ordinary parameters saved in presets; fixed values and mapped parameters by editing the chain.
 
 ##### Capacity limits
 
-The pedal reports a cost table and its limits; the app totals them and warns before upload. The firmware checks again when building.
+Every effect of every chain is built at startup, so the heap and external RAM must hold the whole configuration at once; CPU is per chain, since only the selected chain runs. The pedal reports a cost table and its limits; the app totals them and warns before upload. The firmware checks again when building.
 
 - [ ] Maximum instances per effect type. Today: 8 stereo delay pairs, 1 reverb; slapback, mod delay and the 12-string pitch shifter each use one shared buffer, so allow only one of each per chain until each instance has its own.
 - [ ] External RAM and heap bytes per instance, tracked separately. Check heap headroom (the linker script suggests 256 KB; each chorus holds about 64 KB).
@@ -145,7 +152,7 @@ Controls have two layers. The app can edit every parameter in a chain. The pedal
 ### Open questions
 
 - How the amp build's specifics (mono FX loop, cab simulator) appear in the app.
-- Whether user chains must survive firmware updates, or may be cleared like presets.
+- Whether configurations must survive firmware updates. Proposed: yes. A configuration names only effect type keys and parameter IDs, which keep their meaning; a chain using an effect a later firmware no longer has is listed as invalid.
 
 ### First task
 
