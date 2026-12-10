@@ -6,8 +6,10 @@
 #include <cstdio>
 #include <cstring>
 
+#include "core/link/log.h"
 #include "core/link/pages.h"
 #include "effects/effect.h"
+#include "effects/innerparameters.h"
 #include "parameters/effectparameter.h"
 
 using namespace perspective;
@@ -38,6 +40,21 @@ bool Same(float a, float b, const EffectParameter* p) {
     return std::fabs(a - b) <= 1e-6f * (p->GetMax() - p->GetMin());
 }
 
+// Whether a parameter's value differs from what the sound sets it to: its
+// saved value, or its default
+bool Differs(const config::Sound& sound, uint8_t node, const EffectParameter* p) {
+    float saved = p->GetDefault();
+    for (const config::SoundValue& v : sound.values) {
+        if (v.node == node && v.id == p->GetId()) {
+            saved = v.value;
+            break;
+        }
+    }
+    // As applied: the parameter clamps what it is given
+    saved = saved < p->GetMin() ? p->GetMin() : saved > p->GetMax() ? p->GetMax() : saved;
+    return !Same(p->GetValue(), saved, p);
+}
+
 } // namespace
 
 int perspective::FindChainForSound(const config::Sound& sound, const std::vector<Effect*>& effects) {
@@ -55,7 +72,7 @@ bool perspective::SoundIsPlayable(const config::Sound& sound, const std::vector<
     return sound.values.empty() || effects[index]->GetSchemaVersion() == sound.schemaVersion;
 }
 
-void perspective::CaptureSound(Effect* effect, config::Sound& sound) {
+size_t perspective::CaptureSound(Effect* effect, config::Sound& sound) {
     std::strncpy(sound.chain, effect->GetTypeKey(), config::kKeyLen - 1);
     sound.chain[config::kKeyLen - 1] = '\0';
     sound.schemaVersion = effect->GetSchemaVersion();
@@ -65,6 +82,22 @@ void perspective::CaptureSound(Effect* effect, config::Sound& sound) {
         if (!p || p->IsInternal()) continue;
         sound.values.push_back({0, p->GetId(), p->GetValue()});
     }
+    // A chain's editable inner parameters, only where changed: most stay at
+    // their defaults, and a sound holds at most kMaxValues
+    size_t dropped = 0;
+    ForEachInnerParameter(effect, [&](uint8_t node, EffectParameter* p) {
+        if (Same(p->GetValue(), p->GetDefault(), p)) return;
+        if (sound.values.size() < config::kMaxValues) {
+            sound.values.push_back({node, p->GetId(), p->GetValue()});
+        } else {
+            dropped++;
+        }
+    });
+    if (dropped > 0) {
+        logging::Warn("Sound %s: %u changed inner values not saved; a sound holds %u", sound.chain,
+                      static_cast<unsigned>(dropped), static_cast<unsigned>(config::kMaxValues));
+    }
+    return dropped;
 }
 
 void perspective::ApplySound(const config::Sound& sound, Effect* effect) {
@@ -79,18 +112,13 @@ bool perspective::SoundDiffers(const config::Sound& sound, Effect* effect, const
     for (size_t i = 0; i < effect->GetParameterCount(); i++) {
         EffectParameter* p = effect->GetParameter(i);
         if (!p || p->IsInternal() || p == ignore) continue;
-        float saved = p->GetDefault();
-        for (const config::SoundValue& v : sound.values) {
-            if (v.node == 0 && v.id == p->GetId()) {
-                saved = v.value;
-                break;
-            }
-        }
-        // As applied: the parameter clamps what it is given
-        saved = saved < p->GetMin() ? p->GetMin() : saved > p->GetMax() ? p->GetMax() : saved;
-        if (!Same(p->GetValue(), saved, p)) return true;
+        if (Differs(sound, 0, p)) return true;
     }
-    return false;
+    bool differs = false;
+    ForEachInnerParameter(effect, [&](uint8_t node, EffectParameter* p) {
+        if (!differs && p != ignore && Differs(sound, node, p)) differs = true;
+    });
+    return differs;
 }
 
 const char* perspective::SoundDisplayName(const config::Sound& sound, const std::vector<Effect*>& effects) {

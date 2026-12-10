@@ -27,9 +27,12 @@ int FindChainForSound(const config::Sound& sound, const std::vector<Effect*>& ef
 // cannot be applied shows as invalid and passes audio through.
 bool SoundIsPlayable(const config::Sound& sound, const std::vector<Effect*>& effects);
 
-// Stores the effect's current values (all but internal parameters) in the
-// sound, with its chain key and schema version; name and flags are kept
-void CaptureSound(Effect* effect, config::Sound& sound);
+// Stores the effect's current values in the sound, with its chain key and
+// schema version; name and flags are kept. Every parameter of node 0 but
+// internal ones, then a chain's editable inner parameters
+// (effects/innerparameters.h) that differ from their defaults, while the
+// sound has room. Returns how many inner values did not fit, which it logs.
+size_t CaptureSound(Effect* effect, config::Sound& sound);
 
 // Sets every parameter to its default, then the sound's values, as a preset
 // is applied (ApplyPresetValues()). The caller runs Update().

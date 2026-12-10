@@ -126,6 +126,14 @@ public:
     void SetInternal(bool internal);
     bool IsInternal() const;
 
+    // An inner parameter belongs to an effect inside a chain. The chain marks
+    // it editable when it builds, unless it sets it itself (a fixed value, a
+    // mapping or tap tempo): then sounds save it and the control app sets it
+    // (effects/innerparameters.h). Not editable by default, as a compound
+    // sets its children's parameters.
+    void SetInnerEditable(bool editable) { innerEditable_ = editable; }
+    bool IsInnerEditable() const { return innerEditable_; }
+
     // ---- Control binding ----
     // Exactly one of these applies per parameter; effects call the one that
     // matches the physical control they want to drive this parameter with.
@@ -174,6 +182,7 @@ protected:
     MacroRole macroRole_;
     bool macroPrimary_;
     bool internal_ = false;
+    bool innerEditable_ = false;
 
     ControlBinding controlBinding_;
     int controlIndex_;

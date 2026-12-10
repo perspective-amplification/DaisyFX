@@ -8,7 +8,7 @@ Sources: `sounds.h/.cpp`, the sound functions in `perspective.cpp` (`LoadSounds(
 
 A sound is a chain with the values to apply to it: the same record as a sound in a [configuration](configurations.md) (`config::Sound`), with a chain key, a name, flags, the chain's schema version and up to 64 (node, parameter ID, value) entries. The pedal steps through one list of up to 64 sounds. It replaces the effect mode, the preset mode and the 16 preset slots of earlier firmware.
 
-A sound saved from the pedal stores every parameter of its chain except internal ones, as a preset did. A sound with no values, as in the built-in configuration, plays the chain at its defaults.
+A sound saved from the pedal stores every parameter of its chain except internal ones, as a preset did, and then the chain's editable inner parameters ([chains](chains.md#inner-parameters)) that differ from their defaults, while it has room (`CaptureSound()`; any left out are logged). Applying a sound sets each editable inner parameter to its saved value or its default, so one sound's inner settings do not carry into the next. A sound with no values, as in the built-in configuration, plays the chain at its defaults.
 
 ## Startup
 

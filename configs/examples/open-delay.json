@@ -1,0 +1,62 @@
+{
+  "name": "Open Delay",
+  "note": "For trying inner parameters (protocol version 9): a chain whose delay and reverb settings are edited from the test page's live panel and saved in sounds. Compile with python tools/chains/chainc.py --config configs/examples/open-delay.json --out open-delay.bin and upload the file from tools/link-test.",
+  "chains": [
+    {
+      "chain": {
+        "key": "open_delay",
+        "name": "Open Delay",
+        "schema": 1,
+        "note": "A delay then a reverb, with one control: K1 sets the delay time. Everything else in the delay and the reverb is left to the control app, as inner parameters a sound saves.",
+        "tree": {
+          "series": [
+            {
+              "effect": "delay",
+              "as": "delay"
+            },
+            {
+              "effect": "reverb",
+              "as": "verb"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Time",
+            "min": 50,
+            "max": 1000,
+            "default": 350,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "delay",
+                "id": 3,
+                "note": "Time, ms"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "effect": "delay"
+    }
+  ],
+  "sounds": [
+    {
+      "chain": "open_delay",
+      "name": "Open A"
+    },
+    {
+      "chain": "open_delay",
+      "name": "Open B"
+    },
+    {
+      "chain": "delay"
+    }
+  ]
+}

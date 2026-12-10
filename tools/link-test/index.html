@@ -155,7 +155,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 8;
+const PROTOCOL_VERSION = 9;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -915,7 +915,7 @@ async function applyState(s) {
   } else if (s.effect !== NONE) {
     for (const v of await getValues(s.effect)) showValue(v.node, v.id, v.value);
   }
-  for (const c of live.controls.values()) c.input.disabled = !(s.mode === 0 && c.p.node === 0);
+  for (const c of live.controls.values()) c.input.disabled = !(s.mode === 0 && editable(c.p));
 }
 
 function showValue(node, id, value) {
@@ -942,9 +942,13 @@ async function buildEditor(index) {
   }
 }
 
+// The effect's own parameters, and a chain's inner ones it does not set
+// (protocol version 9: only those are flagged derived)
+function editable(p) { return p.node === 0 || (p.flags & 1) === 0; }
+
 function makeControl(effectIndex, p) {
   const row = document.createElement("div");
-  row.className = p.node === 0 ? "prm" : "prm derived";
+  row.className = editable(p) ? "prm" : "prm derived";
   const label = document.createElement("span");
   label.textContent = p.plain;
   label.title = `#${p.id}, shown as "${p.name}"`;

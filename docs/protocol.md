@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **8**.
+Protocol version: **9**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -250,7 +250,7 @@ Parameter record (tag 2):
 
 Values are IEEE 754 single-precision floats, little-endian. Enum values are the option index (0 to count - 1); integer values are whole numbers.
 
-A derived parameter belongs to a child of a compound effect. The compound sets it from its own parameters, so it is shown for information only.
+A derived parameter belongs to an effect inside a compound, and the compound sets it, so it is shown for information only. Inside a chain, from protocol version 9, only the parameters the chain sets are derived: targets of its fixed values and mappings (a conditional mapping included) and each tempo effect's tempo, which tap tempo sets. The chain's other inner parameters are not derived: the app can set them with `SET_PARAMETER` and sounds save them ([chain inner parameters](design/chains.md#inner-parameters)). Before version 9 every parameter of a node other than 0 was derived.
 
 Request again with `start + count` until it equals `total`. A record never spans messages.
 
@@ -375,11 +375,11 @@ When the effect index in a `STATE` notification changes, the app should read the
 | Field | Type | Notes |
 | --- | --- | --- |
 | effect index | u8 | Must be the current effect |
-| node | u8 | Must be 0 |
+| node | u8 | 0, or an inner node whose parameter is not derived (protocol version 9) |
 | parameter ID | u8 | |
 | value | f32 | As in `VALUES`: an enum's option index, a time in milliseconds |
 
-Allowed only while playing a valid sound with the sound menu closed (before sounds: in effect mode only); `BAD_STATE` otherwise, or if the effect is not the current one. The edit changes the current sound live, as a knob does; the pedal's title then shows `*`. An unknown node or ID, or a value that is not finite, gets `BAD_PAYLOAD`. A parameter of a node other than 0 gets `NOT_SUPPORTED`: its compound sets it and would overwrite the change.
+Allowed only while playing a valid sound with the sound menu closed (before sounds: in effect mode only); `BAD_STATE` otherwise, or if the effect is not the current one. The edit changes the current sound live, as a knob does; the pedal's title then shows `*`. An unknown node or ID, or a value that is not finite, gets `BAD_PAYLOAD`. A derived parameter gets `NOT_SUPPORTED`: its chain sets it and would overwrite the change. An inner parameter that is not derived (protocol version 9) is set live and marks the sound edited, but is not shown on the pedal's display and has no knob there.
 
 The pedal clamps the value to the parameter's range and rounds enum and integer values, then replies `VALUES_CHANGED` with the value it applied. It does not send a notification for that parameter as well, but may send them for others the change affects, such as a compound's children.
 
@@ -443,7 +443,7 @@ Each sound:
 | schema version | u16 | The chain's schema version when its values were saved |
 | value count | u8 | Up to 64; then each value: node u8, parameter ID u8, value f32 |
 
-A parameter the sound does not mention takes its default. Only node 0 is used. A sound with no values plays the chain at its defaults and fits any schema version. The longest list is 27,394 bytes.
+A parameter the sound does not mention takes its default. Node 0's parameters are the chain's own; from protocol version 9 a sound can also hold a chain's inner parameters that are not derived (nodes 1 and later), and a sound saved on the pedal holds those that differ from their defaults. Applying a sound sets each of them to its saved value or its default. A sound with no values plays the chain at its defaults and fits any schema version. The longest list is 27,394 bytes.
 
 ### `GET_SOUNDS` (0x15) and `SOUNDS` (0x96)
 
@@ -477,7 +477,7 @@ A sound whose chain the pedal does not build, or whose values were saved with an
 
 Replaces the whole list. Send the record in pages, in order, from start 0; the pedal replies `ACK` to each. A page starting at 0 begins a new list and discards one in progress. A page that does not continue the list in progress, or would pass `total`, gets `BAD_PAYLOAD` and discards it.
 
-When the last page arrives, the pedal decodes and checks the list. It refuses, with `BAD_PAYLOAD`, a malformed record, an empty list, or a sound whose chain is built with the same schema version but whose values do not fit it (an unknown or repeated ID, a node other than 0, or a value that is not finite, outside the parameter's range, or not whole for an enum or integer). A sound on a chain the pedal does not build, or with another schema version, is accepted and kept as invalid, so a backup restores after a firmware update that changed one chain. It refuses with `BAD_STATE` in the tuner, in settings and while the sound menu is open.
+When the last page arrives, the pedal decodes and checks the list. It refuses, with `BAD_PAYLOAD`, a malformed record, an empty list, or a sound whose chain is built with the same schema version but whose values do not fit it (an unknown or repeated ID, an unknown node, a derived inner parameter, or a value that is not finite, outside the parameter's range, or not whole for an enum or integer). A sound on a chain the pedal does not build, or with another schema version, is accepted and kept as invalid, so a backup restores after a firmware update that changed one chain. It refuses with `BAD_STATE` in the tuner, in settings and while the sound menu is open.
 
 Otherwise the pedal writes the list to flash, with audio passing through dry, and replies `ACK` once it is stored (allow 5 seconds; see [Connection](#connection)). If the write fails, it keeps the previous list and replies `STORAGE_FAILED`. It then selects the sound at the same position, or the last one if the list is shorter; edits to the current sound are dropped.
 
@@ -673,6 +673,7 @@ The protocol version increases when a change would break an existing app or firm
 | 3 | Editing and notifications `0x20`-`0x24`, `VALUES_CHANGED`, error `BAD_STATE` |
 | 4 | Presets `0x30`-`0x32`, `PRESET`, error `STORAGE_FAILED` |
 | 5 | `GET_CHAIN` and `CHAIN`; `EFFECT_LIST` chain flag; a length byte in each `EFFECT_DESCRIPTION` record; the log level returns to info when the app is gone. Clarified: connection timing, one request at a time, USB IDs, control indices |
+| 9 | A chain's inner parameters that it does not set are editable: not flagged derived, set by `SET_PARAMETER`, saved in sounds and accepted by `PUT_SOUNDS` |
 | 8 | `GET_LIMITS`, `LIMITS`, `GET_COSTS` and `COSTS`: what a configuration can hold and what each effect type and chain costs |
 | 7 | `GET_CONFIGURATION`, `CONFIGURATION` and `PUT_CONFIGURATION`: the configuration is read and replaced, and the pedal restarts to build it |
 | 6 | Sounds replace effect and preset modes: `GET_SOUNDS`, `SOUNDS`, `PUT_SOUNDS`, `SELECT_SOUND`, `SAVE_SOUND`; `STATE` reports the sound index, the edited flag and the sound count; `LOAD_PRESET` and the preset messages `0x30`-`0x32` reply `NOT_SUPPORTED` |
