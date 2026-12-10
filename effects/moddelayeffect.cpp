@@ -15,9 +15,9 @@ using namespace daisysp;
 // Epsilon for delay time comparison (0.5 samples is imperceptible)
 static constexpr float DELAY_EPSILON = 0.5f;
 
-// Each mod delay has its own pair of delay lines (about 1.5 MB), claimed at
-// Init() and kept. Before, every mod delay shared one pair.
-constexpr size_t MAX_DELAY = 48000 * 4; // 4 seconds max delay at 48kHz
+// Each mod delay has its own pair of 2 s delay lines (768 KB), claimed at
+// Init() and kept. Its modulated time is clamped to 2 s.
+constexpr size_t MAX_DELAY = TempoEffect::kMaxDelaySamples;
 struct ModDelayEffect::Lines {
     DelayLine<float, MAX_DELAY> left;
     DelayLine<float, MAX_DELAY> right;
@@ -203,8 +203,8 @@ void ModDelayEffect::ProcessStereo(const float* inL, const float* inR, float* ou
             
             float modulatedTimeL = effectiveDelayTime + (lfoValueL * modDepth * 0.001f); // modDepth in ms
             float modulatedTimeR = effectiveDelayTime + (lfoValueR * modDepth * 0.001f);
-            modulatedTimeL = fclamp(modulatedTimeL, 0.001f, 2.0f);
-            modulatedTimeR = fclamp(modulatedTimeR, 0.001f, 2.0f);
+            modulatedTimeL = fclamp(modulatedTimeL, 0.001f, kMaxDelaySeconds);
+            modulatedTimeR = fclamp(modulatedTimeR, 0.001f, kMaxDelaySeconds);
             
             lines_->left.SetDelay(sampleRate_ * modulatedTimeL);
             lines_->right.SetDelay(sampleRate_ * modulatedTimeR);

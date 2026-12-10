@@ -10,8 +10,11 @@ using namespace daisysp;
 
 namespace perspective {
 
-constexpr size_t MAX_DELAY = 48000 * 4; // 4 seconds max delay at 48kHz
-constexpr size_t MAX_DELAY_INSTANCES = 8; // Maximum number of DelayEffect instances
+// Each delay claims a left/right pair of 2 s lines (768 KB) at Init() and
+// keeps it. 32 pairs take 24.6 MB of the 64 MB of SDRAM: a whole
+// configuration's delays (docs/design/audio-and-effects.md).
+constexpr size_t MAX_DELAY = TempoEffect::kMaxDelaySamples;
+constexpr size_t MAX_DELAY_INSTANCES = 32; // Maximum number of DelayEffect instances
 
 class DelayEffect : public TempoEffect {
 public:

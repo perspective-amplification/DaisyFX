@@ -72,13 +72,13 @@ Large buffers live in static SDRAM pools. Each instance claims its own during `I
 
 | Pool | Instances | Each | Total |
 | --- | --- | --- | --- |
-| Delay (4 s stereo) | 8 | 1.5 MB | 12.3 MB |
+| Delay (2 s stereo) | 32 | 768 KB | 24.6 MB |
 | Reverb | 4 | 396 KB | 1.6 MB |
 | 12-string pitch shifter | 4 | 128 KB | 512 KB |
 | Slapback (1 s stereo) | 4 | 384 KB | 1.5 MB |
-| Mod delay (4 s stereo) | 2 | 1.5 MB | 3.1 MB |
+| Mod delay (2 s stereo) | 2 | 768 KB | 1.5 MB |
 
-The counts are provisional, to be set from the configuration memory budget ([roadmap](../../roadmap.md) phase 7). The build uses 19.9 MB of the 64 MB of SDRAM.
+The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 30.7 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
 
 Because nothing is cleared on selection, an effect selected again resumes from what its buffers held when it was left: the rest of a delay's repeats or a reverb's tail. Delays always behaved this way; the reverb and 12-string did not before December 2026, when they were cleared on each selection.
 

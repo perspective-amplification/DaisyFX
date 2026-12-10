@@ -74,7 +74,8 @@ float TempoEffect::CalculateDelayTimeFromTempo() {
         ratio = parameters_[ratioParamIndex_]->GetValue();
     }
     // A beat is a quarter note: 60 s / BPM
-    return (60.0f / bpm) * GetSubdivisionMultiplier() * ratio;
+    float seconds = (60.0f / bpm) * GetSubdivisionMultiplier() * ratio;
+    return seconds < kMaxDelaySeconds ? seconds : kMaxDelaySeconds;
 }
 
 void TempoEffect::OnPresetApplied(const PresetData& preset) {
