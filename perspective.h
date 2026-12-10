@@ -18,6 +18,7 @@
 #include "core/describe/description.h"
 #include "core/storage/qspiflash.h"
 #include "core/storage/slotstore.h"
+#include "effects/effectcost.h"
 
 #include <vector>
 
@@ -133,6 +134,10 @@ protected:
     void ResetTiming();
     // Logs how long a switch passed audio through dry, from its start tick
     void LogSwitchTiming(const char* what, uint32_t startTick);
+    // Times each effect on blocks of silence at startup, before audio starts
+    void MeasureEffectCosts();
+    // Logs what each effect costs, a line at a time, once the log level is Debug
+    void LogEffectCosts();
 
     Hardware hardware;
     Effect* currentEffect_ = nullptr;
@@ -230,6 +235,11 @@ protected:
     uint32_t updateMaxTicks_ = 0;
     volatile uint32_t callbackMaxTicks_ = 0;
     volatile uint32_t blockSize_ = 0;
+
+    // What each effect in effects_ costs, in the same order, measured at startup
+    std::vector<EffectCost> effectCosts_;
+    size_t costLogLine_ = 0;  // Next line LogEffectCosts() writes; 0 is the summary
+    uint32_t costLogLastMs_ = 0;
 };
 
 } // namespace perspective

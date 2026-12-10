@@ -33,8 +33,18 @@ TwelveStringEffect::TwelveStringEffect()
 {
 }
 
+// The chorus buffers (32 KB) are in external RAM too: as members they were
+// on the heap, which is nearly full (docs/design/audio-and-effects.md)
+struct TwelveStringChorusLines {
+    float left[TwelveStringEffect::kChorusBufferSize];
+    float right[TwelveStringEffect::kChorusBufferSize];
+};
+static TwelveStringChorusLines DSY_SDRAM_BSS g_chorusStorage[kPitchShifterInstances];
+static InstancePool<TwelveStringChorusLines, kPitchShifterInstances> g_chorusPool(g_chorusStorage);
+
 TwelveStringEffect::~TwelveStringEffect() {
     if (pitchShifter_) g_pitchShifterPool.Release(pitchShifter_);
+    if (chorusBufferL_) g_chorusPool.Release(reinterpret_cast<TwelveStringChorusLines*>(chorusBufferL_));
 }
 
 void TwelveStringEffect::Init(float sampleRate) {
@@ -55,9 +65,13 @@ void TwelveStringEffect::Init(float sampleRate) {
                        static_cast<unsigned>(kPitchShifterInstances));
     }
 
-    for (int i = 0; i < kChorusBufferSize; ++i) {
-        chorusBufferL_[i] = 0.0f;
-        chorusBufferR_[i] = 0.0f;
+    // Zeroed by Claim()
+    if (TwelveStringChorusLines* lines = g_chorusPool.Claim()) {
+        chorusBufferL_ = lines->left;
+        chorusBufferR_ = lines->right;
+    } else {
+        logging::Error("12 String: all %u chorus buffers are in use; this one passes audio through",
+                       static_cast<unsigned>(kPitchShifterInstances));
     }
 
     // K1: Octave mix — how much of the +12 layer to blend in
@@ -131,7 +145,7 @@ void TwelveStringEffect::Process(const float* in, float* out, size_t size) {
 
 void TwelveStringEffect::ProcessStereo(const float* inL, const float* inR,
                                        float* outL, float* outR, size_t size) {
-    if (!enabled_ || !pitchShifter_) {
+    if (!enabled_ || !pitchShifter_ || !chorusBufferL_) {
         for (size_t i = 0; i < size; ++i) {
             outL[i] = inL[i];
             outR[i] = inR[i];

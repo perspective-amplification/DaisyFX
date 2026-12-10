@@ -10,6 +10,9 @@ namespace perspective {
 
 class TwelveStringEffect : public Effect {
 public:
+    // Buffer length, in samples; the buffers are in external RAM
+    static constexpr int kChorusBufferSize = 4096;
+
     TwelveStringEffect();
     ~TwelveStringEffect() override;
 
@@ -31,9 +34,10 @@ private:
     daisysp::PitchShifter* pitchShifter_;
 
     // Chorus detuning buffers
-    static constexpr int kChorusBufferSize = 4096;
-    float chorusBufferL_[kChorusBufferSize];
-    float chorusBufferR_[kChorusBufferSize];
+    // Own left and right buffers in external RAM, claimed in Init();
+    // nullptr if none was free
+    float* chorusBufferL_ = nullptr;
+    float* chorusBufferR_ = nullptr;
     int   writeIndex_;
 
     float lfoPhaseL_;  // 0.0 - 1.0
