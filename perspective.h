@@ -131,6 +131,8 @@ protected:
 
     // Timing of Update() and the audio callback, logged at debug level
     void ResetTiming();
+    // Logs how long a switch passed audio through dry, from its start tick
+    void LogSwitchTiming(const char* what, uint32_t startTick);
 
     Hardware hardware;
     Effect* currentEffect_ = nullptr;

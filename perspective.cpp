@@ -977,6 +977,7 @@ void Perspective::SetCurrentEffect(size_t index) {
     }
 
     switchingEffect_ = true;
+    const uint32_t switchStart = System::GetTick();
 
     Effect* nextEffect = effects_[index];
 
@@ -996,6 +997,7 @@ void Perspective::SetCurrentEffect(size_t index) {
     currentEffectIndex_ = index;
     currentEffect_ = nextEffect;
     switchingEffect_ = false;
+    LogSwitchTiming("effect", switchStart);
 
     ResetTiming();
     ArmKnobPickup();
@@ -1129,6 +1131,22 @@ void Perspective::UpdateCurrentEffect() {
                        currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsed / ticksPerUs_),
                        static_cast<unsigned long>(callbackMaxTicks_ / ticksPerUs_), blockUs);
     }
+}
+
+// The time from switchingEffect_ being set to it being cleared: the audio
+// callback passes the input through dry for all of it. Deselecting the old
+// effect, selecting the new one (which may claim and clear a shared buffer,
+// as the reverb does), applying a preset's values and the first Update() are
+// all inside it. Logged for every switch, with the block period: a switch
+// shorter than a block may not reach the callback at all.
+void Perspective::LogSwitchTiming(const char* what, uint32_t startTick) {
+    uint32_t elapsed = System::GetTick() - startTick;
+    if (!currentEffect_) return;
+    float sampleRate = hardware.AudioSampleRate();
+    unsigned long blockUs = sampleRate > 0.0f
+        ? static_cast<unsigned long>(blockSize_ * 1000000.0f / sampleRate) : 0;
+    logging::Debug("Timing: %s switch to %s %lu us dry; block %lu us", what,
+                   currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsed / ticksPerUs_), blockUs);
 }
 
 // Each effect gets its own maxima
@@ -1441,6 +1459,7 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     
     // Switch to the preset's effect
     switchingEffect_ = true;
+    const uint32_t switchStart = System::GetTick();
     
     Effect* presetEffect = effects_[effectIndex];
     if (currentEffect_) {
@@ -1457,6 +1476,7 @@ void Perspective::LoadPresetAtIndex(size_t slot) {
     currentEffectIndex_ = static_cast<size_t>(effectIndex);
     currentEffect_ = presetEffect;
     switchingEffect_ = false;
+    LogSwitchTiming("preset", switchStart);
 
     ResetTiming();
     ArmKnobPickup();
