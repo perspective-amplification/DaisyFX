@@ -41,7 +41,7 @@ The host tests (`tests/host/configtests.cpp`) decode the default, encode it back
 
 ## Startup
 
-`Perspective::LoadEffects()` first builds one of each effect type in turn, times it and deletes it (`MeasurePrimitiveCosts()`), so `GET_COSTS` can report every type's cost whatever the configuration holds. It then builds the stored configuration if there is one, through `BuildConfiguration()`. If it cannot be built in full, it builds the copy stored before it, then the built-in one (below). For each:
+`Perspective::LoadEffects()` hands the building to `EffectBuilder::Build()` (`pedal/effectbuilder.*`), which owns the effects and their costs. It first builds one of each effect type in turn, times it and deletes it (`MeasurePrimitiveCosts()`), so `GET_COSTS` can report every type's cost whatever the configuration holds. It then builds the stored configuration if there is one, through `BuildConfiguration()`. If it cannot be built in full, it builds the copy stored before it, then the built-in one (below). For each:
 
 1. Decodes the record. The built-in one cannot fail in a released build; if it did, the pedal would start with no effects and log the error. For a stored one, checks it fits (`ConfigurationFits()`, as for an upload).
 2. Builds each chain in order (`PopulateEffects()`): a single effect through `CreatePrimitiveEffect()`, a chain through `CreateChain()`. An unknown effect or a chain record that does not decode is left out, with an error. A chain that decodes but cannot be built is listed, passes audio through and shows the fault. No more are built once less than 32 KB of heap is free.

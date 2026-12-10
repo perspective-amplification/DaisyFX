@@ -15,7 +15,7 @@ namespace perspective {
 namespace limits {
 
 // CPU, in per mille of a block: a chain at or over the warning is logged,
-// one at or over the refusal is left out (Perspective::ApplyCpuLimits()).
+// one at or over the refusal is left out (EffectBuilder::ApplyCpuLimits()).
 // Starting values, to be tuned on hardware.
 constexpr uint16_t kWarnPerMille = 700;
 constexpr uint16_t kRefusePerMille = 850;

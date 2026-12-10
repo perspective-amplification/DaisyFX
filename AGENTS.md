@@ -50,7 +50,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Hardware, pins, display, input polling | `hardware.h/.cpp`, `hardware_pins.h`, `controls.h` |
 | Events, knobs, switches, encoders | `ui/` |
 | Effect contracts, registration, composition | `effects/effect.*`, `effects/effectfactory.h`, `effects/primitivefactory.*`, `effects/compoundeffect.*` |
-| Configurations: record, built-in default, upload, limits | `core/config/`, `configs/default.json`, `Perspective::LoadEffects()`, `ConfigurationFits()` in `effects/primitivefactory.*`, `configlimits.h/.cpp` |
+| Configurations: record, built-in default, upload, limits | `core/config/`, `configs/default.json`, `pedal/effectbuilder.*`, `ConfigurationFits()` in `effects/primitivefactory.*`, `configlimits.h/.cpp` |
 | Chains: record, blocks, factory chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `chains/`, `tools/chains/chainc.py` |
 | Parameter semantics | `parameters/` |
 | Sounds: applying, checking, capturing | `sounds.h/.cpp` |

@@ -124,7 +124,7 @@ void Perspective::Exec() {
         ServiceSettingsWrite();
 
         // Control link: runs in every mode, including the tuner.
-        LogEffectCosts();
+        builder_.LogCosts();
         ServiceAppSync();
         hardware.ServiceLink();
 
@@ -139,10 +139,6 @@ void Perspective::Exec() {
 // ServiceLink(), like the UI, so it can read effects and parameters directly.
 
 namespace {
-
-// The stored configuration the effects were built from: their chain
-// entries point into it, so it lives as long as they do
-uint8_t DSY_SDRAM_BSS g_configRecord[PedalStore::kMaxConfigBytes];
 
 uint16_t ReadU16(const uint8_t* p) {
     return static_cast<uint16_t>(p[0] | (p[1] << 8));
@@ -868,53 +864,10 @@ bool Perspective::CanEnterVolumeMode() const {
         && !currentEffect_->UsesExpressionPedal();
 }
 
-namespace {
-
-// The heap is RAM_D2 from the end symbol (STM32H750IB_sram.lds); nothing
-// stops it growing past the end of that RAM, so watch the headroom
-constexpr size_t kHeapRegionBytes = 256 * 1024;
-
-// Never allocated from the system, plus freed blocks
-size_t HeapFreeBytes() {
-    struct mallinfo info = mallinfo();
-    size_t arena = static_cast<size_t>(info.arena);
-    size_t unused = arena < kHeapRegionBytes ? kHeapRegionBytes - arena : 0;
-    return unused + static_cast<size_t>(info.fordblks);
-}
-
-} // namespace
-
 void Perspective::LoadEffects() {
     float sampleRate = hardware.AudioSampleRate();
-    // The stored configuration, then the copy before it, then the built-in
-    // one: a stored configuration that cannot be built in full is not used
-    MeasurePrimitiveCosts();
-    size_t len = 0;
-    if (store_.LoadConfiguration(g_configRecord, len) == PedalStore::LoadResult::Loaded) {
-        if (BuildConfiguration(g_configRecord, len, "stored", true)) {
-            configSource_ = ConfigSource::Stored;
-        } else if (store_.LoadPreviousConfiguration(g_configRecord, len) == PedalStore::LoadResult::Loaded
-                   && BuildConfiguration(g_configRecord, len, "previous", true)) {
-            configSource_ = ConfigSource::PreviousAfterRefusal;
-            logging::Warn("Configuration: using the one stored before");
-        } else {
-            configSource_ = ConfigSource::BuiltInAfterRefusal;
-            logging::Warn("Configuration: using the built-in one");
-        }
-    }
-    if (configSource_ == ConfigSource::BuiltIn || configSource_ == ConfigSource::BuiltInAfterRefusal) {
-        // The host tests decode and build it, so a failure means a broken build
-        BuildConfiguration(kDefaultConfiguration, sizeof(kDefaultConfiguration), "built-in", false);
-    }
-    primitiveUses_.assign(PrimitiveCount(), 0);
-    {
-        std::vector<size_t> uses(PrimitiveCount());
-        char why[64];
-        if (CountPrimitiveUses(configuration_, uses.data(), why, sizeof(why))) {
-            for (size_t t = 0; t < uses.size(); t++) primitiveUses_[t] = static_cast<uint8_t>(uses[t] < 0xFF ? uses[t] : 0xFF);
-        }
-    }
-    CheckSounds();
+    // The configuration's effects, with what they cost (pedal/effectbuilder.h)
+    builder_.Build(ticksPerUs_);
     
     // Initialize tuner separately (not part of effects list)
     tunerEffect_ = new TunerEffect();
@@ -1101,210 +1054,6 @@ void Perspective::LogSwitchTiming(const char* what, uint32_t startTick) {
         ? static_cast<unsigned long>(blockSize_ * 1000000.0f / sampleRate) : 0;
     logging::Debug("Timing: %s switch to %s %lu us dry; block %lu us", what,
                    currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsed / ticksPerUs_), blockUs);
-}
-
-void Perspective::MeasureCost(Effect* effect, EffectCost& cost) {
-    // libDaisy's default block: 48 samples, 1 ms at 48 kHz
-    constexpr size_t kBlock  = 48;
-    constexpr int    kBlocks = 16;
-    static float silence[kBlock] = {};
-    static float outL[kBlock];
-#if !defined(PERSPECTIVE_PLATFORM_AMP)
-    static float outR[kBlock];
-#endif
-
-    // Longest block of kBlocks, after one to warm the caches. Silence leaves
-    // every buffer as Init() left it, so nothing is heard later; an effect
-    // that does more work on a signal (an open gate) can cost more in play,
-    // which the Update() timing line's callback maximum shows.
-    auto longestBlock = [&](Effect* effect) {
-        uint32_t longest = 0;
-        for (int b = 0; b <= kBlocks; ++b) {
-            uint32_t start = System::GetTick();
-#if defined(PERSPECTIVE_PLATFORM_AMP)
-            effect->Process(silence, outL, kBlock);
-#else
-            effect->ProcessStereo(silence, silence, outL, outR, kBlock);
-#endif
-            uint32_t elapsed = System::GetTick() - start;
-            if (b > 0 && elapsed > longest) longest = elapsed;
-        }
-        return longest;
-    };
-
-    static std::vector<float> saved;
-    {
-        effect->OnSelected();
-        cost.defaultTicks = longestBlock(effect);
-
-        // Every parameter at its maximum (an enum at its last option), then
-        // back to what it was
-        size_t count = effect->GetParameterCount();
-        saved.assign(count, 0.0f);
-        for (size_t p = 0; p < count; ++p) {
-            EffectParameter* param = effect->GetParameter(p);
-            saved[p] = param->GetValue();
-            param->SetValue(param->GetMax());
-        }
-        effect->Update();
-        cost.maxTicks = longestBlock(effect);
-        for (size_t p = 0; p < count; ++p) {
-            effect->GetParameter(p)->SetValue(saved[p]);
-        }
-        effect->Update();
-        effect->OnDeselected();
-        cost.measured = true;
-    }
-}
-
-void Perspective::MeasureEffectCosts() {
-    for (size_t i = 0; i < effects_.size() && i < effectCosts_.size(); ++i) {
-        MeasureCost(effects_[i], effectCosts_[i]);
-    }
-}
-
-void Perspective::MeasurePrimitiveCosts() {
-    // Before the configuration: every pool is free and the heap unused, and
-    // each is deleted, releasing its buffers, before the next
-    primitiveCosts_.assign(PrimitiveCount(), EffectCost{});
-    float sampleRate = hardware.AudioSampleRate();
-    uint32_t startMs = System::GetNow();
-    size_t measured = 0;
-    for (size_t t = 0; t < primitiveCosts_.size(); t++) {
-        size_t heapBefore = HeapFreeBytes();
-        if (heapBefore < kHeapReserveBytes) break;
-        size_t externalBefore = ExternalBytesClaimed();
-        Effect* effect = CreatePrimitiveEffect(PrimitiveKey(t));
-        if (!effect) continue;
-        effect->Init(sampleRate);
-        EffectCost& cost = primitiveCosts_[t];
-        size_t heapAfter = HeapFreeBytes();
-        cost.heapBytes = heapBefore > heapAfter ? static_cast<uint32_t>(heapBefore - heapAfter) : 0;
-        cost.externalBytes = static_cast<uint32_t>(ExternalBytesClaimed() - externalBefore);
-        MeasureCost(effect, cost);
-        delete effect;
-        measured++;
-    }
-    logging::Info("Costs: measured %u effect types in %u ms", static_cast<unsigned>(measured),
-                  static_cast<unsigned>(System::GetNow() - startMs));
-}
-
-float Perspective::BlockTicks() {
-    // libDaisy's default block: 48 samples, 1 ms at 48 kHz
-    float sampleRate = hardware.AudioSampleRate();
-    return sampleRate > 0.0f ? 48.0f / sampleRate * 1e6f * static_cast<float>(ticksPerUs_) : 0.0f;
-}
-
-
-void Perspective::ApplyCpuLimits() {
-    // Starting thresholds (limits::kWarnPerMille, kRefusePerMille), to be
-    // tuned on hardware (roadmap phase 7): only the selected chain runs, so
-    // each is checked alone against a block
-    float blockTicks = BlockTicks();
-    if (blockTicks <= 0.0f) return;
-
-    for (size_t i = 0; i < effects_.size() && i < effectCosts_.size();) {
-        const EffectCost& cost = effectCosts_[i];
-        uint32_t worst = cost.defaultTicks > cost.maxTicks ? cost.defaultTicks : cost.maxTicks;
-        uint16_t perMille = limits::PerMille(worst, blockTicks);
-        unsigned percent = perMille / 10;
-        if (perMille >= limits::kRefusePerMille) {
-            logging::Error("Chain %s: takes %u%% of a block, over %u%%; left out",
-                           effects_[i]->GetTypeKey(), percent, limits::kRefusePerMille / 10u);
-            delete effects_[i];
-            effects_.erase(effects_.begin() + static_cast<long>(i));
-            effectCosts_.erase(effectCosts_.begin() + static_cast<long>(i));
-            continue;
-        }
-        if (perMille >= limits::kWarnPerMille) {
-            logging::Warn("Chain %s: takes %u%% of a block", effects_[i]->GetTypeKey(), percent);
-        }
-        ++i;
-    }
-}
-
-bool Perspective::BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict) {
-    config::Error error = config::Decode(record, size, configuration_);
-    if (error != config::Error::None) {
-        logging::Error("Configuration: the %s one does not decode (%s)", what, config::ErrorName(error));
-        configuration_ = config::Configuration{};
-        return false;
-    }
-    char why[64];
-    if (strict && !ConfigurationFits(configuration_, why, sizeof(why))) {
-        logging::Error("Configuration %s (%s): %s", configuration_.name, what, why);
-        return false;
-    }
-    PopulateEffects(&effects_, hardware.AudioSampleRate(), configuration_, &effectCosts_, HeapFreeBytes);
-    MeasureEffectCosts();
-    ApplyCpuLimits();
-    if (strict && effects_.size() != configuration_.chains.size()) {
-        logging::Error("Configuration %s (%s): %u of %u chains could be built; not used", configuration_.name, what,
-                       static_cast<unsigned>(effects_.size()), static_cast<unsigned>(configuration_.chains.size()));
-        ClearEffects();
-        return false;
-    }
-    return true;
-}
-
-void Perspective::ClearEffects() {
-    for (Effect* effect : effects_) delete effect;  // Each releases its pooled buffers
-    effects_.clear();
-    effectCosts_.clear();
-    costLogLine_ = 0;
-}
-
-void Perspective::CheckSounds() {
-    for (size_t i = 0; i < configuration_.sounds.size(); ++i) {
-        const config::Sound& sound = configuration_.sounds[i];
-        SoundCheck check = CheckSound(sound, effects_);
-        if (check != SoundCheck::Ok) {
-            logging::Error("Sound %u (%s): %s", static_cast<unsigned>(i + 1), sound.chain,
-                           check == SoundCheck::UnknownEffect ? "no such chain"
-                           : check == SoundCheck::SchemaMismatch ? "saved with another schema version"
-                           : "a value the chain cannot take");
-        }
-    }
-}
-
-void Perspective::LogEffectCosts() {
-    // Logs written before the app connects are lost, so the lines wait for
-    // the Debug log level, and repeat each time it is set
-    if (hardware.GetLink().GetLogLevel() != link::LogLevel::Debug) {
-        costLogLine_ = 0;
-        return;
-    }
-    if (costLogLine_ > effectCosts_.size()) return;
-    // One line every 20 ms, so the link's queue keeps up
-    uint32_t now = System::GetNow();
-    if (now - costLogLastMs_ < 20) return;
-    costLogLastMs_ = now;
-
-    if (costLogLine_ == 0) {
-        size_t inUse = static_cast<size_t>(mallinfo().uordblks);
-        size_t free  = HeapFreeBytes();
-        size_t effectsHeap = 0;
-        size_t external = 0;
-        for (const auto& cost : effectCosts_) {
-            effectsHeap += cost.heapBytes;
-            external += cost.externalBytes;
-        }
-        logging::Debug("Cost: heap %u KB in use, %u KB free of %u KB; effects %u KB heap, %u KB external RAM",
-                       static_cast<unsigned>(inUse / 1024), static_cast<unsigned>(free / 1024),
-                       static_cast<unsigned>(kHeapRegionBytes / 1024), static_cast<unsigned>(effectsHeap / 1024),
-                       static_cast<unsigned>(external / 1024));
-    } else {
-        size_t i = costLogLine_ - 1;
-        const EffectCost& cost = effectCosts_[i];
-        unsigned defaultUs = static_cast<unsigned>(cost.defaultTicks / ticksPerUs_);
-        unsigned maxUs     = static_cast<unsigned>(cost.maxTicks / ticksPerUs_);
-        // Percent of the 1000 us block
-        logging::Debug("Cost: %s heap %u B, external %u KB; %u us (%u%%) at defaults, %u us (%u%%) at maximum",
-                       effects_[i]->GetTypeKey(), static_cast<unsigned>(cost.heapBytes),
-                       static_cast<unsigned>(cost.externalBytes / 1024), defaultUs, defaultUs / 10,
-                       maxUs, maxUs / 10);
-    }
-    ++costLogLine_;
 }
 
 // Each effect gets its own maxima
@@ -1552,7 +1301,7 @@ void Perspective::LoadSounds() {
     }
 
     // None stored: the configuration's sounds, at most a list's worth
-    sounds_ = configuration_.sounds;
+    sounds_ = builder_.Configuration().sounds;
     if (sounds_.size() > config::kMaxSounds) sounds_.resize(config::kMaxSounds);
     if (sounds_.empty() && !effects_.empty()) {
         config::Sound sound;
@@ -1961,10 +1710,11 @@ void Perspective::HandleGetConfiguration(link::Link& link, uint8_t seq, const ui
     // configuration cannot be part of one, so it is left out.
     if (configReadSize_ == 0 || configReadVersion_ != soundListVersion_) {
         static config::Configuration copy;
-        copy = configuration_;
+        const config::Configuration& running = builder_.Configuration();
+        copy = running;
         copy.sounds.clear();
         for (const config::Sound& sound : sounds_) {
-            if (configuration_.FindChain(sound.chain) >= 0) copy.sounds.push_back(sound);
+            if (running.FindChain(sound.chain) >= 0) copy.sounds.push_back(sound);
         }
         configReadSize_ = config::Encode(copy, g_configReadBuffer, sizeof(g_configReadBuffer));
         configReadVersion_ = soundListVersion_;
@@ -1978,7 +1728,7 @@ void Perspective::HandleGetConfiguration(link::Link& link, uint8_t seq, const ui
         return;
     }
     static uint8_t reply[link::kMaxPayload];
-    const uint8_t header[] = {static_cast<uint8_t>(configSource_)};
+    const uint8_t header[] = {static_cast<uint8_t>(builder_.GetSource())};
     size_t n = link::WritePage(header, sizeof(header), g_configReadBuffer, configReadSize_, ReadU16(payload),
                                reply, sizeof(reply));
     if (n == 0) {
@@ -2131,7 +1881,10 @@ void Perspective::HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* p
         return;
     }
     limits::Table table = static_cast<limits::Table>(payload[0]);
-    float blockTicks = BlockTicks();
+    float blockTicks = builder_.BlockTicks();
+    const std::vector<EffectCost>& primitiveCosts = builder_.PrimitiveCosts();
+    const std::vector<uint8_t>& primitiveUses = builder_.PrimitiveUses();
+    const std::vector<EffectCost>& effectCosts = builder_.EffectCosts();
     auto toEntry = [&](const EffectCost& cost, limits::CostEntry& e) {
         e.heapBytes = cost.heapBytes;
         e.externalBytes = cost.externalBytes;
@@ -2143,21 +1896,21 @@ void Perspective::HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* p
     static limits::CostEntry entries[config::kMaxChains > 32 ? config::kMaxChains : 32];
     size_t total = 0;
     if (table == limits::Table::EffectTypes) {
-        total = primitiveCosts_.size() < 32 ? primitiveCosts_.size() : 32;
+        total = primitiveCosts.size() < 32 ? primitiveCosts.size() : 32;
         for (size_t t = 0; t < total; t++) {
             limits::CostEntry& e = entries[t];
             e = limits::CostEntry{};
             e.key = PrimitiveKey(t);
             size_t limit = PrimitiveInstanceLimit(e.key);
             e.limit = limit < limits::kNoLimit ? static_cast<uint8_t>(limit) : limits::kNoLimit;
-            e.used = t < primitiveUses_.size() ? primitiveUses_[t] : 0;
-            toEntry(primitiveCosts_[t], e);
+            e.used = t < primitiveUses.size() ? primitiveUses[t] : 0;
+            toEntry(primitiveCosts[t], e);
         }
     } else {
-        total = effectCosts_.size() < config::kMaxChains ? effectCosts_.size() : config::kMaxChains;
+        total = effectCosts.size() < config::kMaxChains ? effectCosts.size() : config::kMaxChains;
         for (size_t i = 0; i < total; i++) {
             entries[i] = limits::CostEntry{};
-            toEntry(effectCosts_[i], entries[i]);
+            toEntry(effectCosts[i], entries[i]);
         }
     }
     static uint8_t reply[link::kMaxPayload];
