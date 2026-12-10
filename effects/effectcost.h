@@ -15,6 +15,7 @@ struct EffectCost {
     uint32_t externalBytes = 0;
     uint32_t defaultTicks  = 0;  // Longest block at its default values
     uint32_t maxTicks      = 0;  // Longest block with every parameter at its maximum
+    bool     measured      = false;  // The ticks were measured
 };
 
 } // namespace perspective

@@ -143,6 +143,9 @@ protected:
     void HandleSaveSound(link::Link& link, uint8_t seq, size_t len);
     // Protocol version 7: the configuration
     void HandleGetConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    // Protocol version 8: limits and costs
+    void HandleGetLimits(link::Link& link, uint8_t seq, size_t len);
+    void HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
 
     // Timing of Update() and the audio callback, logged at debug level
@@ -151,6 +154,14 @@ protected:
     void LogSwitchTiming(const char* what, uint32_t startTick);
     // Times each effect on blocks of silence at startup, before audio starts
     void MeasureEffectCosts();
+    // Times one effect: the longest block at its values, then with every
+    // parameter at its maximum, leaving its values as they were
+    void MeasureCost(Effect* effect, EffectCost& cost);
+    // Builds one of each primitive in turn, before the configuration, and
+    // measures what it costs (protocol version 8: GET_COSTS)
+    void MeasurePrimitiveCosts();
+    // A block's length in timer ticks; 0 before the sample rate is known
+    float BlockTicks();
     // Drops an effect that would take too much of a block; warns of one near it
     void ApplyCpuLimits();
     // Logs sounds the built effects cannot apply
@@ -305,6 +316,10 @@ protected:
 
     // What each effect in effects_ costs, in the same order, measured at startup
     std::vector<EffectCost> effectCosts_;
+    // What one of each primitive costs, in PrimitiveKey() order, and how
+    // many the running configuration uses
+    std::vector<EffectCost> primitiveCosts_;
+    std::vector<uint8_t> primitiveUses_;
     size_t costLogLine_ = 0;  // Next line LogEffectCosts() writes; 0 is the summary
     uint32_t costLogLastMs_ = 0;
 };

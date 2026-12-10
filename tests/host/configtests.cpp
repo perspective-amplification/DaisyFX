@@ -23,6 +23,7 @@
 #include "effects/effectfactory.h"
 #include "effects/instancepool.h"
 #include "effects/primitivefactory.h"
+#include "configlimits.h"
 #include "effects/tempoeffect.h"
 #include "preset.h"
 #include "sounds.h"
@@ -476,6 +477,91 @@ void TestWritePage() {
     CHECK(link::WritePage(header, 1, record.data(), record.size(), 1201, page, sizeof(page)) == 0);
 }
 
+// Protocol version 8: the use counts GET_COSTS reports, and its encoding
+void TestLimits() {
+    // Uses: every primitive in key order; the default's single effects and
+    // the effects inside its chains
+    CHECK(PrimitiveCount() == 17);
+    CHECK(std::strcmp(PrimitiveKey(0), "autowah") == 0 && PrimitiveKey(17) == nullptr);
+    for (size_t t = 1; t < PrimitiveCount(); t++) CHECK(std::strcmp(PrimitiveKey(t - 1), PrimitiveKey(t)) < 0);
+    config::Configuration c;
+    config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c);
+    std::vector<size_t> uses(PrimitiveCount());
+    char why[64] = {};
+    CHECK(CountPrimitiveUses(c, uses.data(), why, sizeof(why)));
+    size_t reverbs = 0, total = 0;
+    for (size_t t = 0; t < uses.size(); t++) {
+        CHECK(uses[t] >= 1);  // Each is listed on its own
+        CHECK(uses[t] <= PrimitiveInstanceLimit(PrimitiveKey(t)));
+        if (std::strcmp(PrimitiveKey(t), "reverb") == 0) reverbs = uses[t];
+        total += uses[t];
+    }
+    CHECK(reverbs >= 2);  // Its own, and Mysterious'
+    CHECK(total > 17);    // The chains' effects count too
+    config::Configuration unknown = c;
+    std::strcpy(unknown.chains[0].key, "looper");
+    CHECK(!CountPrimitiveUses(unknown, uses.data(), why, sizeof(why)));
+    CountPrimitiveUses(c, uses.data(), why, sizeof(why));
+
+    // LIMITS
+    limits::Limits l;
+    l.blockUs = 1000;
+    l.heapFree = 0x12345678;
+    l.heapReserve = 32768;
+    l.maxChains = 48;
+    l.maxConfigBytes = 65516;
+    uint8_t buf[508];
+    CHECK(limits::WriteLimits(l, buf, sizeof(buf)) == 21);
+    CHECK(U16At(buf) == 1000 && U16At(buf + 2) == 700 && U16At(buf + 4) == 850);
+    CHECK(U16At(buf + 6) == 0x5678 && U16At(buf + 8) == 0x1234);
+    CHECK(buf[14] == 48 && U16At(buf + 19) == 65516);
+    CHECK(limits::WriteLimits(l, buf, 20) == 0);
+
+    CHECK(limits::PerMille(500, 1000.0f) == 500);
+    CHECK(limits::PerMille(1, 3.0f) == 333);
+    CHECK(limits::PerMille(100000, 10.0f) == limits::kUnknown - 1);
+    CHECK(limits::PerMille(5, 0.0f) == limits::kUnknown);
+
+    // COSTS: an effect type entry is 1 + key + 14 bytes
+    std::vector<limits::CostEntry> types(PrimitiveCount());
+    for (size_t t = 0; t < types.size(); t++) {
+        types[t].key = PrimitiveKey(t);
+        types[t].used = static_cast<uint8_t>(uses[t]);
+        types[t].heapBytes = static_cast<uint32_t>(1000 + t);
+        types[t].defaultPerMille = static_cast<uint16_t>(t);
+    }
+    size_t n = limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), 0, buf, sizeof(buf));
+    CHECK(n > 4 && buf[0] == 0 && buf[1] == types.size() && buf[2] == 0 && buf[3] == types.size());  // One page
+    size_t pos = 4;
+    for (size_t i = 0; i < buf[3]; i++) {
+        const limits::CostEntry& e = types[i];
+        size_t keyLen = buf[pos];
+        CHECK(keyLen == std::strlen(e.key) && std::memcmp(buf + pos + 1, e.key, keyLen) == 0);
+        pos += 1 + keyLen;
+        CHECK(buf[pos] == e.limit && buf[pos + 1] == e.used);
+        CHECK(U16At(buf + pos + 2) == e.heapBytes);
+        CHECK(U16At(buf + pos + 10) == e.defaultPerMille && U16At(buf + pos + 12) == limits::kUnknown);
+        pos += 14;
+    }
+    CHECK(pos == n);
+    // A small page stops before the entry that does not fit, and the next
+    // carries on from it
+    n = limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), 0, buf, 4 + 40);
+    CHECK(buf[3] == 1 && n == 4 + 1 + std::strlen(types[0].key) + 14);
+    CHECK(limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), types.size(), buf,
+                                 sizeof(buf)) == 4);  // At the end: none
+    CHECK(limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), types.size() + 1, buf,
+                                 sizeof(buf)) == 0);
+    CHECK(limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), 0, buf, 10) == 0);
+
+    // Chains: 12 bytes each, so 48 take two pages
+    std::vector<limits::CostEntry> chains(48);
+    n = limits::WriteCostsPage(limits::Table::Chains, chains.data(), chains.size(), 0, buf, sizeof(buf));
+    CHECK(buf[0] == 1 && buf[3] == 42 && n == 4 + 42 * 12);
+    n = limits::WriteCostsPage(limits::Table::Chains, chains.data(), chains.size(), 42, buf, sizeof(buf));
+    CHECK(buf[2] == 42 && buf[3] == 6 && n == 4 + 6 * 12);
+}
+
 void TestDecodeRefuses() {
     config::Configuration base;
     config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), base);
@@ -552,6 +638,7 @@ int main() {
     TestInstanceLimits();
     TestConfigurationFits();
     TestWritePage();
+    TestLimits();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

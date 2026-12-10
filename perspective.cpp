@@ -10,6 +10,8 @@
 #include "effects/defaultconfiguration.h"
 #include "effects/tempoeffect.h"
 #include "sounds.h"
+#include "configlimits.h"
+#include "core/chain/chain.h"
 #include "core/link/log.h"
 #include "core/link/pages.h"
 #include "core/describe/description.h"
@@ -354,6 +356,12 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             return true;
         case MessageType::GetConfiguration:
             HandleGetConfiguration(link, seq, payload, len);
+            return true;
+        case MessageType::GetLimits:
+            HandleGetLimits(link, seq, len);
+            return true;
+        case MessageType::GetCosts:
+            HandleGetCosts(link, seq, payload, len);
             return true;
         case MessageType::PutConfiguration:
             HandlePutConfiguration(link, seq, payload, len);
@@ -887,6 +895,7 @@ void Perspective::LoadEffects() {
     // one: a stored configuration that cannot be built in full is not used
     static_assert(sizeof(g_configRecord) >= storage::SlotStore::PayloadFor(kConfigStoreSectors),
                   "room to load the slot");
+    MeasurePrimitiveCosts();
     size_t len = 0;
     if (configStore_.Load(0, g_configRecord, len) == storage::SlotStore::Status::Present) {
         if (BuildConfiguration(g_configRecord, len, "stored", true)) {
@@ -903,6 +912,14 @@ void Perspective::LoadEffects() {
     if (configSource_ == ConfigSource::BuiltIn || configSource_ == ConfigSource::BuiltInAfterRefusal) {
         // The host tests decode and build it, so a failure means a broken build
         BuildConfiguration(kDefaultConfiguration, sizeof(kDefaultConfiguration), "built-in", false);
+    }
+    primitiveUses_.assign(PrimitiveCount(), 0);
+    {
+        std::vector<size_t> uses(PrimitiveCount());
+        char why[64];
+        if (CountPrimitiveUses(configuration_, uses.data(), why, sizeof(why))) {
+            for (size_t t = 0; t < uses.size(); t++) primitiveUses_[t] = static_cast<uint8_t>(uses[t] < 0xFF ? uses[t] : 0xFF);
+        }
     }
     CheckSounds();
     
@@ -1093,7 +1110,7 @@ void Perspective::LogSwitchTiming(const char* what, uint32_t startTick) {
                    currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsed / ticksPerUs_), blockUs);
 }
 
-void Perspective::MeasureEffectCosts() {
+void Perspective::MeasureCost(Effect* effect, EffectCost& cost) {
     // libDaisy's default block: 48 samples, 1 ms at 48 kHz
     constexpr size_t kBlock  = 48;
     constexpr int    kBlocks = 16;
@@ -1122,11 +1139,10 @@ void Perspective::MeasureEffectCosts() {
         return longest;
     };
 
-    std::vector<float> saved;
-    for (size_t i = 0; i < effects_.size() && i < effectCosts_.size(); ++i) {
-        Effect* effect = effects_[i];
+    static std::vector<float> saved;
+    {
         effect->OnSelected();
-        effectCosts_[i].defaultTicks = longestBlock(effect);
+        cost.defaultTicks = longestBlock(effect);
 
         // Every parameter at its maximum (an enum at its last option), then
         // back to what it was
@@ -1138,37 +1154,76 @@ void Perspective::MeasureEffectCosts() {
             param->SetValue(param->GetMax());
         }
         effect->Update();
-        effectCosts_[i].maxTicks = longestBlock(effect);
+        cost.maxTicks = longestBlock(effect);
         for (size_t p = 0; p < count; ++p) {
             effect->GetParameter(p)->SetValue(saved[p]);
         }
         effect->Update();
         effect->OnDeselected();
+        cost.measured = true;
     }
 }
 
-void Perspective::ApplyCpuLimits() {
-    // Starting thresholds, to be tuned on hardware (roadmap phase 7): only
-    // the selected chain runs, so each is checked alone against a block
-    constexpr unsigned kWarnPercent = 70;
-    constexpr unsigned kRefusePercent = 85;
+void Perspective::MeasureEffectCosts() {
+    for (size_t i = 0; i < effects_.size() && i < effectCosts_.size(); ++i) {
+        MeasureCost(effects_[i], effectCosts_[i]);
+    }
+}
+
+void Perspective::MeasurePrimitiveCosts() {
+    // Before the configuration: every pool is free and the heap unused, and
+    // each is deleted, releasing its buffers, before the next
+    primitiveCosts_.assign(PrimitiveCount(), EffectCost{});
     float sampleRate = hardware.AudioSampleRate();
-    if (sampleRate <= 0.0f) return;
-    float blockTicks = 48.0f / sampleRate * 1e6f * static_cast<float>(ticksPerUs_);
+    uint32_t startMs = System::GetNow();
+    size_t measured = 0;
+    for (size_t t = 0; t < primitiveCosts_.size(); t++) {
+        size_t heapBefore = HeapFreeBytes();
+        if (heapBefore < kHeapReserveBytes) break;
+        size_t externalBefore = ExternalBytesClaimed();
+        Effect* effect = CreatePrimitiveEffect(PrimitiveKey(t));
+        if (!effect) continue;
+        effect->Init(sampleRate);
+        EffectCost& cost = primitiveCosts_[t];
+        size_t heapAfter = HeapFreeBytes();
+        cost.heapBytes = heapBefore > heapAfter ? static_cast<uint32_t>(heapBefore - heapAfter) : 0;
+        cost.externalBytes = static_cast<uint32_t>(ExternalBytesClaimed() - externalBefore);
+        MeasureCost(effect, cost);
+        delete effect;
+        measured++;
+    }
+    logging::Info("Costs: measured %u effect types in %u ms", static_cast<unsigned>(measured),
+                  static_cast<unsigned>(System::GetNow() - startMs));
+}
+
+float Perspective::BlockTicks() {
+    // libDaisy's default block: 48 samples, 1 ms at 48 kHz
+    float sampleRate = hardware.AudioSampleRate();
+    return sampleRate > 0.0f ? 48.0f / sampleRate * 1e6f * static_cast<float>(ticksPerUs_) : 0.0f;
+}
+
+
+void Perspective::ApplyCpuLimits() {
+    // Starting thresholds (limits::kWarnPerMille, kRefusePerMille), to be
+    // tuned on hardware (roadmap phase 7): only the selected chain runs, so
+    // each is checked alone against a block
+    float blockTicks = BlockTicks();
+    if (blockTicks <= 0.0f) return;
 
     for (size_t i = 0; i < effects_.size() && i < effectCosts_.size();) {
         const EffectCost& cost = effectCosts_[i];
         uint32_t worst = cost.defaultTicks > cost.maxTicks ? cost.defaultTicks : cost.maxTicks;
-        unsigned percent = static_cast<unsigned>(100.0f * static_cast<float>(worst) / blockTicks);
-        if (percent >= kRefusePercent) {
+        uint16_t perMille = limits::PerMille(worst, blockTicks);
+        unsigned percent = perMille / 10;
+        if (perMille >= limits::kRefusePerMille) {
             logging::Error("Chain %s: takes %u%% of a block, over %u%%; left out",
-                           effects_[i]->GetTypeKey(), percent, kRefusePercent);
+                           effects_[i]->GetTypeKey(), percent, limits::kRefusePerMille / 10u);
             delete effects_[i];
             effects_.erase(effects_.begin() + static_cast<long>(i));
             effectCosts_.erase(effectCosts_.begin() + static_cast<long>(i));
             continue;
         }
-        if (percent >= kWarnPercent) {
+        if (perMille >= limits::kWarnPerMille) {
             logging::Warn("Chain %s: takes %u%% of a block", effects_[i]->GetTypeKey(), percent);
         }
         ++i;
@@ -2130,4 +2185,72 @@ void Perspective::HandlePutConfiguration(link::Link& link, uint8_t seq, const ui
     restartPending_ = true;
     restartRequestedMs_ = System::GetNow();
     link.Send(link::MessageType::Ack, seq, nullptr, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Limits and costs for the control app (protocol version 8)
+
+void Perspective::HandleGetLimits(link::Link& link, uint8_t seq, size_t len) {
+    if (len != 0) {
+        link.SendError(link::ErrorCode::BadPayload, static_cast<uint8_t>(link::MessageType::GetLimits), seq);
+        return;
+    }
+    limits::Limits l;
+    float sampleRate = hardware.AudioSampleRate();
+    l.blockUs = sampleRate > 0.0f ? static_cast<uint16_t>(48.0f / sampleRate * 1e6f + 0.5f) : 0;
+    l.heapFree = static_cast<uint32_t>(HeapFreeBytes());
+    l.heapReserve = static_cast<uint32_t>(kHeapReserveBytes);
+    l.maxChains = static_cast<uint8_t>(config::kMaxChains);
+    l.maxSounds = static_cast<uint8_t>(config::kMaxSounds);
+    l.maxValues = static_cast<uint8_t>(config::kMaxValues);
+    l.maxNodes = static_cast<uint8_t>(chain::kMaxNodes);
+    l.maxMappings = static_cast<uint8_t>(chain::kMaxMappings);
+    l.maxConfigBytes = static_cast<uint16_t>(configStore_.MaxPayload());
+    uint8_t reply[32];
+    link.Send(link::MessageType::Limits, seq, reply, limits::WriteLimits(l, reply, sizeof(reply)));
+}
+
+void Perspective::HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetCosts);
+    if (len != 2 || payload[0] > static_cast<uint8_t>(limits::Table::Chains)) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    limits::Table table = static_cast<limits::Table>(payload[0]);
+    float blockTicks = BlockTicks();
+    auto toEntry = [&](const EffectCost& cost, limits::CostEntry& e) {
+        e.heapBytes = cost.heapBytes;
+        e.externalBytes = cost.externalBytes;
+        if (cost.measured) {
+            e.defaultPerMille = limits::PerMille(cost.defaultTicks, blockTicks);
+            e.maxPerMille = limits::PerMille(cost.maxTicks, blockTicks);
+        }
+    };
+    static limits::CostEntry entries[config::kMaxChains > 32 ? config::kMaxChains : 32];
+    size_t total = 0;
+    if (table == limits::Table::EffectTypes) {
+        total = primitiveCosts_.size() < 32 ? primitiveCosts_.size() : 32;
+        for (size_t t = 0; t < total; t++) {
+            limits::CostEntry& e = entries[t];
+            e = limits::CostEntry{};
+            e.key = PrimitiveKey(t);
+            size_t limit = PrimitiveInstanceLimit(e.key);
+            e.limit = limit < limits::kNoLimit ? static_cast<uint8_t>(limit) : limits::kNoLimit;
+            e.used = t < primitiveUses_.size() ? primitiveUses_[t] : 0;
+            toEntry(primitiveCosts_[t], e);
+        }
+    } else {
+        total = effectCosts_.size() < config::kMaxChains ? effectCosts_.size() : config::kMaxChains;
+        for (size_t i = 0; i < total; i++) {
+            entries[i] = limits::CostEntry{};
+            toEntry(effectCosts_[i], entries[i]);
+        }
+    }
+    static uint8_t reply[link::kMaxPayload];
+    size_t n = limits::WriteCostsPage(table, entries, total, payload[1], reply, sizeof(reply));
+    if (n == 0) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    link.Send(link::MessageType::Costs, seq, reply, n);
 }

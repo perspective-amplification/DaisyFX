@@ -94,9 +94,14 @@ size_t PrimitiveInstanceLimit(const char* key) {
     return 0;
 }
 
-bool ConfigurationFits(const config::Configuration& configuration, char* why, size_t cap) {
-    constexpr size_t kTypes = sizeof(kPrimitives) / sizeof(kPrimitives[0]);
-    size_t uses[kTypes] = {};
+constexpr size_t kTypes = sizeof(kPrimitives) / sizeof(kPrimitives[0]);
+
+size_t PrimitiveCount() { return kTypes; }
+
+const char* PrimitiveKey(size_t index) { return index < kTypes ? kPrimitives[index].key : nullptr; }
+
+bool CountPrimitiveUses(const config::Configuration& configuration, size_t* uses, char* why, size_t cap) {
+    for (size_t t = 0; t < kTypes; t++) uses[t] = 0;
     auto use = [&](const char* key, const char* where) {
         for (size_t t = 0; t < kTypes; t++) {
             if (std::strcmp(kPrimitives[t].key, key) == 0) {
@@ -108,10 +113,6 @@ bool ConfigurationFits(const config::Configuration& configuration, char* why, si
         return false;
     };
 
-    if (configuration.chains.empty()) {
-        std::snprintf(why, cap, "it has no chains");
-        return false;
-    }
     static chain::Spec spec;  // Large: not on the stack
     for (const config::ChainEntry& entry : configuration.chains) {
         if (entry.kind == config::ChainKind::Effect) {
@@ -126,6 +127,16 @@ bool ConfigurationFits(const config::Configuration& configuration, char* why, si
             if (node.kind == chain::NodeKind::Effect && !use(node.key, entry.key)) return false;
         }
     }
+    return true;
+}
+
+bool ConfigurationFits(const config::Configuration& configuration, char* why, size_t cap) {
+    if (configuration.chains.empty()) {
+        std::snprintf(why, cap, "it has no chains");
+        return false;
+    }
+    size_t uses[kTypes];
+    if (!CountPrimitiveUses(configuration, uses, why, cap)) return false;
     for (size_t t = 0; t < kTypes; t++) {
         if (uses[t] > kPrimitives[t].limit) {
             std::snprintf(why, cap, "%u uses of %s, more than its %u", static_cast<unsigned>(uses[t]),
