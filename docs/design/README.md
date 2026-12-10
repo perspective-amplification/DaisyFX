@@ -9,6 +9,7 @@ Implementation baseline reviewed on 9 November 2026. These documents describe th
 | [Controls and parameters](controls-and-parameters.md) | Input processing, parameter model and modes |
 | [Presets and storage](presets-and-storage.md) | Flash layout, compatibility and failure modes |
 | [Effect chains](chains.md) | Phase 6: chains, factory chains and protocol version 5 (`GET_CHAIN`) |
+| [Configurations](configurations.md) | Phase 7: the configuration record, the built-in default and building the effect list from it |
 | [Build and validation](build-and-validation.md) | Platforms, toolchain, programming and hardware checks |
 | [Control protocol](../protocol.md) | Messages between the firmware and the control app |
 | [Firmware update](../firmware-update.md) | Versions, releases, browser update, Windows driver and recovery |

@@ -1,6 +1,6 @@
 # Audio routing and effect contracts
 
-Primary sources: `Perspective::AudioCallbackImpl()`, `effects/effect.*`, `effects/effectfactory.h`, `effects/compoundeffect.*` and individual effect implementations.
+Primary sources: `Perspective::AudioCallbackImpl()`, `effects/effect.*`, `effects/effectfactory.h`, `configs/default.json`, `effects/compoundeffect.*` and individual effect implementations.
 
 ## Platform routing
 
@@ -23,7 +23,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 
 ## Effect registration and lifecycle
 
-`PopulateEffects()` currently registers the same 22 selectable effects on both platforms, in this order. The index is the selection order on the pedal and in the control protocol's effect list; presets and the protocol identify an effect type by its key, which must never change.
+`PopulateEffects()` builds the selectable effects from the configuration ([configurations](configurations.md)); the built-in one gives the same 22 on both platforms, in this order. The index is the selection order on the pedal and in the control protocol's effect list; presets and the protocol identify an effect type by its key, which must never change.
 
 | Index | Class | Key |
 | --- | --- | --- |

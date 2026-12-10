@@ -199,3 +199,22 @@ void PresetBank::Save(size_t slot, const char* effectKey, uint16_t schemaVersion
         p.params[i].value = paramValues[i];
     }
 }
+
+static_assert(PRESET_KEY_LEN == config::kKeyLen, "a sound names its chain as a preset its effect");
+
+PresetCheck perspective::CheckSound(const config::Sound& sound, const std::vector<Effect*>& effects) {
+    PresetData preset{};
+    preset.occupied = true;
+    std::memcpy(preset.effectKey, sound.chain, PRESET_KEY_LEN);  // Same length, NUL-terminated
+    if (sound.values.size() > PRESET_MAX_PARAMS) return PresetCheck::BadValue;
+    preset.paramCount = static_cast<uint8_t>(sound.values.size());
+    for (size_t i = 0; i < sound.values.size(); i++) {
+        preset.params[i] = {sound.values[i].node, sound.values[i].id, sound.values[i].value};
+    }
+    int index = -1;
+    PresetCheck check = CheckPreset(preset, effects, &index, false);
+    if (check == PresetCheck::UnknownEffect) return check;
+    if (sound.values.empty()) return PresetCheck::Ok;
+    preset.schemaVersion = sound.schemaVersion;
+    return CheckPreset(preset, effects, nullptr, true);
+}

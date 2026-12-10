@@ -3,6 +3,9 @@
 #ifndef PERSPECTIVE_PRIMITIVEFACTORY_H
 #define PERSPECTIVE_PRIMITIVEFACTORY_H
 
+#include <cstddef>
+#include <cstdint>
+
 namespace perspective {
 
 class Effect;
@@ -19,6 +22,10 @@ class ChainEffect;
 // no such chain or its record does not decode; a chain that decodes but
 // cannot be built reports it after Init() (ChainEffect::IsValid()).
 ChainEffect* CreateFactoryChain(const char* key);
+
+// Creates an uninitialised ChainEffect from a chain record, which must
+// outlive it. Returns nullptr if the record does not decode.
+ChainEffect* CreateChain(const uint8_t* data, size_t size);
 
 } // namespace perspective
 

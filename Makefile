@@ -13,7 +13,7 @@ CPP_SOURCES += version.cpp
 CPP_SOURCES += core/link/cobs.cpp core/link/crc16.cpp core/link/link.cpp core/link/log.cpp core/link/usbport.cpp
 CPP_SOURCES += core/describe/description.cpp
 CPP_SOURCES += core/storage/crc32.cpp core/storage/slotstore.cpp core/storage/qspiflash.cpp
-CPP_SOURCES += core/chain/chain.cpp effects/blockeffect.cpp effects/chaineffect.cpp effects/chainmigrations.cpp effects/primitivefactory.cpp
+CPP_SOURCES += core/chain/chain.cpp core/config/config.cpp effects/blockeffect.cpp effects/chaineffect.cpp effects/chainmigrations.cpp effects/primitivefactory.cpp
 CPP_SOURCES += dependencies/DaisySeedGFX2/TFT_SPI.cpp dependencies/DaisySeedGFX2/GFX.cpp dependencies/DaisySeedGFX2/cDisplay.cpp
 
 OPT = -O3

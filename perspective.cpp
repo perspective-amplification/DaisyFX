@@ -7,6 +7,8 @@
 #include "parameters/enumparameter.h"
 #include "parameters/timeparameter.h"
 #include "effects/effectfactory.h"
+#include "effects/defaultconfiguration.h"
+#include "effects/tempoeffect.h"
 #include "core/link/log.h"
 #include "core/describe/description.h"
 #include <cmath>
@@ -934,8 +936,16 @@ size_t HeapFreeBytes() {
 void Perspective::LoadEffects() {
     // Populate effects vector using the factory function
     float sampleRate = hardware.AudioSampleRate();
-    PopulateEffects(&effects_, sampleRate, &effectCosts_, HeapFreeBytes);
+    config::Error error = config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), configuration_);
+    if (error != config::Error::None) {
+        // The host tests decode and build it, so this means a broken build
+        logging::Error("Configuration: the built-in one does not decode (%s)", config::ErrorName(error));
+        configuration_ = config::Configuration{};
+    }
+    PopulateEffects(&effects_, sampleRate, configuration_, &effectCosts_, HeapFreeBytes);
     MeasureEffectCosts();
+    ApplyCpuLimits();
+    CheckSounds();
     
     // Initialize tuner separately (not part of effects list)
     tunerEffect_ = new TunerEffect();
@@ -1219,6 +1229,47 @@ void Perspective::MeasureEffectCosts() {
         }
         effect->Update();
         effect->OnDeselected();
+    }
+}
+
+void Perspective::ApplyCpuLimits() {
+    // Starting thresholds, to be tuned on hardware (roadmap phase 7): only
+    // the selected chain runs, so each is checked alone against a block
+    constexpr unsigned kWarnPercent = 70;
+    constexpr unsigned kRefusePercent = 85;
+    float sampleRate = hardware.AudioSampleRate();
+    if (sampleRate <= 0.0f) return;
+    float blockTicks = 48.0f / sampleRate * 1e6f * static_cast<float>(ticksPerUs_);
+
+    for (size_t i = 0; i < effects_.size() && i < effectCosts_.size();) {
+        const EffectCost& cost = effectCosts_[i];
+        uint32_t worst = cost.defaultTicks > cost.maxTicks ? cost.defaultTicks : cost.maxTicks;
+        unsigned percent = static_cast<unsigned>(100.0f * static_cast<float>(worst) / blockTicks);
+        if (percent >= kRefusePercent) {
+            logging::Error("Chain %s: takes %u%% of a block, over %u%%; left out",
+                           effects_[i]->GetTypeKey(), percent, kRefusePercent);
+            delete effects_[i];
+            effects_.erase(effects_.begin() + static_cast<long>(i));
+            effectCosts_.erase(effectCosts_.begin() + static_cast<long>(i));
+            continue;
+        }
+        if (percent >= kWarnPercent) {
+            logging::Warn("Chain %s: takes %u%% of a block", effects_[i]->GetTypeKey(), percent);
+        }
+        ++i;
+    }
+}
+
+void Perspective::CheckSounds() {
+    for (size_t i = 0; i < configuration_.sounds.size(); ++i) {
+        const config::Sound& sound = configuration_.sounds[i];
+        PresetCheck check = CheckSound(sound, effects_);
+        if (check != PresetCheck::Ok) {
+            logging::Error("Sound %u (%s): %s", static_cast<unsigned>(i + 1), sound.chain,
+                           check == PresetCheck::UnknownEffect ? "no such chain"
+                           : check == PresetCheck::SchemaMismatch ? "saved with another schema version"
+                           : "a value the chain cannot take");
+        }
     }
 }
 

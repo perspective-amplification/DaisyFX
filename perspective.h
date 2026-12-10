@@ -19,6 +19,7 @@
 #include "core/storage/qspiflash.h"
 #include "core/storage/slotstore.h"
 #include "effects/effectcost.h"
+#include "core/config/config.h"
 
 #include <vector>
 
@@ -136,6 +137,10 @@ protected:
     void LogSwitchTiming(const char* what, uint32_t startTick);
     // Times each effect on blocks of silence at startup, before audio starts
     void MeasureEffectCosts();
+    // Drops an effect that would take too much of a block; warns of one near it
+    void ApplyCpuLimits();
+    // Logs sounds the built effects cannot apply
+    void CheckSounds();
     // Logs what each effect costs, a line at a time, once the log level is Debug
     void LogEffectCosts();
 
@@ -235,6 +240,10 @@ protected:
     uint32_t updateMaxTicks_ = 0;
     volatile uint32_t callbackMaxTicks_ = 0;
     volatile uint32_t blockSize_ = 0;
+
+    // The configuration the effects were built from: the built-in default
+    // (configs/default.json). Its chain entries point into that record.
+    config::Configuration configuration_;
 
     // What each effect in effects_ costs, in the same order, measured at startup
     std::vector<EffectCost> effectCosts_;

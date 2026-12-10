@@ -4,55 +4,16 @@
 #define PERSPECTIVE_EFFECTFACTORY_H
 
 #include <vector>
-#include "../platform.h"
 #include "effect.h"
 #include "../core/link/log.h"
 
-// Include all effect types
-#include "autowaheffect.h"
-#include "autowahv2effect.h"
-#include "choruseffect.h"
-#include "compoundeffect.h"
-#include "compressoreffect.h"
-#include "delayeffect.h"
-#include "driveeffect.h"
-#include "noisegateeffect.h"
-#include "tonestackeffect.h"
-#include "flangereffect.h"
-#include "motorwaheffect.h"
-#include "moddelayeffect.h"
-#include "phasereffect.h"
-#include "tremoloeffect.h"
-#include "reverbeffect.h"
-#include "slapbackdelayeffect.h"
-#include "tunereffect.h"
-#include "twelvestringeffect.h"
-#include "waheffect.h"
 #include "chaineffect.h"
-#include "primitivefactory.h"
 #include "effectcost.h"
 #include "instancepool.h"
+#include "primitivefactory.h"
+#include "../core/config/config.h"
 
 namespace perspective {
-
-/**
- * @brief Populates a vector with all available effects
- * @param effects Pointer to vector to populate with effect instances
- * @param sampleRate Sample rate to initialize effects with
- */
-// Adds a factory chain (chains/*.json) to the list, or logs why it cannot
-inline void AddFactoryChain(std::vector<Effect*>* effects, const char* key, float sampleRate) {
-    ChainEffect* chain = CreateFactoryChain(key);
-    if (!chain) {
-        logging::Error("Chain %s: no record, or it does not decode", key);
-        return;
-    }
-    chain->Init(sampleRate);
-    if (!chain->IsValid()) logging::Error("Chain %s: %s", key, chain->GetError());
-    // Listed even if invalid (it passes audio through), so presets that name
-    // it still resolve and the fault shows
-    effects->push_back(chain);
-}
 
 // Returns the bytes of heap still free; nullptr to skip measuring
 using HeapFree = size_t (*)();
@@ -69,20 +30,30 @@ public:
                       std::vector<EffectCost>* costs, HeapFree heap)
         : effects_(effects), sampleRate_(sampleRate), costs_(costs), heap_(heap) {}
 
-    template <typename T>
-    void Add() {
+    // Builds a configuration's chain: a single effect, or a chain from its
+    // record, which must outlive it. One that cannot be made is left out,
+    // with an error; one that is made but cannot be built (ChainEffect::
+    // IsValid()) is listed, passes audio through and shows the fault, so
+    // sounds that name it still resolve.
+    void Add(const config::ChainEntry& entry) {
         if (!Begin()) return;
-        T* effect = new T();
+        Effect* effect = nullptr;
+        if (entry.kind == config::ChainKind::Effect) {
+            effect = CreatePrimitiveEffect(entry.key);
+            if (!effect) logging::Error("Configuration: no effect %s", entry.key);
+        } else {
+            ChainEffect* chain = CreateChain(entry.record, entry.recordSize);
+            if (!chain) logging::Error("Chain %s: the record does not decode", entry.key);
+            effect = chain;
+        }
+        if (!effect) return;
         effect->Init(sampleRate_);
+        if (entry.kind == config::ChainKind::Chain) {
+            auto* chain = static_cast<ChainEffect*>(effect);
+            if (!chain->IsValid()) logging::Error("Chain %s: %s", entry.key, chain->GetError());
+        }
         effects_->push_back(effect);
         End();
-    }
-
-    void AddChain(const char* key) {
-        size_t before = effects_->size();
-        if (!Begin()) return;
-        AddFactoryChain(effects_, key, sampleRate_);
-        if (effects_->size() > before) End();
     }
 
 private:
@@ -116,86 +87,19 @@ private:
     size_t externalBefore_ = 0;
 };
 
-// costs, if given, gets one entry per effect, in the same order
+// Builds the chains of a configuration, in order. costs, if given, gets one
+// entry per effect, in the same order.
 inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate,
+                            const config::Configuration& configuration,
                             std::vector<EffectCost>* costs = nullptr, HeapFree heap = nullptr) {
     if (!effects) return;
     // Reserved so growing the list does not count against an effect's heap
-    effects->reserve(32);
-    if (costs) costs->reserve(32);
+    effects->reserve(configuration.chains.size());
+    if (costs) costs->reserve(configuration.chains.size());
     EffectListBuilder builder(effects, sampleRate, costs, heap);
-
-    logging::Info("Populating effects...");
-    
-    // Add delay effect
-    builder.Add<DelayEffect>();
-    
-    // Add mod delay effect
-    builder.Add<ModDelayEffect>();
-    
-    // Add slapback delay effect
-    builder.Add<SlapbackDelayEffect>();
-
-    // Add reverb effect
-    builder.Add<ReverbEffect>();
-    
-    // Parallel Delay: two delays in parallel (factory chain)
-    builder.AddChain("parallel_delay");
-    
-    // Add chorus effect
-    builder.Add<ChorusEffect>();
-    
-    // Add flanger effect
-    builder.Add<FlangerEffect>();
-    
-    // Add phaser effect
-    builder.Add<PhaserEffect>();
-
-    // Add tremolo effect
-    builder.Add<TremoloEffect>();
-    
-    // Add autowah effect
-    builder.Add<AutowahEffect>();
-
-    // Add improved autowah effect
-    builder.Add<AutowahV2Effect>();
-
-    // Add LFO-driven autowah effect
-    builder.Add<MotorWahEffect>();
-    
-    // Add wah effect
-    builder.Add<WahEffect>();
-
-    // Add 12-string guitar emulation effect
-    builder.Add<TwelveStringEffect>();
-
-    // Add drive effect (cascaded asymmetric stages, 2x oversampled)
-    builder.Add<DriveEffect>();
-
-    // Add compressor effect
-    builder.Add<CompressorEffect>();
-
-    // Add noise gate effect
-    builder.Add<NoiseGateEffect>();
-
-    // Add tone stack effect
-    builder.Add<ToneStackEffect>();
-
-    // --- Compound effects and factory chains (chains/*.json) below this line ---
-
-    // Streets: two delays in parallel, then a slapback
-    builder.AddChain("streets");
-
-    // Fly: autowah V2 -> delay at 3/16 (factory chain)
-    builder.AddChain("fly");
-
-    // Mysterious: compressor -> twelve string -> autowah V2 -> flanger -> delay -> reverb
-    builder.AddChain("mysterious");
-
-    // Sandman: drive -> tone stack -> gate
-    builder.AddChain("sandman");
-
-    logging::Info("Done populating effects.");
+    logging::Info("Building configuration %s: %u chains", configuration.name,
+                  static_cast<unsigned>(configuration.chains.size()));
+    for (const config::ChainEntry& entry : configuration.chains) builder.Add(entry);
 }
 
 } // namespace perspective
