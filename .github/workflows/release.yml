@@ -76,6 +76,20 @@ jobs:
               v*.*.*) gh release download "$tag" --dir "site/firmware/$tag" ;;
             esac
           done
+          # The release the build job has just published may not be listed
+          # yet (v0.5.0 was not, 12 s after): fetch it by its tag, retrying
+          # for a minute, and fail rather than publish a site without it
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ ! -f "site/firmware/$GITHUB_REF_NAME/release.json" ]; then
+            for attempt in 1 2 3 4 5 6; do
+              rm -rf "site/firmware/$GITHUB_REF_NAME"
+              if gh release download "$GITHUB_REF_NAME" --dir "site/firmware/$GITHUB_REF_NAME"; then break; fi
+              sleep 10
+            done
+            if [ ! -f "site/firmware/$GITHUB_REF_NAME/release.json" ]; then
+              echo "::error::Release $GITHUB_REF_NAME could not be downloaded"
+              exit 1
+            fi
+          fi
 
       - name: Write release index
         run: python3 tools/release/make_release.py index --dir site/firmware
