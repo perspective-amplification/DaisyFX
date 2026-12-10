@@ -88,6 +88,35 @@ As the effect list is built, `PopulateEffects()` records the heap and external R
 
 Logs written before the app connects are lost, so the results wait: when the log level is Debug, the pedal logs a `Cost:` summary of the heap (in use, free of the 256 KB in RAM_D2, and what the effects took) and one line per effect, then again each time Debug is set. The heap has no guard at the end of RAM_D2, so check the free figure when adding effects.
 
+Measured on stereo hardware (December 2026), with today's effect list: 244 KB of heap in use, 11 KB free; the effects take 214 KB of it and 7.6 MB of external RAM. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
+
+| Effect | Heap | External RAM | Time |
+| --- | --- | --- | --- |
+| delay | 1.9 KB | 750 KB | 3% |
+| mod_delay | 2.3 KB | 750 KB | 4-5% |
+| slapback | 0.4 KB | 375 KB | 3% |
+| reverb | 0.4 KB | 386 KB | 11% |
+| parallel_delay | 9.1 KB | 1.5 MB | 8% |
+| chorus | 65 KB | - | 4% |
+| flanger | 17 KB | - | 4% |
+| phaser | 1.0 KB | - | 18-31% |
+| tremolo | 0.5 KB | - | 2% |
+| autowah | 0.9 KB | - | 14% |
+| autowah_v2 | 1.1 KB | - | 26% |
+| motor_wah | 0.9 KB | - | 28% |
+| wah | 0.8 KB | - | 1% |
+| twelve_string | 33 KB | 128 KB | 10% |
+| drive | 1.5 KB | - | 13-16% |
+| compressor | 0.7 KB | - | 1% |
+| noise_gate | 0.6 KB | - | 1% |
+| tone_stack | 0.8 KB | - | 1% |
+| streets | 9.7 KB | 1.8 MB | 11% |
+| fly | 6.0 KB | 750 KB | 29% |
+| mysterious | 57 KB | 1.2 MB | 59% |
+| sandman | 5.5 KB | - | 16-19% |
+
+The heap, not external RAM or CPU, is what limits a configuration: the chorus, flanger and 12-string hold their delay buffers on the heap.
+
 Compound temporary buffers start at 128 samples. `EnsureBufferSize()` allocates/deletes from processing if a larger block arrives: current 48-sample blocks fit, but arbitrary block sizes are not allocation-free. Preallocation and a defined maximum block size are future work.
 
 Keep DSP work bounded and avoid flash, display, logging and blocking calls from processing. Parameter changes and filter coefficient updates currently cross foreground/audio contexts without a complete synchronization protocol. Validate rapid editing, switching and preset changes under audio load, not just steady tones.
