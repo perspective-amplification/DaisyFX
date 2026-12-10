@@ -7,8 +7,9 @@
 // across its controls' ranges; and the behaviour the chains added or changed
 // (Sandman's keyed gate, Mysterious's reverb, Streets's tempo and preset
 // conversion). Until phase 6 merged, these also compared each chain sample
-// for sample with the C++ compound it replaced; see the chain-format branch
-// history.
+// for sample with the C++ compound it replaced; they were deleted in
+// b6f024e, and its parent has them (tests/host/equivalencetests.cpp and
+// tests/host/legacy).
 //
 // Build and run on a PC from the repository root, for example with MSVC.
 // First DaisySP, once, into daisysp.lib (all of Source and DaisySP-LGPL\Source except
