@@ -263,6 +263,15 @@ void TestMultiSectorSlot() {
     CHECK(store.Load(0, out.data(), len) == SlotStore::Status::Present);
     CHECK(len == small.size() && std::memcmp(out.data(), small.data(), len) == 0);
 
+    // The copy before the newest: the long record whose save completed
+    // before the short one. The cut write above left nothing valid there.
+    CHECK(store.LoadPrevious(0, out.data(), len) == SlotStore::Status::Missing);
+    CHECK(store.Save(0, big.data(), big.size()));
+    CHECK(store.Load(0, out.data(), len) == SlotStore::Status::Present && len == big.size());
+    CHECK(store.LoadPrevious(0, out.data(), len) == SlotStore::Status::Present);
+    CHECK(len == small.size() && std::memcmp(out.data(), small.data(), len) == 0);
+    CHECK(store.LoadPrevious(1, out.data(), len) == SlotStore::Status::Missing);  // No such slot
+
     // Too long for the slot
     std::vector<uint8_t> huge(store.MaxPayload() + 1);
     CHECK(!store.Save(0, huge.data(), huge.size()));

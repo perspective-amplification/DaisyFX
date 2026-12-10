@@ -37,7 +37,7 @@ The pedal sends nothing until it receives a valid frame. The app opens the port 
 
 The port appears early in the pedal's startup, before its effects and presets are loaded. Requests sent then are held (up to 1 KiB) and answered when startup finishes. Startup time has not been measured; an app should allow 2 seconds for the first `INFO`, sending `HELLO` again if none comes.
 
-The pedal handles requests one at a time, in the order they arrive, replying to each before handling the next. An app should wait for each reply before sending the next request (notifications may arrive in between). Most replies come within a few milliseconds. `SAVE_SOUND` and the last page of `PUT_SOUNDS` write flash first: one sector took about 170 ms on stereo hardware, and a full list writes seven, which has not been measured, so allow 5 seconds for those. Otherwise a timeout of 1 second is suggested; on a timeout the app should send `HELLO` and start again.
+The pedal handles requests one at a time, in the order they arrive, replying to each before handling the next. An app should wait for each reply before sending the next request (notifications may arrive in between). Most replies come within a few milliseconds. `SAVE_SOUND` and the last page of `PUT_SOUNDS` and `PUT_CONFIGURATION` write flash first: one sector took about 170 ms on stereo hardware, and a full list writes seven, which has not been measured, so allow 5 seconds for those. Otherwise a timeout of 1 second is suggested; on a timeout the app should send `HELLO` and start again.
 
 The pedal treats the app as gone if the USB device is no longer configured, or if it cannot transmit for 250 ms (for example, because the port was closed and nothing is reading). It then discards anything queued, sets the log level back to 2 (info) and returns to buffering log messages until the next valid frame. The app should send `HELLO` each time it opens the port.
 
@@ -59,6 +59,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x13` | `GET_VALUES` | app → pedal | `VALUES` or `ERROR` |
 | `0x14` | `GET_CHAIN` | app → pedal | `CHAIN` or `ERROR` |
 | `0x15` | `GET_SOUNDS` | app → pedal | `SOUNDS` or `ERROR` |
+| `0x16` | `GET_CONFIGURATION` | app → pedal | `CONFIGURATION` or `ERROR` |
 | `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
 | `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
@@ -70,6 +71,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x32` | `DELETE_PRESET` | app → pedal | `ACK` or `ERROR` |
 | `0x33` | `PUT_SOUNDS` | app → pedal | `ACK` or `ERROR` |
 | `0x34` | `SAVE_SOUND` | app → pedal | `ACK` or `ERROR` |
+| `0x35` | `PUT_CONFIGURATION` | app → pedal | `ACK`, then restart; or `ERROR` |
 | `0x80` | `ACK` | pedal → app | |
 | `0x81` | `INFO` | pedal → app | |
 | `0x82` | `PONG` | pedal → app | |
@@ -81,6 +83,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x94` | `VALUES_CHANGED` | pedal → app | |
 | `0x95` | `CHAIN` | pedal → app | |
 | `0x96` | `SOUNDS` | pedal → app | |
+| `0x97` | `CONFIGURATION` | pedal → app | |
 | `0xA0` | `PRESET` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
@@ -486,6 +489,48 @@ Selects a sound, as the footswitches do: its chain if that differs, then its val
 
 No payload. Stores the current values in the current sound, as the sound menu's Save does, and writes the list to flash before replying `ACK` (allow 5 seconds). Refused with `BAD_STATE` in the tuner, in settings, while the sound menu is open and on an invalid sound. If the write fails, the sound keeps its saved values and the pedal replies `STORAGE_FAILED`.
 
+## Configuration
+
+Messages `0x16`, `0x35` and `0x97` (protocol version 7) read the configuration the pedal is running and replace it ([configurations](design/configurations.md)). The record is the configuration record described there: its chains (single effects by type key, chains as [chain records](#chain-record)) and its sounds, each as in the [sound list record](#sound-list-record). `tools/chains/chainc.py --config` compiles one from JSON.
+
+### `GET_CONFIGURATION` (0x16) and `CONFIGURATION` (0x97)
+
+`GET_CONFIGURATION`:
+
+| Field | Type |
+| --- | --- |
+| start | u16 (byte offset in the record) |
+
+`CONFIGURATION`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| source | u8 | 0 the built-in configuration, none being stored; 1 the stored one; 2 the built-in one, as no stored copy could be built; 3 the copy stored before the newest, as the newest could not be built |
+| total | u16 | Bytes in the whole record |
+| start | u16 | As requested |
+| count | u16 | Bytes in this message (up to 501) |
+| bytes | | `count` bytes of the record, from `start` |
+
+Request again with `start + count` until it equals `total`. The record is the running configuration with the pedal's current sounds in place of its own, so changes made on the pedal are kept; a sound on a chain the configuration does not have is left out, with a warning in the log. A start past the end gets `BAD_PAYLOAD`. If the sound list changes between pages, the record does too: compare with `GET_SOUNDS`' list version, or read again.
+
+When the source is 2 or 3, the log at startup says why the newest stored configuration was not used.
+
+### `PUT_CONFIGURATION` (0x35)
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| start | u16 | Byte offset of this page in the record |
+| total | u16 | Bytes in the whole record, up to 65535 |
+| bytes | | At least 1, filling the rest of the payload |
+
+Replaces the configuration. Pages go in order, as for `PUT_SOUNDS`; the pedal replies `ACK` to each, and a page that does not continue the record in progress gets `BAD_PAYLOAD` and discards it.
+
+When the last page arrives, the pedal checks what it can without building the configuration, and refuses with `BAD_PAYLOAD`, logging why: a record that does not decode, no chains, an effect this firmware does not have (as a chain or inside one), a chain record that does not decode, or more uses of an effect than its buffer pool holds (32 delays, 2 mod delays, 4 reverbs, 4 slapbacks, 4 12-strings, 8 choruses, 8 flangers). It refuses with `BAD_STATE` in the tuner, in settings, with the sound menu open, or while a restart is pending.
+
+Otherwise it writes the record to flash, in the copy not in use, so the running configuration stays stored as the previous one. If the configuration has sounds, they replace the pedal's sound list; one without sounds leaves the list as it is. A failed write of the configuration gets `STORAGE_FAILED` and changes nothing; a failed write of its sounds is logged and the previous sounds stay. The pedal then replies `ACK` (allow 5 seconds), passes audio through dry, and about half a second later restarts to build it. The serial port disappears and comes back: send `HELLO` again.
+
+Heap and CPU can only be measured by building. At startup, if the stored configuration cannot be built in full (a chain left out for heap or CPU), the pedal uses the copy stored before it, or else the built-in configuration, and reports it in `CONFIGURATION`'s source. Nothing stored is erased. A chain that is built but whose record cannot be set up (an unknown parameter, say) does not count: it is listed, passes audio through and shows the fault.
+
 ## Presets
 
 Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and write the pedal's preset slots, for backup and restore. Slots are numbered from 0; the pedal has 16. Since sounds the pedal replies `NOT_SUPPORTED` to `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET`; the record below remains the format of a preset converted to a sound. The rest of this section describes firmware before sounds.
@@ -563,6 +608,7 @@ The protocol version increases when a change would break an existing app or firm
 | 3 | Editing and notifications `0x20`-`0x24`, `VALUES_CHANGED`, error `BAD_STATE` |
 | 4 | Presets `0x30`-`0x32`, `PRESET`, error `STORAGE_FAILED` |
 | 5 | `GET_CHAIN` and `CHAIN`; `EFFECT_LIST` chain flag; a length byte in each `EFFECT_DESCRIPTION` record; the log level returns to info when the app is gone. Clarified: connection timing, one request at a time, USB IDs, control indices |
+| 7 | `GET_CONFIGURATION`, `CONFIGURATION` and `PUT_CONFIGURATION`: the configuration is read and replaced, and the pedal restarts to build it |
 | 6 | Sounds replace effect and preset modes: `GET_SOUNDS`, `SOUNDS`, `PUT_SOUNDS`, `SELECT_SOUND`, `SAVE_SOUND`; `STATE` reports the sound index, the edited flag and the sound count; `LOAD_PRESET` and the preset messages `0x30`-`0x32` reply `NOT_SUPPORTED` |
 
 Firmware and app should each say clearly when the other side's version is not one they support.

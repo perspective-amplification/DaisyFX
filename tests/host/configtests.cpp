@@ -21,9 +21,12 @@
 #include "core/config/config.h"
 #include "effects/defaultconfiguration.h"
 #include "effects/effectfactory.h"
+#include "effects/instancepool.h"
+#include "effects/primitivefactory.h"
 #include "effects/tempoeffect.h"
 #include "preset.h"
 #include "sounds.h"
+#include "core/link/pages.h"
 
 using namespace perspective;
 
@@ -317,14 +320,14 @@ void TestSoundTransfer() {
 
     // Send it in pages of 300
     std::vector<uint8_t> staging(config::kMaxSoundListBytes);
-    SoundListUpload upload(staging.data(), staging.size());
+    link::PagedUpload upload(staging.data(), staging.size());
     uint16_t total = static_cast<uint16_t>(record.size());
-    SoundListUpload::Result result = SoundListUpload::Result::Bad;
+    link::PagedUpload::Result result = link::PagedUpload::Result::Bad;
     for (size_t start = 0; start < record.size(); start += 300) {
         size_t count = record.size() - start < 300 ? record.size() - start : 300;
         result = upload.Accept(static_cast<uint16_t>(start), total, record.data() + start, count);
-        CHECK(result == (start + count == record.size() ? SoundListUpload::Result::Complete
-                                                        : SoundListUpload::Result::More));
+        CHECK(result == (start + count == record.size() ? link::PagedUpload::Result::Complete
+                                                        : link::PagedUpload::Result::More));
     }
     CHECK(upload.Size() == record.size() && std::memcmp(upload.Data(), record.data(), record.size()) == 0);
     std::vector<config::Sound> back;
@@ -333,18 +336,18 @@ void TestSoundTransfer() {
 
     // Out of order, a changed total, past the total, too large: refused, and
     // the list in progress is gone
-    CHECK(upload.Accept(0, total, record.data(), 300) == SoundListUpload::Result::More);
-    CHECK(upload.Accept(600, total, record.data() + 600, 300) == SoundListUpload::Result::Bad);
-    CHECK(upload.Accept(300, total, record.data() + 300, 300) == SoundListUpload::Result::Bad);
-    CHECK(upload.Accept(0, total, record.data(), 300) == SoundListUpload::Result::More);
-    CHECK(upload.Accept(300, static_cast<uint16_t>(total + 1), record.data() + 300, 300) == SoundListUpload::Result::Bad);
-    CHECK(upload.Accept(0, 10, record.data(), 11) == SoundListUpload::Result::Bad);
-    CHECK(upload.Accept(0, 0, record.data(), 0) == SoundListUpload::Result::Bad);
-    CHECK(upload.Accept(0, static_cast<uint16_t>(staging.size() + 1), record.data(), 10) == SoundListUpload::Result::Bad);
-    CHECK(upload.Accept(0, 10, record.data(), 0) == SoundListUpload::Result::Bad);
+    CHECK(upload.Accept(0, total, record.data(), 300) == link::PagedUpload::Result::More);
+    CHECK(upload.Accept(600, total, record.data() + 600, 300) == link::PagedUpload::Result::Bad);
+    CHECK(upload.Accept(300, total, record.data() + 300, 300) == link::PagedUpload::Result::Bad);
+    CHECK(upload.Accept(0, total, record.data(), 300) == link::PagedUpload::Result::More);
+    CHECK(upload.Accept(300, static_cast<uint16_t>(total + 1), record.data() + 300, 300) == link::PagedUpload::Result::Bad);
+    CHECK(upload.Accept(0, 10, record.data(), 11) == link::PagedUpload::Result::Bad);
+    CHECK(upload.Accept(0, 0, record.data(), 0) == link::PagedUpload::Result::Bad);
+    CHECK(upload.Accept(0, static_cast<uint16_t>(staging.size() + 1), record.data(), 10) == link::PagedUpload::Result::Bad);
+    CHECK(upload.Accept(0, 10, record.data(), 0) == link::PagedUpload::Result::Bad);
     // A new start discards a list in progress
-    CHECK(upload.Accept(0, total, record.data(), 300) == SoundListUpload::Result::More);
-    CHECK(upload.Accept(0, 2, record.data(), 2) == SoundListUpload::Result::Complete);
+    CHECK(upload.Accept(0, total, record.data(), 300) == link::PagedUpload::Result::More);
+    CHECK(upload.Accept(0, 2, record.data(), 2) == link::PagedUpload::Result::Complete);
     CHECK(upload.Size() == 2);
 
     // What an uploaded list may hold
@@ -370,6 +373,107 @@ std::vector<uint8_t> Encoded(const config::Configuration& c) {
     std::vector<uint8_t> buf(8192);
     buf.resize(config::Encode(c, buf.data(), buf.size()));
     return buf;
+}
+
+// Each primitive's instance limit is its pool's size: that many claim
+// buffers, one more does not, and deleting them gives the buffers back
+void TestInstanceLimits() {
+    const char* const keys[] = {"autowah", "autowah_v2", "chorus", "compressor", "delay", "drive",
+                                "flanger", "mod_delay", "motor_wah", "noise_gate", "phaser", "reverb",
+                                "slapback", "tone_stack", "tremolo", "twelve_string", "wah"};
+    for (const char* key : keys) {
+        size_t limit = PrimitiveInstanceLimit(key);
+        CHECK(limit > 0);
+        size_t start = ExternalBytesClaimed();
+        if (limit == SIZE_MAX) {
+            Effect* e = CreatePrimitiveEffect(key);
+            e->Init(48000.0f);
+            CHECK(ExternalBytesClaimed() == start);  // No pool
+            delete e;
+            continue;
+        }
+        std::vector<Effect*> built;
+        size_t perInstance = 0;
+        for (size_t i = 0; i <= limit; i++) {
+            size_t before = ExternalBytesClaimed();
+            Effect* e = CreatePrimitiveEffect(key);
+            e->Init(48000.0f);
+            built.push_back(e);
+            size_t claimed = ExternalBytesClaimed() - before;
+            if (i == 0) perInstance = claimed;
+            if (i < limit) CHECK(claimed == perInstance && claimed > 0);
+            else CHECK(claimed == 0);  // The pool is exhausted
+            if ((i < limit && claimed != perInstance) || (i == limit && claimed != 0)) {
+                std::printf("  %s: instance %u claimed %u bytes\n", key, static_cast<unsigned>(i + 1),
+                            static_cast<unsigned>(claimed));
+            }
+        }
+        for (Effect* e : built) delete e;
+        CHECK(ExternalBytesClaimed() == start);
+    }
+    CHECK(PrimitiveInstanceLimit("looper") == 0);
+    CHECK(PrimitiveInstanceLimit(nullptr) == 0);
+}
+
+// What PUT_CONFIGURATION checks before storing a configuration
+void TestConfigurationFits() {
+    char why[64] = {};
+    config::Configuration c;
+    config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c);
+    CHECK(ConfigurationFits(c, why, sizeof(why)));
+
+    // 32 delays fit, 33 do not
+    config::Configuration delays;
+    std::strcpy(delays.name, "Delays");
+    for (int i = 0; i < 33; i++) {
+        config::ChainEntry e;
+        std::strcpy(e.key, "delay");
+        delays.chains.push_back(e);
+    }
+    CHECK(!ConfigurationFits(delays, why, sizeof(why)));
+    CHECK(std::strstr(why, "delay") != nullptr);
+    delays.chains.pop_back();
+    CHECK(ConfigurationFits(delays, why, sizeof(why)));
+
+    // Effects inside chains count too: the default already uses some
+    // reverbs, inside its chains, so adding up to the pool's size refuses
+    config::Configuration more = c;
+    size_t added = 0;
+    while (ConfigurationFits(more, why, sizeof(why)) && added < 8) {
+        config::ChainEntry e;
+        std::strcpy(e.key, "reverb");
+        more.chains.push_back(e);
+        added++;
+    }
+    CHECK(added > 0 && added < 4);  // The default's chains use at least one of the 4
+    CHECK(std::strstr(why, "reverb") != nullptr);
+
+    config::Configuration unknown = c;
+    std::strcpy(unknown.chains[0].key, "looper");
+    CHECK(!ConfigurationFits(unknown, why, sizeof(why)));
+    CHECK(std::strstr(why, "looper") != nullptr);
+
+    config::Configuration broken = c;
+    broken.chains[21].recordSize = 3;  // Sandman's record, cut short
+    CHECK(!ConfigurationFits(broken, why, sizeof(why)));
+
+    config::Configuration empty;
+    CHECK(!ConfigurationFits(empty, why, sizeof(why)));
+}
+
+// The page header GET_CONFIGURATION adds, as GET_SOUNDS does its version
+void TestWritePage() {
+    std::vector<uint8_t> record(1200);
+    for (size_t i = 0; i < record.size(); i++) record[i] = static_cast<uint8_t>(i);
+    uint8_t page[508];
+    const uint8_t header[] = {3};
+    size_t n = link::WritePage(header, 1, record.data(), record.size(), 1000, page, sizeof(page));
+    CHECK(n == 7 + 200);
+    CHECK(page[0] == 3 && U16At(page + 1) == 1200 && U16At(page + 3) == 1000 && U16At(page + 5) == 200);
+    CHECK(page[7] == record[1000] && page[n - 1] == record[1199]);
+    n = link::WritePage(header, 1, record.data(), record.size(), 0, page, sizeof(page));
+    CHECK(n == sizeof(page) && U16At(page + 5) == sizeof(page) - 7);
+    CHECK(link::WritePage(header, 1, record.data(), record.size(), 1201, page, sizeof(page)) == 0);
 }
 
 void TestDecodeRefuses() {
@@ -445,6 +549,9 @@ int main() {
     TestSoundList();
     TestSoundHelpers();
     TestSoundTransfer();
+    TestInstanceLimits();
+    TestConfigurationFits();
+    TestWritePage();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "core/link/pages.h"
 #include "effects/effect.h"
 #include "parameters/effectparameter.h"
 
@@ -170,36 +171,8 @@ std::vector<config::Sound> perspective::ConvertPresets(const PresetBank& bank,
 
 size_t perspective::WriteSoundsPage(const uint8_t* record, size_t size, uint16_t version, uint16_t start,
                                     uint8_t* buf, size_t cap) {
-    constexpr size_t kHeader = 8;
-    if (!record || size > 0xFFFF || start > size || cap < kHeader) return 0;
-    size_t count = size - start;
-    if (count > cap - kHeader) count = cap - kHeader;
-    const uint16_t fields[] = {version, static_cast<uint16_t>(size), start, static_cast<uint16_t>(count)};
-    for (size_t i = 0; i < 4; i++) {
-        buf[2 * i] = static_cast<uint8_t>(fields[i]);
-        buf[2 * i + 1] = static_cast<uint8_t>(fields[i] >> 8);
-    }
-    std::memcpy(buf + kHeader, record + start, count);
-    return kHeader + count;
-}
-
-SoundListUpload::Result SoundListUpload::Accept(uint16_t start, uint16_t total, const uint8_t* bytes,
-                                                size_t count) {
-    if (start == 0) {
-        Reset();
-        if (total == 0 || total > capacity_) return Result::Bad;
-        total_ = total;
-    } else if (total_ == 0 || start != received_ || total != total_) {
-        Reset();
-        return Result::Bad;
-    }
-    if (count == 0 || count > total_ - received_) {
-        Reset();
-        return Result::Bad;
-    }
-    std::memcpy(buffer_ + received_, bytes, count);
-    received_ += count;
-    return received_ == total_ ? Result::Complete : Result::More;
+    const uint8_t header[] = {static_cast<uint8_t>(version), static_cast<uint8_t>(version >> 8)};
+    return link::WritePage(header, sizeof(header), record, size, start, buf, cap);
 }
 
 int perspective::FindUnfitSound(const std::vector<config::Sound>& sounds, const std::vector<Effect*>& effects) {

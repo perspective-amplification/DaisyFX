@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 6;
+constexpr uint16_t kProtocolVersion = 7;
 
 // Decoded frame: type, seq, payload, crc16.
 constexpr size_t kFrameOverhead = 4;
@@ -38,6 +38,7 @@ enum class MessageType : uint8_t {
     GetValues       = 0x13,
     GetChain        = 0x14,
     GetSounds       = 0x15,
+    GetConfiguration = 0x16,
     SetParameter    = 0x20,
     SelectEffect    = 0x21,
     SetBypass       = 0x22,
@@ -49,6 +50,7 @@ enum class MessageType : uint8_t {
     DeletePreset    = 0x32,
     PutSounds       = 0x33,
     SaveSound       = 0x34,
+    PutConfiguration = 0x35,
 
     // Pedal to app
     Ack               = 0x80,
@@ -62,6 +64,7 @@ enum class MessageType : uint8_t {
     ValuesChanged     = 0x94,
     Chain             = 0x95,
     Sounds            = 0x96,
+    Configuration     = 0x97,
     Preset            = 0xA0,
     Error = 0xFF,
 };

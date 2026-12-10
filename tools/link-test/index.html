@@ -35,7 +35,7 @@
   #effectOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
   #liveMode { color: var(--muted); }
-  #soundOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
+  #configOut, #soundOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
   #editor { margin-bottom: 12px; }
   .node { font-weight: 600; margin: 10px 0 4px; }
@@ -130,6 +130,16 @@
   <div id="soundOut"></div>
 </fieldset>
 
+<fieldset>
+  <legend>Configuration</legend>
+  <div class="row">
+    <button id="configShow" disabled>Show configuration</button>
+    <button id="configDownload" disabled>Download to file</button>
+    <label>Upload file <input type="file" id="configUpload" accept=".bin" disabled></label>
+  </div>
+  <div id="configOut"></div>
+</fieldset>
+
 <div id="log"></div>
 
 <script>
@@ -137,16 +147,16 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 6;
+const PROTOCOL_VERSION = 7;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
-  GET_SOUNDS: 0x15,
+  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16,
   SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25,
-  GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32, PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34,
+  GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32, PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97,
   PRESET: 0xA0, ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -393,7 +403,9 @@ function setConnected(on) {
   document.getElementById("level").disabled = !on;
   for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("liveOn").disabled = !on;
-  for (const id of ["soundList", "soundBackup", "soundRestore"]) document.getElementById(id).disabled = !on;
+  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload"]) {
+    document.getElementById(id).disabled = !on;
+  }
   if (!on) stopLive();
   document.getElementById("bootloaderBtn").disabled = !on || !bootloaderAvailable;
   if (!on) {
@@ -1073,17 +1085,19 @@ function encodeSoundList(sounds) {
   return Uint8Array.from(bytes);
 }
 
-async function putSoundRecord(record) {
+// Sends a record in pages; the last waits for the flash write
+async function putRecord(type, record) {
   const page = 500;
   for (let start = 0; start < record.length; start += page) {
     const bytes = record.subarray(start, start + page);
     const payload = new Uint8Array(4 + bytes.length);
     payload.set([start & 0xFF, start >> 8, record.length & 0xFF, record.length >> 8]);
     payload.set(bytes, 4);
-    // The last page waits for the flash write: up to seven sectors
-    await request(T.PUT_SOUNDS, payload, start + page >= record.length ? 5000 : 1000);
+    await request(type, payload, start + page >= record.length ? 5000 : 1000);
   }
 }
+
+async function putSoundRecord(record) { await putRecord(T.PUT_SOUNDS, record); }
 
 async function readSounds() {
   const [sounds, effects] = [decodeSoundList(await readSoundRecord()), await listEffects()];
@@ -1142,6 +1156,104 @@ $("soundRestore").onchange = async (e) => {
     await putSoundRecord(record);
     soundOut.textContent = soundLines(await readSounds()).join("\n") + `\n\nRestored ${file.name}`;
   } catch (err) { soundOut.textContent = `Restore failed: ${err.message}; the pedal keeps its sounds`; }
+};
+
+// ---- Configuration: download and upload (protocol version 7) --------------
+//
+// GET_CONFIGURATION reads the running configuration, with the pedal's
+// sounds, in pages. PUT_CONFIGURATION sends a record file, such as one
+// tools/chains/chainc.py --config writes; the pedal stores it and restarts.
+
+const configOut = document.getElementById("configOut");
+const CONFIG_SOURCES = ["built-in", "stored", "built-in (the stored one could not be built)",
+                        "the one stored before (the newest could not be built)"];
+
+async function readConfigRecord() {
+  const parts = [];
+  let total = 0, read = 0, source = 0;
+  do {
+    const r = new PayloadReader((await request(T.GET_CONFIGURATION, Uint8Array.of(read & 0xFF, read >> 8))).payload);
+    source = r.u8();
+    total = r.u16();
+    r.u16();  // start, as requested
+    const count = r.u16();
+    parts.push(r.p.slice(r.pos, r.pos + count));
+    read += count;
+    if (count === 0) break;
+  } while (read < total);
+  const record = new Uint8Array(read);
+  let pos = 0;
+  for (const part of parts) { record.set(part, pos); pos += part.length; }
+  return { record, source };
+}
+
+function decodeConfiguration(record) {
+  const r = new PayloadReader(record);
+  const format = r.u8();
+  if (format !== 1) throw new Error(`configuration format ${format} is not one this page knows`);
+  const config = { name: r.str(), chains: [], sounds: [] };
+  for (let n = r.u8(); n > 0; n--) {
+    const kind = r.u8(), key = r.str();
+    let size = 0;
+    if (kind === 1) { size = r.u16(); r.pos += size; }
+    config.chains.push({ kind: kind === 1 ? "chain" : "effect", key, size });
+  }
+  for (let n = r.u8(); n > 0; n--) {
+    const sound = { chain: r.str(), name: r.str(), flags: r.u8(), schema: r.u16(), values: [] };
+    for (let v = r.u8(); v > 0; v--) sound.values.push({ node: r.u8(), id: r.u8(), value: r.f32() });
+    config.sounds.push(sound);
+  }
+  return config;
+}
+
+function configLines(config, size) {
+  return [`${config.name}: ${config.chains.length} chains, ${config.sounds.length} sounds, ${size} bytes`, "",
+          ...config.chains.map((c, i) => `${String(i).padStart(2)}  ${c.key.padEnd(16)} ${c.kind}` +
+                                          `${c.kind === "chain" ? ` (${c.size} bytes)` : ""}`)];
+}
+
+$("configShow").onclick = async () => {
+  try {
+    const { record, source } = await readConfigRecord();
+    configOut.textContent = [`Running: ${CONFIG_SOURCES[source] ?? source}`,
+                             ...configLines(decodeConfiguration(record), record.length)].join("\n");
+  } catch (err) { configOut.textContent = `Failed: ${err.message}`; }
+};
+
+$("configDownload").onclick = async () => {
+  try {
+    const { record } = await readConfigRecord();
+    const config = decodeConfiguration(record);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([record], { type: "application/octet-stream" }));
+    a.download = `daisyfx-${config.name.replace(/[^A-Za-z0-9_-]+/g, "-")}-${new Date().toISOString().slice(0, 10)}.bin`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    configOut.textContent = [...configLines(config, record.length), "", `Saved ${a.download}`].join("\n");
+  } catch (err) { configOut.textContent = `Download failed: ${err.message}`; }
+};
+
+$("configUpload").onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  let record, config;
+  try {
+    record = new Uint8Array(await file.arrayBuffer());
+    if (record.length === 0 || record.length > 0xFFFF) throw new Error(`${record.length} bytes; a configuration holds 1-65535`);
+    config = decodeConfiguration(record);
+  } catch (err) { configOut.textContent = `${file.name}: ${err.message}`; return; }
+
+  const sounds = config.sounds.length ? ` and replace its sounds with the ${config.sounds.length} in it` : "";
+  if (!confirm(`Upload ${config.name} (${config.chains.length} chains) to the pedal${sounds}? ` +
+               "The pedal restarts to build it.")) return;
+  try {
+    await putRecord(T.PUT_CONFIGURATION, record);
+    configOut.textContent = [...configLines(config, record.length), "",
+      "Stored. The pedal restarts now: connect again, then Show configuration to see what it built."].join("\n");
+  } catch (err) {
+    configOut.textContent = `Upload failed: ${err.message}; the pedal keeps its configuration (the log says why)`;
+  }
 };
 
 $("liveSound").onchange = (e) => liveRequest(T.SELECT_SOUND, Uint8Array.of(Number(e.target.value)));

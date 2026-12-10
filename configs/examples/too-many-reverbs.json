@@ -1,0 +1,60 @@
+{
+  "name": "Too many reverbs",
+  "note": "For trying a refused PUT_CONFIGURATION: five reverbs (the single one, Mysterious' and three one-reverb chains) where the pool holds four. The pedal refuses it before storing anything and logs why.",
+  "chains": [
+    {
+      "effect": "reverb"
+    },
+    {
+      "chain": "mysterious"
+    },
+    {
+      "chain": {
+        "key": "verb_a",
+        "name": "Verb A",
+        "schema": 1,
+        "tree": {
+          "series": [
+            {
+              "effect": "reverb",
+              "as": "verb"
+            }
+          ]
+        },
+        "controls": []
+      }
+    },
+    {
+      "chain": {
+        "key": "verb_b",
+        "name": "Verb B",
+        "schema": 1,
+        "tree": {
+          "series": [
+            {
+              "effect": "reverb",
+              "as": "verb"
+            }
+          ]
+        },
+        "controls": []
+      }
+    },
+    {
+      "chain": {
+        "key": "verb_c",
+        "name": "Verb C",
+        "schema": 1,
+        "tree": {
+          "series": [
+            {
+              "effect": "reverb",
+              "as": "verb"
+            }
+          ]
+        },
+        "controls": []
+      }
+    }
+  ]
+}

@@ -7,6 +7,10 @@ built-in configuration configs/default.json into a configuration record
 
     python tools/chains/chainc.py          # write the headers
     python tools/chains/chainc.py --check  # fail if a header is out of date
+    python tools/chains/chainc.py --config my.json --out my.bin
+        # compile another configuration into a record file, to upload with
+        # PUT_CONFIGURATION (tools/link-test); factory chains by key as in
+        # configs/default.json
 
 The record layout here must match core/chain/chain.cpp; the host tests
 (tests/host/chaintests.cpp) decode every record, encode it again and
@@ -544,10 +548,22 @@ def render(records):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--check", action="store_true", help="fail if the header is out of date")
+    parser.add_argument("--config", type=pathlib.Path, help="compile this configuration instead, to --out")
+    parser.add_argument("--out", type=pathlib.Path, help="record file for --config")
     args = parser.parse_args()
+    if (args.config is None) != (args.out is None):
+        parser.error("--config and --out go together")
     try:
         records = [convert(p) for p in sorted(CHAINS.glob("*.json"))]
-        config = convert_config(CONFIG, {k: (d, s) for k, d, s in records})
+        factory = {k: (d, s) for k, d, s in records}
+        if args.config is not None:
+            record = convert_config(args.config, factory)
+            if len(record) > 0xFFFF:
+                raise ChainError(f"{args.config}: {len(record)} bytes, more than a configuration holds (65535)")
+            args.out.write_bytes(record)
+            print(f"{args.out}: {len(record)} bytes")
+            return 0
+        config = convert_config(CONFIG, factory)
     except ChainError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

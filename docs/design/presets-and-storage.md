@@ -16,7 +16,8 @@ The top 512 KiB of the 8 MiB QSPI device, `0x780000`-`0x7FFFFF`, is reserved for
 
 | QSPI offset | Contents |
 | --- | --- |
-| `0x780000`-`0x7CEFFF` | Unused, reserved for global settings and configurations |
+| `0x780000`-`0x7AEFFF` | Unused, reserved for global settings |
+| `0x7AF000`-`0x7CEFFF` | The configuration ([configurations](configurations.md#storing-and-uploading)): one slot, two copies of sixteen sectors |
 | `0x7CF000`-`0x7DEFFF` | The sound list ([sounds](sounds.md)): one slot, two copies of eight sectors |
 | `0x7DF000`-`0x7FEFFF` | Preset slots: two 4 KiB sectors per slot, slot 0 first; read once to convert |
 | `0x7FF000` | Format 2 bank (v0.2.0 and v0.3.0), read once to migrate and not written again |

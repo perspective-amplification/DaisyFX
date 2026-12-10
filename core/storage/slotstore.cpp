@@ -87,6 +87,22 @@ SlotStore::Status SlotStore::Load(size_t slot, uint8_t* out, size_t& len) {
     return Status::Present;
 }
 
+SlotStore::Status SlotStore::LoadPrevious(size_t slot, uint8_t* out, size_t& len) {
+    len = 0;
+    if (slot >= slotCount_) return Status::Missing;
+    Copy copies[2];
+    int newest = Newest(slot, copies);
+    if (newest < 0) return Status::Missing;
+    int previous = newest == 0 ? 1 : 0;
+    if (!copies[previous].valid) return Status::Missing;
+    if (copies[previous].deleted) return Status::Deleted;
+    if (!flash_.Read(SectorOffset(slot, previous) + kHeaderSize, out, copies[previous].length)) {
+        return Status::Missing;
+    }
+    len = copies[previous].length;
+    return Status::Present;
+}
+
 bool SlotStore::Save(size_t slot, const uint8_t* payload, size_t len) {
     if (len == 0 || len > MaxPayload()) return false;
     return Write(slot, 0, payload, len);

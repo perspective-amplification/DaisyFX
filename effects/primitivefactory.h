@@ -15,6 +15,11 @@ class Effect;
 // effect that is not used in chains (the tuner and the amp's cab sim).
 Effect* CreatePrimitiveEffect(const char* key);
 
+// How many instances of a primitive can be built: the size of the buffer
+// pool it claims from (docs/design/audio-and-effects.md), or SIZE_MAX if it
+// claims none. 0 if there is no such primitive.
+size_t PrimitiveInstanceLimit(const char* key);
+
 class ChainEffect;
 
 // Creates an uninitialised ChainEffect from the factory chain with this key
@@ -26,6 +31,17 @@ ChainEffect* CreateFactoryChain(const char* key);
 // Creates an uninitialised ChainEffect from a chain record, which must
 // outlive it. Returns nullptr if the record does not decode.
 ChainEffect* CreateChain(const uint8_t* data, size_t size);
+
+namespace config {
+struct Configuration;
+}
+
+// Whether a decoded configuration can be built, as far as can be told
+// without building it: every effect it names, as a chain or inside one, is a
+// primitive this firmware has, every chain record decodes, and no primitive
+// is used more times than its pool holds. If not, writes the reason to why.
+// Heap and CPU are checked when it is built.
+bool ConfigurationFits(const config::Configuration& configuration, char* why, size_t cap);
 
 } // namespace perspective
 

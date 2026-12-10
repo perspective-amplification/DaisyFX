@@ -141,6 +141,9 @@ protected:
     void HandleGetSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void HandleSaveSound(link::Link& link, uint8_t seq, size_t len);
+    // Protocol version 7: the configuration
+    void HandleGetConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    void HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
 
     // Timing of Update() and the audio callback, logged at debug level
     void ResetTiming();
@@ -152,6 +155,13 @@ protected:
     void ApplyCpuLimits();
     // Logs sounds the built effects cannot apply
     void CheckSounds();
+    // Decodes a configuration record, which must outlive the effects, and
+    // builds it into effects_. Strict: refuses one that does not fit
+    // (ConfigurationFits()) and, if any chain is left out for heap or CPU,
+    // deletes what it built; false either way. Otherwise builds what it can.
+    bool BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict);
+    // Deletes every effect, releasing its buffers
+    void ClearEffects();
     // Logs what each effect costs, a line at a time, once the log level is Debug
     void LogEffectCosts();
 
@@ -235,6 +245,12 @@ protected:
     storage::QspiFlash presetFlash_{hardware.qspi, hardware.qspi_config};
     storage::SlotStore presetStore_{presetFlash_, kPresetStoreOffset, PRESET_COUNT};
     storage::SlotStore soundStore_{presetFlash_, kSoundStoreOffset, 1, kSoundStoreSectors};
+    // The configuration: one slot of up to 16 sectors a copy below the sound
+    // list. The copy not in use keeps the previous configuration.
+    static constexpr size_t kConfigStoreSectors = 16;
+    static constexpr uint32_t kConfigStoreOffset =
+        kSoundStoreOffset - storage::SlotStore::RegionSize(1, kConfigStoreSectors);
+    storage::SlotStore configStore_{presetFlash_, kConfigStoreOffset, 1, kConfigStoreSectors};
 
     // Parameter select/edit state (PLAY mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none
@@ -267,9 +283,25 @@ protected:
     volatile uint32_t callbackMaxTicks_ = 0;
     volatile uint32_t blockSize_ = 0;
 
-    // The configuration the effects were built from: the built-in default
-    // (configs/default.json). Its chain entries point into that record.
+    // The configuration the effects were built from: the stored one, or the
+    // built-in default (configs/default.json). Its chain entries point into
+    // that record.
     config::Configuration configuration_;
+
+    // Which configuration is running, as GET_CONFIGURATION reports it
+    enum class ConfigSource : uint8_t {
+        BuiltIn = 0,                // None is stored
+        Stored = 1,
+        BuiltInAfterRefusal = 2,    // The stored copies could not be built
+        PreviousAfterRefusal = 3,   // The newest stored copy could not be built
+    };
+    ConfigSource configSource_ = ConfigSource::BuiltIn;
+    uint16_t configReadVersion_ = 0;  // The sound list version GET_CONFIGURATION encoded; 0 for none
+    size_t configReadSize_ = 0;
+    // After PUT_CONFIGURATION: restart once the reply has gone
+    bool restartPending_ = false;
+    uint32_t restartRequestedMs_ = 0;
+    static constexpr uint32_t kRestartDelayMs = 500;
 
     // What each effect in effects_ costs, in the same order, measured at startup
     std::vector<EffectCost> effectCosts_;

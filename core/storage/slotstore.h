@@ -54,14 +54,20 @@ public:
         return 2 * slotCount * sectorsPerCopy * Flash::kSectorSize;
     }
     // The longest payload a slot holds (the length field is 16 bits)
-    size_t MaxPayload() const {
-        size_t n = sectorsPerCopy_ * Flash::kSectorSize - kHeaderSize;
+    size_t MaxPayload() const { return PayloadFor(sectorsPerCopy_); }
+    // The payload a copy of this many sectors holds: the room Load() needs
+    static constexpr size_t PayloadFor(size_t sectorsPerCopy) {
+        size_t n = sectorsPerCopy * Flash::kSectorSize - kHeaderSize;
         return n < 0xFFFF ? n : 0xFFFF;
     }
 
     // Reads the newest valid copy. For Present, copies the payload into out
     // (which must hold MaxPayload() bytes) and sets len.
     Status Load(size_t slot, uint8_t* out, size_t& len);
+
+    // Reads the other copy, the one saved before the newest, if it is valid:
+    // what Load() returned before the last save. Missing if there is none.
+    Status LoadPrevious(size_t slot, uint8_t* out, size_t& len);
 
     // Returns true once the record is written and read back intact.
     bool Save(size_t slot, const uint8_t* payload, size_t len);
