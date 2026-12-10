@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Oliver Gardiner
+//
+// Host tests for effects whose buffers live in external RAM: each instance
+// has its own (effects/instancepool.h), claimed at Init() and kept, so two
+// instances never hear each other and selecting one sets nothing up.
+//
+// Build and run on a PC from the repository root with MSVC, after building
+// DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
+// with the same includes:
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <vector>
+
+#include "effects/instancepool.h"
+#include "effects/moddelayeffect.h"
+#include "effects/reverbeffect.h"
+#include "effects/slapbackdelayeffect.h"
+#include "effects/twelvestringeffect.h"
+
+using namespace perspective;
+
+// The firmware defines this with Perspective; the metronome is off here
+int perspective::CurrentMetronomeMode() { return 0; }
+
+namespace {
+
+int g_failures = 0;
+int g_checks   = 0;
+
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        g_checks++;                                                          \
+        if (!(cond)) {                                                       \
+            g_failures++;                                                    \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);      \
+        }                                                                    \
+    } while (0)
+
+constexpr float kSampleRate = 48000.0f;
+constexpr size_t kBlock = 48;
+
+// An impulse, then silence
+std::vector<float> Impulse(size_t samples) {
+    std::vector<float> x(samples, 0.0f);
+    x[0] = 1.0f;
+    return x;
+}
+
+std::vector<float> Silence(size_t samples) {
+    return std::vector<float>(samples, 0.0f);
+}
+
+// Runs the effect in stereo, the same signal on both inputs; returns the left
+std::vector<float> Run(Effect& e, const std::vector<float>& in) {
+    std::vector<float> outL(in.size(), 0.0f), outR(in.size(), 0.0f);
+    for (size_t pos = 0; pos + kBlock <= in.size(); pos += kBlock) {
+        e.ProcessStereo(in.data() + pos, in.data() + pos, outL.data() + pos, outR.data() + pos, kBlock);
+    }
+    return outL;
+}
+
+float Peak(const std::vector<float>& a) {
+    float p = 0.0f;
+    for (float x : a) p = std::fmax(p, std::fabs(x));
+    return p;
+}
+
+template <typename T>
+std::unique_ptr<T> Make() {
+    auto e = std::make_unique<T>();
+    e->Init(kSampleRate);
+    e->OnSelected();
+    return e;
+}
+
+void TestPool() {
+    struct Big {
+        float values[64];
+    };
+    static Big storage[2];
+    InstancePool<Big, 2> pool(storage);
+    storage[0].values[5] = 3.0f;  // As external RAM holds garbage at startup
+    Big* a = pool.Claim();
+    Big* b = pool.Claim();
+    CHECK(a && b && a != b);
+    CHECK(a && a->values[5] == 0.0f);  // Zeroed on claim
+    CHECK(pool.Claim() == nullptr);
+    CHECK(pool.Claimed() == 2);
+    pool.Release(a);
+    CHECK(pool.Claimed() == 1);
+    CHECK(pool.Claim() == a);
+}
+
+// Two instances of one effect: what one is fed never reaches the other.
+// With one shared buffer, the second would play the first's input.
+template <typename T>
+void CheckIndependent(const char* name) {
+    auto a = Make<T>();
+    auto b = Make<T>();
+    Run(*a, Impulse(24000));
+    float leaked = Peak(Run(*b, Silence(24000)));
+    if (leaked != 0.0f) std::printf("  %s: second instance plays %g of the first's input\n", name, leaked);
+    CHECK(leaked == 0.0f);
+}
+
+// Selecting an effect again keeps what is in its buffer: nothing is cleared
+// or set up on selection (which passed audio through dry for up to 1.3 ms)
+template <typename T>
+void CheckKeptOnSelection(const char* name) {
+    auto a = Make<T>();
+    Run(*a, Impulse(2400));
+    a->OnDeselected();
+    a->OnSelected();
+    float tail = Peak(Run(*a, Silence(24000)));
+    if (tail <= 1e-4f) std::printf("  %s: nothing left after selecting it again (%g)\n", name, tail);
+    CHECK(tail > 1e-4f);
+}
+
+void TestReverb() {
+    CheckIndependent<ReverbEffect>("reverb");
+    CheckKeptOnSelection<ReverbEffect>("reverb");
+
+    // Four reverbs fit; a fifth passes audio through unchanged
+    std::vector<std::unique_ptr<ReverbEffect>> reverbs;
+    for (int i = 0; i < 4; ++i) reverbs.push_back(Make<ReverbEffect>());
+    auto fifth = Make<ReverbEffect>();
+    std::vector<float> in = Impulse(4800);
+    in[100] = 0.5f;
+    CHECK(Run(*fifth, in) == in);
+    CHECK(Peak(Run(*reverbs[3], Impulse(4800))) > 0.0f);
+    // Freeing one lets the next reverb have it
+    reverbs.pop_back();
+    auto again = Make<ReverbEffect>();
+    CHECK(Run(*again, in) != in);
+}
+
+void TestTwelveString() {
+    CheckIndependent<TwelveStringEffect>("12-string");
+    CheckKeptOnSelection<TwelveStringEffect>("12-string");
+}
+
+void TestSlapback() {
+    CheckIndependent<SlapbackDelayEffect>("slapback");
+    CheckKeptOnSelection<SlapbackDelayEffect>("slapback");
+
+    // Each keeps its own time: the echo comes at 50 ms and 150 ms, whichever
+    // was updated last
+    auto a = Make<SlapbackDelayEffect>();
+    auto b = Make<SlapbackDelayEffect>();
+    a->FindParameterById(2)->SetValue(50.0f);
+    b->FindParameterById(2)->SetValue(150.0f);
+    a->Update();
+    b->Update();
+    a->FindParameterById(0)->SetValue(1.0f);
+    std::vector<float> outA = Run(*a, Impulse(9600));
+    CHECK(std::fabs(outA[2400]) > 0.5f);   // 50 ms
+    CHECK(std::fabs(outA[7200]) < 0.5f);
+}
+
+void TestModDelay() {
+    CheckIndependent<ModDelayEffect>("mod delay");
+    CheckKeptOnSelection<ModDelayEffect>("mod delay");
+}
+
+} // namespace
+
+int main() {
+    TestPool();
+    TestReverb();
+    TestTwelveString();
+    TestSlapback();
+    TestModDelay();
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

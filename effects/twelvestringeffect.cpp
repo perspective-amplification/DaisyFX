@@ -2,19 +2,26 @@
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "twelvestringeffect.h"
 #include "../controls.h"
+#include "../core/link/log.h"
 #include "../parameters/valueparameter.h"
+#include "instancepool.h"
 
 #include <cmath>
 #include <algorithm>
 
 using namespace perspective;
 
-// PitchShifter contains DelayLine<float,16384>[2] = 128 KB. Place in external SDRAM.
-static daisysp::PitchShifter DSY_SDRAM_BSS g_pitchShifterPool;
+// PitchShifter contains DelayLine<float,16384>[2] = 128 KB, so it lives in
+// external RAM. Each 12-string has its own, claimed at Init() and kept, so
+// selecting one sets nothing up. Before, one shared PitchShifter was zeroed
+// and initialised on every selection: 1.3 ms of dry audio.
+static constexpr size_t kPitchShifterInstances = 4;
+static daisysp::PitchShifter DSY_SDRAM_BSS g_pitchShifterStorage[kPitchShifterInstances];
+static InstancePool<daisysp::PitchShifter, kPitchShifterInstances> g_pitchShifterPool(g_pitchShifterStorage);
 
 TwelveStringEffect::TwelveStringEffect()
     : Effect("twelve_string", "12 String")
-    , pitchShifter_(&g_pitchShifterPool)
+    , pitchShifter_(nullptr)
     , writeIndex_(0)
     , lfoPhaseL_(0.0f)
     , lfoPhaseR_(0.25f)
@@ -27,15 +34,26 @@ TwelveStringEffect::TwelveStringEffect()
 }
 
 TwelveStringEffect::~TwelveStringEffect() {
+    if (pitchShifter_) g_pitchShifterPool.Release(pitchShifter_);
 }
 
 void TwelveStringEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
 
-    pitchShifter_->Init(sampleRate);
-    pitchShifter_->SetDelSize(4800); // ~100ms at 48kHz, down from default 341ms
-    pitchShifter_->SetTransposition(12.0f);
-    pitchShifter_->SetFun(0.0f);
+    // Zeroed by Claim(): external RAM is not cleared at startup, and
+    // PitchShifter::Init() leaves members (slewed_mod_, mod_coeff_, ...) unset,
+    // which as garbage could make the first output NaN and poison the chorus
+    // buffers
+    pitchShifter_ = g_pitchShifterPool.Claim();
+    if (pitchShifter_) {
+        pitchShifter_->Init(sampleRate);
+        pitchShifter_->SetDelSize(4800); // ~100ms at 48kHz, down from default 341ms
+        pitchShifter_->SetTransposition(12.0f);
+        pitchShifter_->SetFun(0.0f);
+    } else {
+        logging::Error("12 String: all %u pitch shifters are in use; this one passes audio through",
+                       static_cast<unsigned>(kPitchShifterInstances));
+    }
 
     for (int i = 0; i < kChorusBufferSize; ++i) {
         chorusBufferL_[i] = 0.0f;
@@ -102,36 +120,6 @@ void TwelveStringEffect::Update() {
     outputLevel_ = parameters_[kParamOutputLevel]->GetValue();
 }
 
-void TwelveStringEffect::OnSelected() {
-    // The PitchShifter object lives in SDRAM BSS, which the startup code does NOT
-    // zero-initialise (only internal SRAM BSS is zeroed in Reset_Handler). Init()
-    // correctly clears the delay-line buffers via Reset(), but leaves several
-    // metadata members untouched: slewed_mod_[], mod_coeff_[], prev_phs_a_/b_,
-    // mod_a_amt_/b_amt_.  If SDRAM contains garbage at those locations and
-    // mod_coeff_ happens to be near float-max, the first audio frame computes
-    //   slewed_mod_ += garbage_coeff * (0 - garbage_slew)  →  overflow → Inf
-    // then  delay.Read() = 0 + (0-0) * Inf = 0 * Inf = NaN,
-    // which permanently poisons both the pitch-shifter output and the chorus
-    // buffers, producing the audible noise burst on first selection.
-    // Zeroing the entire object before Init() eliminates all SDRAM garbage.
-    std::fill(reinterpret_cast<char*>(pitchShifter_),
-              reinterpret_cast<char*>(pitchShifter_) + sizeof(*pitchShifter_),
-              '\0');
-
-    pitchShifter_->Init(sampleRate_);
-    pitchShifter_->SetDelSize(4800);
-    pitchShifter_->SetTransposition(12.0f);
-    pitchShifter_->SetFun(0.0f);
-
-    for (int i = 0; i < kChorusBufferSize; ++i) {
-        chorusBufferL_[i] = 0.0f;
-        chorusBufferR_[i] = 0.0f;
-    }
-    writeIndex_ = 0;
-    lfoPhaseL_  = 0.0f;
-    lfoPhaseR_  = 0.25f;
-}
-
 // Mono Process — falls through to stereo with duplicated channel
 void TwelveStringEffect::Process(const float* in, float* out, size_t size) {
     if (!enabled_) {
@@ -143,7 +131,7 @@ void TwelveStringEffect::Process(const float* in, float* out, size_t size) {
 
 void TwelveStringEffect::ProcessStereo(const float* inL, const float* inR,
                                        float* outL, float* outR, size_t size) {
-    if (!enabled_) {
+    if (!enabled_ || !pitchShifter_) {
         for (size_t i = 0; i < size; ++i) {
             outL[i] = inL[i];
             outR[i] = inR[i];
