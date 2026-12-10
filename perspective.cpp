@@ -885,9 +885,10 @@ void Perspective::LoadEffects() {
     float sampleRate = hardware.AudioSampleRate();
     // The stored configuration, then the copy before it, then the built-in
     // one: a stored configuration that cannot be built in full is not used
+    static_assert(sizeof(g_configRecord) >= storage::SlotStore::PayloadFor(kConfigStoreSectors),
+                  "room to load the slot");
     size_t len = 0;
-    if (configStore_.MaxPayload() <= sizeof(g_configRecord)
-        && configStore_.Load(0, g_configRecord, len) == storage::SlotStore::Status::Present) {
+    if (configStore_.Load(0, g_configRecord, len) == storage::SlotStore::Status::Present) {
         if (BuildConfiguration(g_configRecord, len, "stored", true)) {
             configSource_ = ConfigSource::Stored;
         } else if (configStore_.LoadPrevious(0, g_configRecord, len) == storage::SlotStore::Status::Present
@@ -1486,8 +1487,9 @@ void Perspective::ApplyCabSettings() {
 namespace {
 
 // Room for the longest sound list, in external RAM: it is only a staging
-// buffer for flash
-uint8_t DSY_SDRAM_BSS g_soundListBuffer[config::kMaxSoundListBytes + 256];
+// buffer for flash. Loading needs room for the whole slot (LoadSounds()
+// checks), which is more than the longest list.
+uint8_t DSY_SDRAM_BSS g_soundListBuffer[8 * storage::Flash::kSectorSize];
 
 // The configuration record: the stored one the effects were built from
 // (their chain entries point into it), what GET_CONFIGURATION reads, and
@@ -1507,10 +1509,10 @@ link::PagedUpload g_soundUpload(g_soundUploadBuffer, config::kMaxSoundListBytes)
 
 void Perspective::LoadSounds() {
     static_assert(sizeof(g_soundListBuffer) >= config::kMaxSoundListBytes, "room for the list");
+    static_assert(sizeof(g_soundListBuffer) >= storage::SlotStore::PayloadFor(kSoundStoreSectors),
+                  "room to load the slot");
     size_t len = 0;
-    storage::SlotStore::Status status = soundStore_.MaxPayload() <= sizeof(g_soundListBuffer)
-        ? soundStore_.Load(0, g_soundListBuffer, len)
-        : storage::SlotStore::Status::Missing;
+    storage::SlotStore::Status status = soundStore_.Load(0, g_soundListBuffer, len);
     if (status == storage::SlotStore::Status::Present) {
         config::Error error = config::DecodeSoundList(g_soundListBuffer, len, sounds_);
         if (error == config::Error::None && !sounds_.empty()) {

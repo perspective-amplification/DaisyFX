@@ -54,8 +54,10 @@ public:
         return 2 * slotCount * sectorsPerCopy * Flash::kSectorSize;
     }
     // The longest payload a slot holds (the length field is 16 bits)
-    size_t MaxPayload() const {
-        size_t n = sectorsPerCopy_ * Flash::kSectorSize - kHeaderSize;
+    size_t MaxPayload() const { return PayloadFor(sectorsPerCopy_); }
+    // The payload a copy of this many sectors holds: the room Load() needs
+    static constexpr size_t PayloadFor(size_t sectorsPerCopy) {
+        size_t n = sectorsPerCopy * Flash::kSectorSize - kHeaderSize;
         return n < 0xFFFF ? n : 0xFFFF;
     }
 
