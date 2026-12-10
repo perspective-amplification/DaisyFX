@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Oliver Gardiner
 #include "chaineffect.h"
 
-#include "chainmigrations.h"
 #include "../parameters/enumparameter.h"
 #include "../parameters/integerparameter.h"
 #include "../parameters/timeparameter.h"
@@ -284,10 +283,6 @@ void ChainEffect::ProcessStereo(const float* inL, const float* inR, float* outL,
         return;
     }
     BlockEffect::ProcessStereo(inL, inR, outL, outR, size);
-}
-
-void ChainEffect::OnPresetApplied(const PresetData& preset) {
-    if (valid_) MigrateChainPreset(*this, preset);
 }
 
 void ChainEffect::SetTempo(float tempoHz) {

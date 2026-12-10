@@ -31,10 +31,6 @@ public:
             ? parameters_[tempoParamIndex_] : nullptr;
     }
 
-    // Presets saved before the Tempo parameter existed kept the tempo in the
-    // Time parameter, and applied the note in time mode too: convert them.
-    void OnPresetApplied(const PresetData& preset) override;
-
     // Length of a subdivision option (0-7) in quarter notes
     static float SubdivisionMultiplier(int index);
 

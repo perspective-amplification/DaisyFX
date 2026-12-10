@@ -1280,11 +1280,11 @@ void Perspective::ClearEffects() {
 void Perspective::CheckSounds() {
     for (size_t i = 0; i < configuration_.sounds.size(); ++i) {
         const config::Sound& sound = configuration_.sounds[i];
-        PresetCheck check = CheckSound(sound, effects_);
-        if (check != PresetCheck::Ok) {
+        SoundCheck check = CheckSound(sound, effects_);
+        if (check != SoundCheck::Ok) {
             logging::Error("Sound %u (%s): %s", static_cast<unsigned>(i + 1), sound.chain,
-                           check == PresetCheck::UnknownEffect ? "no such chain"
-                           : check == PresetCheck::SchemaMismatch ? "saved with another schema version"
+                           check == SoundCheck::UnknownEffect ? "no such chain"
+                           : check == SoundCheck::SchemaMismatch ? "saved with another schema version"
                            : "a value the chain cannot take");
         }
     }
@@ -1640,17 +1640,15 @@ void Perspective::LoadSounds() {
                        config::ErrorName(error));
     }
 
-    // None stored: the presets, converted once, then the configuration's sounds
-    ReadPresetsForConversion();
-    sounds_ = ConvertPresets(presetBank_, configuration_.sounds, effects_);
+    // None stored: the configuration's sounds, at most a list's worth
+    sounds_ = configuration_.sounds;
+    if (sounds_.size() > config::kMaxSounds) sounds_.resize(config::kMaxSounds);
     if (sounds_.empty() && !effects_.empty()) {
         config::Sound sound;
         std::strncpy(sound.chain, effects_[0]->GetTypeKey(), config::kKeyLen - 1);
         sounds_.push_back(sound);
     }
-    size_t presets = sounds_.size() >= configuration_.sounds.size() ? sounds_.size() - configuration_.sounds.size() : 0;
-    logging::Info("Sounds: made %u, %u of them from presets", static_cast<unsigned>(sounds_.size()),
-                  static_cast<unsigned>(presets));
+    logging::Info("Sounds: made %u from the configuration", static_cast<unsigned>(sounds_.size()));
     SaveSoundsToFlash();
 }
 
@@ -1942,103 +1940,6 @@ void Perspective::UpdateTunerDisplay() {
         tunerEffect_->GetTuningReference(),
         tunerEffect_->IsSignalDetected()
     );
-}
-
-// ---------------------------------------------------------------------------
-// Preset flash persistence (docs/design/presets-and-storage.md)
-//
-// Each slot is a record (EncodePreset()) in a storage::SlotStore: two sectors
-// per slot, so a power cut during a save loses at most that save. The store
-// sits just below kLegacyPresetOffset, where format 2 kept the whole bank in
-// one sector; that sector is read once, to migrate, and not written again.
-// ---------------------------------------------------------------------------
-
-namespace {
-
-// Format 2 (firmware v0.2.0 and v0.3.0), read only to migrate
-constexpr uint32_t kLegacyPresetMagic   = 0x50525354; // "PRST"
-constexpr uint32_t kLegacyPresetVersion = 2;
-constexpr size_t   kLegacyMaxParams     = 16;
-
-struct LegacyPresetParam {
-    uint8_t id;
-    float value;
-};
-
-struct LegacyPresetData {
-    bool occupied;
-    char effectKey[16];
-    uint16_t schemaVersion;
-    char name[24];
-    uint8_t paramCount;
-    LegacyPresetParam params[kLegacyMaxParams];
-};
-static_assert(sizeof(LegacyPresetData) == 176, "Format 2 layout");
-
-struct LegacyPresetHeader {
-    uint32_t magic;
-    uint32_t version;
-};
-
-static_assert(PRESET_COUNT <= 32, "pendingPresetSaves_ has one bit per slot");
-
-} // namespace
-
-bool Perspective::ReadLegacyPresets() {
-    LegacyPresetHeader header;
-    presetFlash_.Read(kLegacyPresetOffset, &header, sizeof(header));
-    if (header.magic != kLegacyPresetMagic || header.version != kLegacyPresetVersion) return false;
-
-    presetBank_.Clear();
-    for (size_t i = 0; i < PRESET_COUNT; ++i) {
-        LegacyPresetData old;
-        presetFlash_.Read(kLegacyPresetOffset + sizeof(header) + i * sizeof(old), &old, sizeof(old));
-        if (!old.occupied) continue;
-
-        uint8_t ids[kLegacyMaxParams];
-        float values[kLegacyMaxParams];
-        size_t count = old.paramCount < kLegacyMaxParams ? old.paramCount : kLegacyMaxParams;
-        for (size_t p = 0; p < count; ++p) {
-            ids[p] = old.params[p].id;
-            values[p] = old.params[p].value;
-        }
-        // Copy the key and name through bounded buffers: flash contents are untrusted
-        char key[PRESET_KEY_LEN];
-        char name[PRESET_NAME_LEN];
-        strncpy(key, old.effectKey, PRESET_KEY_LEN - 1);
-        key[PRESET_KEY_LEN - 1] = '\0';
-        strncpy(name, old.name, PRESET_NAME_LEN - 1);
-        name[PRESET_NAME_LEN - 1] = '\0';
-        presetBank_.Save(i, key, old.schemaVersion, name, ids, values, count);
-    }
-    return true;
-}
-
-void Perspective::ReadPresetsForConversion() {
-    static uint8_t record[storage::SlotStore::kMaxPayload];
-    static PresetData preset;
-    bool initialised = false;
-
-    presetBank_.Clear();
-    for (size_t slot = 0; slot < PRESET_COUNT; ++slot) {
-        size_t len = 0;
-        switch (presetStore_.Load(slot, record, len)) {
-            case storage::SlotStore::Status::Present:
-                initialised = true;
-                if (DecodePreset(record, len, preset)) presetBank_.Set(slot, preset);
-                break;
-            case storage::SlotStore::Status::Deleted:
-                initialised = true;
-                break;
-            case storage::SlotStore::Status::Missing:
-                break;
-        }
-    }
-    // Never set up in this format: presets from v0.2.0 or v0.3.0, if any.
-    // Nothing is written: older firmware flashed back still finds its presets.
-    if (!initialised && ReadLegacyPresets()) {
-        logging::Info("Presets: read from the previous format to convert.");
-    }
 }
 
 // ---------------------------------------------------------------------------

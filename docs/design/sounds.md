@@ -6,19 +6,14 @@ Sources: `sounds.h/.cpp`, the sound functions in `perspective.cpp` (`LoadSounds(
 
 ## The list
 
-A sound is a chain with the values to apply to it: the same record as a sound in a [configuration](configurations.md) (`config::Sound`), with a chain key, a name, flags, the chain's schema version and up to 64 (node, parameter ID, value) entries. The pedal steps through one list of up to 64 sounds. It replaces the effect mode, the preset mode and the 16 preset slots of earlier firmware.
+A sound is a chain with the values to apply to it: the same record as a sound in a [configuration](configurations.md) (`config::Sound`), with a chain key, a name, flags, the chain's schema version and up to 64 (node, parameter ID, value) entries. The pedal steps through one list of up to 64 sounds. It replaces the effect mode, the preset mode and the 16 preset slots of earlier firmware; their presets are not read.
 
-A sound saved from the pedal stores every parameter of its chain except internal ones, as a preset did, and then the chain's editable inner parameters ([chains](chains.md#inner-parameters)) that differ from their defaults, while it has room (`CaptureSound()`; any left out are logged). Applying a sound sets each editable inner parameter to its saved value or its default, so one sound's inner settings do not carry into the next. A sound with no values, as in the built-in configuration, plays the chain at its defaults.
+A sound saved from the pedal stores every parameter of its chain except internal ones, and then the chain's editable inner parameters ([chains](chains.md#inner-parameters)) that differ from their defaults, while it has room (`CaptureSound()`; any left out are logged). Applying a sound sets each editable inner parameter to its saved value or its default, so one sound's inner settings do not carry into the next. A sound with no values, as in the built-in configuration, plays the chain at its defaults.
 
 ## Startup
 
 1. If the stored list (below) is valid, the pedal uses it. A sound whose chain is not built, or whose values were saved with another schema version, is kept and shows as invalid.
-2. Otherwise it makes a list and stores it:
-   - the presets saved by earlier firmware come first, in slot order, read from the preset slots or, if those were never set up, from the format 2 bank;
-   - a preset whose values all equal its chain's defaults, such as the factory Sandman preset, is left out, since the configuration's own sound for that chain plays the same;
-   - then the configuration's sounds, the last of them dropped if the list would pass 64.
-
-   The preset slots are read, not changed, so firmware from before sounds flashed back finds its presets as they were.
+2. Otherwise it stores the configuration's sounds as the list, the last of them dropped if there are more than 64.
 3. The pedal starts at sound 1, every time.
 
 ## Switching
@@ -26,7 +21,7 @@ A sound saved from the pedal stores every parameter of its chain except internal
 Footswitch 1 steps to the next sound and footswitch 2 to the previous one, both wrapping. `SelectSound()`:
 
 - If the sound's chain differs from the current one, switches to it as effect switching always has (`OnSelected()`, audio passing through dry from the start of the switch until the values are applied).
-- Sets every parameter to its default, then the sound's values (`ApplySound()`, which uses `ApplyPresetValues()`), and runs `Update()`. On the same chain the chain keeps playing, so delay and reverb tails carry over; the values are applied and `Update()` runs through `UpdateCurrentEffect()`, with audio held off.
+- Sets every parameter to its default, then the sound's values (`ApplySound()`), and runs `Update()`. On the same chain the chain keeps playing, so delay and reverb tails carry over; the values are applied and `Update()` runs through `UpdateCurrentEffect()`, with audio held off.
 - Carries the tempo over: unless the sound has the use-tempo flag (`kSoundUseTempo`), the tempo playing before is applied with `SetTempo()`, as tap tempo does, reaching a chain's tempo control or its children's. The tempo is noted on leaving a sound with a tempo parameter and on each tap, so it survives passing through sounds with no tempo. Before any is known, a sound plays its own.
 - Re-arms knob pickup and clears the parameter selection.
 
@@ -53,7 +48,7 @@ A change is written to flash from the foreground loop after the menu action, wit
 
 ## Storage
 
-The list is one record, stored as a single slot by `storage::SlotStore` at `0x7CF000`-`0x7DEFFF`, below the preset slots ([presets and storage](presets-and-storage.md)). The slot has two copies of eight 4 KiB sectors each, so a list of up to 32 KiB less the header fits; a save erases only the sectors the record needs in the copy it writes.
+The list is one record, stored as a single slot by `storage::SlotStore` at `0x7CF000`-`0x7DEFFF` ([storage](presets-and-storage.md)). The slot has two copies of eight 4 KiB sectors each, so a list of up to 32 KiB less the header fits; a save erases only the sectors the record needs in the copy it writes.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -77,4 +72,4 @@ The test page (`tools/link-test/index.html`) lists the sounds, backs them up to 
 
 ## Tests
 
-`tests/host/storagetests.cpp` covers multi-sector slots (a record larger than a sector, erasing only what it needs, a power cut during a long write). `tests/host/configtests.cpp` covers the sound list record, capturing, applying and comparing values, tempo parameters, names for copies, converting presets, reading the list in pages, collecting an upload and what an uploaded list may hold. Switching, the menu and flash writes need checking on the pedal.
+`tests/host/storagetests.cpp` covers multi-sector slots (a record larger than a sector, erasing only what it needs, a power cut during a long write). `tests/host/configtests.cpp` covers the sound list record, capturing, applying and comparing values, tempo parameters, names for copies, checking a sound's values, reading the list in pages, collecting an upload and what an uploaded list may hold. Switching, the menu and flash writes need checking on the pedal.

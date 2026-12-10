@@ -13,8 +13,8 @@ A configuration is what the pedal builds at startup: an ordered list of **chains
 | Sounds | Each a chain key, a name (empty: the chain's), flags (`kSoundUseTempo`: apply its saved tempo when selected), the chain's schema version and the values that differ from its defaults, as (node, ID, value) |
 
 - A single effect is built exactly as it was before configurations, with no chain around it: the same parameters, presets and cost.
-- Keys are unique within a configuration. Presets and the control protocol identify an effect by key, so they are unchanged; two differently set-up uses of one chain are two sounds.
-- A sound is a preset record with flags and is checked the same way (`CheckSound()` in `preset.cpp`). A sound with no values matches any schema version.
+- Keys are unique within a configuration. Sounds and the control protocol identify an effect by key, so they are unchanged; two differently set-up uses of one chain are two sounds.
+- A sound is checked against the chain it names (`CheckSound()` in `sounds.cpp`). A sound with no values matches any schema version.
 
 Limits: 48 chains, 64 sounds, 64 values a sound. The record's format version (`config::kFormat`) is bumped when a change would let an older configuration decode but behave wrongly, so the check refuses it.
 
@@ -54,7 +54,7 @@ The effect list, and so the control protocol's effect indices and the chains New
 
 ## Storing and uploading
 
-The configuration is stored as one slot of the slot store ([presets and storage](presets-and-storage.md)) at `0x7AF000`-`0x7CEFFF`: two copies of 16 sectors, so a record of up to 65,535 bytes (the built-in one is 4,199). A save writes the copy not in use and makes it current only once it reads back intact, so the copy before it stays: a cut save leaves the running configuration in place, and a configuration that cannot be built at startup falls back to the previous one (`SlotStore::LoadPrevious()`). A later upload writes over that previous copy.
+The configuration is stored as one slot of the slot store ([storage](presets-and-storage.md)) at `0x7AF000`-`0x7CEFFF`: two copies of 16 sectors, so a record of up to 65,535 bytes (the built-in one is 4,199). A save writes the copy not in use and makes it current only once it reads back intact, so the copy before it stays: a cut save leaves the running configuration in place, and a configuration that cannot be built at startup falls back to the previous one (`SlotStore::LoadPrevious()`). A later upload writes over that previous copy.
 
 The control app reads the running configuration with `GET_CONFIGURATION` and replaces it with `PUT_CONFIGURATION` ([protocol](../protocol.md#configuration)), in pages, collected in external RAM (`link::PagedUpload`). Before storing an upload the pedal checks what it can without building: that it decodes, has chains, names only effects the firmware has, that its chain records decode, and that no effect is used more times than its pool holds (`PrimitiveInstanceLimit()`, the pool sizes in [audio and effects](audio-and-effects.md); the host tests check the table against the pools). Heap and CPU are checked when it is built, after the restart that follows the upload. A configuration with sounds replaces the sound list when it is stored; one without leaves the list alone, as does a fallback at startup.
 

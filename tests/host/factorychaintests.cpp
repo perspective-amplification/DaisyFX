@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Oliver Gardiner
 //
-// Host tests for the factory chains (chains/*.json, effects/factorychains.h):
+// Host tests for the factory chains (chains/*.json, as the built-in
+// configuration effects/defaultconfiguration.h carries them):
 // every record decodes and encodes back to the same bytes and fits the
 // protocol; every chain builds from the real primitives and makes sound
 // across its controls' ranges; and the behaviour the chains added or changed
-// (Sandman's keyed gate, Mysterious's reverb, Streets's tempo and preset
-// conversion). Until phase 6 merged, these also compared each chain sample
+// (Sandman's keyed gate, Mysterious's reverb, Streets's tempo). Until phase 6 merged, these also compared each chain sample
 // for sample with the C++ compound it replaced; they were deleted in
 // b6f024e, and its parent has them (tests/host/equivalencetests.cpp and
 // tests/host/legacy).
@@ -18,7 +18,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\chainmigrations.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -36,11 +36,11 @@
 #include "effects/twelvestringeffect.h"
 #include "effects/delayeffect.h"
 #include "effects/driveeffect.h"
-#include "effects/factorychains.h"
 #include "effects/noisegateeffect.h"
 #include "effects/tonestackeffect.h"
 #include "effects/slapbackdelayeffect.h"
-#include "preset.h"
+#include "core/config/config.h"
+#include "effects/defaultconfiguration.h"
 
 using namespace perspective;
 
@@ -79,15 +79,34 @@ Effect* CreateHostPrimitive(const char* key) {
     return nullptr;
 }
 
-const factory_chains::Record* FindRecord(const char* key) {
-    for (const factory_chains::Record& r : factory_chains::kAll) {
+// A factory chain's record, as the built-in configuration carries it
+struct Record {
+    const char* key;
+    const uint8_t* data;
+    size_t size;
+};
+
+const std::vector<Record>& FactoryChains() {
+    static config::Configuration configuration;
+    static std::vector<Record> all;
+    if (all.empty() && config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), configuration) ==
+                           config::Error::None) {
+        for (const config::ChainEntry& e : configuration.chains) {
+            if (e.kind == config::ChainKind::Chain) all.push_back({e.key, e.record, e.recordSize});
+        }
+    }
+    return all;
+}
+
+const Record* FindRecord(const char* key) {
+    for (const Record& r : FactoryChains()) {
         if (std::strcmp(r.key, key) == 0) return &r;
     }
     return nullptr;
 }
 
 ChainEffect* MakeChain(const char* key) {
-    const factory_chains::Record* r = FindRecord(key);
+    const Record* r = FindRecord(key);
     if (!r) return nullptr;
     chain::Spec spec;
     if (chain::Decode(r->data, r->size, spec) != chain::Error::None) return nullptr;
@@ -325,26 +344,10 @@ TempoEffect* Delay(Effect* streets, size_t which) {
     return split ? static_cast<TempoEffect*>(split->GetChild(which)) : nullptr;
 }
 
-// A preset as the C++ Streets saved it: IDs 0-8, Time as the beat in ms,
-// Perc as Delay 2's time in ms
-PresetData OldStreetsPreset(bool tempoMode, float beatMs, float note, float percMs) {
-    PresetData p{};
-    p.occupied = true;
-    std::snprintf(p.effectKey, sizeof(p.effectKey), "streets");
-    p.schemaVersion = 1;
-    std::snprintf(p.name, sizeof(p.name), "Old");
-    const float values[9] = {0.6f, 0.4f, note, 0.45f, 0.3f, 0.3f, beatMs, percMs, tempoMode ? 1.0f : 0.0f};
-    for (uint8_t id = 0; id < 9; id++) p.params[p.paramCount++] = {0, id, values[id]};
-    return p;
-}
-
 void TestStreets() {
-    // Streets changed by design: Delay 2 is a ratio of the beat, so it moves
-    // with tap tempo; K5 picks Delay 1's note in tempo mode; Delay 1 plays
-    // Time alone in time mode. Older presets are converted to the delay
-    // times the C++ Streets played: in tempo mode Delay 1 at 3/16 of the
-    // beat (K5 was ignored) and Delay 2 at Perc ms; in time mode Delay 1 at
-    // Time x K5's note.
+    // Streets changed by design: Delay 2 is a ratio of the beat, so it
+    // moves with tap tempo; K5 picks Delay 1's note in tempo mode; Delay 1
+    // plays Time alone in time mode.
     const Setting settings[] = {
         {0, 0.0f}, {0, 1.0f}, {1, 0.0f}, {1, 0.95f}, {3, 0.0f}, {3, 1.0f},
         {4, 0.0f}, {4, 0.95f}, {5, 0.0f}, {5, 0.75f}, {0, 0.5f}, {1, 0.5f},
@@ -353,48 +356,11 @@ void TestStreets() {
     ChainEffect* chain = CheckChain("streets", settings, sizeof(settings) / sizeof(settings[0]));
     if (!chain) return;
 
-    struct Expected {
-        PresetData preset;
-        float delay1, delay2;  // Seconds, as the C++ Streets played them
-    };
-    const Expected presets[] = {
-        {OldStreetsPreset(true, 400.0f, 5.0f, 430.0f), 0.400f * 0.75f, 0.430f},
-        {OldStreetsPreset(false, 600.0f, 4.0f, 700.0f), 0.600f * 1.25f, 0.700f},  // 5/16
-        {OldStreetsPreset(true, 1200.0f, 0.0f, 1000.0f), 1.200f * 0.75f, 1.000f},
-    };
-    for (const Expected& e : presets) {
-        ApplyPresetValues(e.preset, chain);
-        chain->Update();
-        const float want[2] = {e.delay1, e.delay2};
-        for (size_t d = 0; d < 2; d++) {
-            float got = Delay(chain, d)->GetDelayTime();
-            if (std::fabs(got - want[d]) >= 1e-5f) std::printf("  streets preset delay %zu: %g s, want %g s\n", d + 1, got, want[d]);
-            CHECK(std::fabs(got - want[d]) < 1e-5f);
-        }
-    }
-    // Converted: Tempo from the beat, Perc as the ratio
-    CHECK(std::fabs(chain->FindParameterById(9)->GetValue() - 50.0f) < 1e-4f);
-    CHECK(std::fabs(chain->FindParameterById(7)->GetValue() - 1000.0f / 1200.0f) < 1e-6f);
-
-    // A preset the chain saves has Tempo, and is not converted again
-    PresetBank bank;
-    uint8_t ids[16];
-    float values[16];
-    size_t n = 0;
-    for (size_t i = 0; i < chain->GetParameterCount(); i++) {
-        EffectParameter* p = chain->GetParameter(i);
-        if (p->IsInternal()) continue;
-        ids[n] = p->GetId();
-        values[n++] = p->GetValue();
-    }
-    bank.Save(0, "streets", 1, "New", ids, values, n);
-    CHECK(PresetHasValue(bank.Get(0), 0, 9));
-    chain->FindParameterById(7)->SetValue(1.5f);
-    ApplyPresetValues(bank.Get(0), chain);
-    CHECK(std::fabs(chain->FindParameterById(7)->GetValue() - 1000.0f / 1200.0f) < 1e-6f);
-
-    // New behaviour. Defaults: tempo mode at 125.5 BPM.
-    ApplyPresetValues(OldStreetsPreset(true, 60000.0f / 125.5f, 2.0f, 510.0f), chain);
+    // Tempo mode at 125.5 BPM, 3/16, Delay 2 at 510 ms of the beat
+    chain->FindParameterById(8)->SetValue(1.0f);
+    chain->FindParameterById(9)->SetValue(125.5f);
+    chain->FindParameterById(2)->SetValue(2.0f);
+    chain->FindParameterById(7)->SetValue(0.510f / (60.0f / 125.5f));
     chain->Update();
     TempoEffect* d1 = Delay(chain, 0);
     TempoEffect* d2 = Delay(chain, 1);
@@ -456,8 +422,8 @@ void TestMysterious() {
 }
 
 void TestRecords() {
-    CHECK(sizeof(factory_chains::kAll) / sizeof(factory_chains::kAll[0]) >= 1);
-    for (const factory_chains::Record& r : factory_chains::kAll) {
+    CHECK(FactoryChains().size() == 5);  // Every chain in chains/ is in the built-in configuration
+    for (const Record& r : FactoryChains()) {
         chain::Spec spec;
         chain::Error e = chain::Decode(r.data, r.size, spec);
         if (e != chain::Error::None) std::printf("  %s: %s\n", r.key, chain::ErrorName(e));
