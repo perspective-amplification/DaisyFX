@@ -167,6 +167,19 @@ Error DecodeSound(Reader& r, Sound& sound) {
     return Error::None;
 }
 
+void EncodeSound(Writer& w, const Sound& sound) {
+    w.Str(sound.chain, kKeyLen);
+    w.Str(sound.name, kNameLen);
+    w.U8(sound.flags);
+    w.U16(sound.schemaVersion);
+    w.U8(static_cast<uint8_t>(sound.values.size()));
+    for (const SoundValue& v : sound.values) {
+        w.U8(v.node);
+        w.U8(v.id);
+        w.F32(v.value);
+    }
+}
+
 } // namespace
 
 int Configuration::FindChain(const char* key) const {
@@ -240,16 +253,33 @@ size_t Encode(const Configuration& configuration, uint8_t* buf, size_t cap) {
     w.U8(static_cast<uint8_t>(configuration.sounds.size()));
     for (const Sound& sound : configuration.sounds) {
         if (sound.values.size() > kMaxValues) return 0;
-        w.Str(sound.chain, kKeyLen);
-        w.Str(sound.name, kNameLen);
-        w.U8(sound.flags);
-        w.U16(sound.schemaVersion);
-        w.U8(static_cast<uint8_t>(sound.values.size()));
-        for (const SoundValue& v : sound.values) {
-            w.U8(v.node);
-            w.U8(v.id);
-            w.F32(v.value);
-        }
+        EncodeSound(w, sound);
+    }
+    return w.Ok() ? w.Pos() : 0;
+}
+
+Error DecodeSoundList(const uint8_t* buf, size_t len, std::vector<Sound>& sounds) {
+    Reader r(buf, len);
+    uint8_t format, count;
+    if (!r.U8(format)) return Error::Truncated;
+    if (format != kSoundListFormat) return Error::BadFormat;
+    if (!r.U8(count)) return Error::Truncated;
+    if (count > kMaxSounds) return Error::TooMany;
+    sounds.assign(count, Sound{});
+    for (size_t i = 0; i < count; i++) {
+        if (Error e = DecodeSound(r, sounds[i]); e != Error::None) return e;
+    }
+    return r.AtEnd() ? Error::None : Error::Truncated;
+}
+
+size_t EncodeSoundList(const std::vector<Sound>& sounds, uint8_t* buf, size_t cap) {
+    if (sounds.size() > kMaxSounds) return 0;
+    Writer w(buf, cap);
+    w.U8(kSoundListFormat);
+    w.U8(static_cast<uint8_t>(sounds.size()));
+    for (const Sound& sound : sounds) {
+        if (sound.values.size() > kMaxValues) return 0;
+        EncodeSound(w, sound);
     }
     return w.Ok() ? w.Pos() : 0;
 }

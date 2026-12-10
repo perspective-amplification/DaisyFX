@@ -91,6 +91,18 @@ Error Decode(const uint8_t* buf, size_t len, Configuration& configuration);
 // Writes the record. Returns its length, or 0 if it does not fit in cap.
 size_t Encode(const Configuration& configuration, uint8_t* buf, size_t cap);
 
+// The sound list as the pedal stores it, apart from the chains, so a save on
+// the pedal writes only the sounds: a format byte, then the sounds as in a
+// configuration record. Decode does not check that the chains exist: a
+// sound whose chain is missing is kept and shown as invalid.
+constexpr uint8_t kSoundListFormat = 1;
+
+// The longest a sound list can be: every sound with every value and a full name
+constexpr size_t kMaxSoundListBytes = 2 + kMaxSounds * (kKeyLen + kNameLen + 4 + 6 * kMaxValues);
+
+Error DecodeSoundList(const uint8_t* buf, size_t len, std::vector<Sound>& sounds);
+size_t EncodeSoundList(const std::vector<Sound>& sounds, uint8_t* buf, size_t cap);
+
 } // namespace config
 } // namespace perspective
 

@@ -27,11 +27,11 @@ Kind and binding are independent. Continuous values support ranges, curves and a
 
 Tempo effects (the delays) have Mode (the toggle), Note (the subdivision), Ratio, Time and Tempo parameters, the last two hidden. In tempo mode the delay is 60 / Tempo × note × ratio; in time mode it is Time alone. Tap tempo sets Tempo; a compound's tap tempo sets its own time parameters that are in tempo mode, and its `Update()` passes them on. Presets saved before Tempo existed are converted when they load (`TempoEffect::OnPresetApplied()`): in tempo mode Tempo is taken from Time, and in time mode Time is multiplied by the note, so the delay time is unchanged.
 
-Use `ApplyPotCurve()` for supported tapers. Names, units, display order and physical binding are distinct from the parameter's ID; presets store only the ID and the raw value. Display names of knob-bound parameters carry a control label such as `K1 `; `GetPlainName()` strips it for the control app. Effect parameters bound to encoders carry no `E1 `/`E2 ` label, because in effect mode encoder 1 selects any parameter and encoder 2 edits it; the settings that encoders drive directly in settings mode keep theirs. Enum options that are display-font glyphs (the tempo subdivisions) also have plain-text labels (`SetOptionLabels()`). Parameter display callbacks update only visible rows, with `Perspective` adding one to reserve the title row.
+Use `ApplyPotCurve()` for supported tapers. Names, units, display order and physical binding are distinct from the parameter's ID; presets store only the ID and the raw value. Display names of knob-bound parameters carry a control label such as `K1 `; `GetPlainName()` strips it for the control app. Effect parameters bound to encoders carry no `E1 `/`E2 ` label, because while playing encoder 1 selects any parameter and encoder 2 edits it; the settings that encoders drive directly in settings mode keep theirs. Enum options that are display-font glyphs (the tempo subdivisions) also have plain-text labels (`SetOptionLabels()`). Parameter display callbacks update only visible rows, with `Perspective` adding one to reserve the title row.
 
 Knobs 1..5 conventionally map to Mix, Depth, Rate, Feedback and Subdivision. The role-to-knob pairing is a convention in effect initialization, not a type-enforced lookup. Knob 6 and expression may have effect-specific roles.
 
-Knobs 1-6 use pickup (`KnobPickup`, `ui/knobpickup.h`) for whichever parameter of the current effect they drive. After an effect or preset change, all six re-arm; after the control app sets a knob's parameter, that knob re-arms. An armed knob is ignored until the value its position would set (`EffectParameter::ValueForKnob()`, so curves and enum steps are accounted for) reaches the stored value or passes through it between two readings. Within 0.5% of the range counts as reached; enum and integer values must match. The expression pedal always applies directly. Settings mode does not use pickup.
+Knobs 1-6 use pickup (`KnobPickup`, `ui/knobpickup.h`) for whichever parameter of the current effect they drive. After a sound change, all six re-arm; after the control app sets a knob's parameter, that knob re-arms. An armed knob is ignored until the value its position would set (`EffectParameter::ValueForKnob()`, so curves and enum steps are accounted for) reaches the stored value or passes through it between two readings. Within 0.5% of the range counts as reached; enum and integer values must match. The expression pedal always applies directly. Settings mode does not use pickup.
 
 Every edit of a current-effect parameter, from a knob, encoder, button or the control app, goes through `Perspective::OnParameterEdited()`, which calls the effect's `Update()` through `UpdateCurrentEffect()`, then redraws the row in the style for the mode and selection. Rows an effect asks to redraw during `Update()` (`RequestParameterDisplayUpdate()`) are drawn after it returns, each once, so `Update()` does no display work.
 
@@ -39,25 +39,30 @@ Every edit of a current-effect parameter, from a knob, encoder, button or the co
 
 The table describes registered handlers; hold suppression and mode guards determine which events actually execute.
 
-| Control | EFFECT mode | Other behaviour |
-| --- | --- | --- |
-| Switch 1 release | Next effect, wrapping | Next preset; exit settings |
-| Switch 1 hold | Enter PRESET | Exit PRESET unless editing |
-| Switch 2 release | Previous effect, wrapping | Previous preset |
-| Switch 2 hold | Enter TUNER | Only accepted from EFFECT |
-| Switch 1 + 2 hold | Enter SETTINGS | Only accepted from EFFECT |
-| Switch 3 release | Toggle bypass | Also in PRESET |
-| Switch 3 hold | Toggle expression-volume mode if allowed | Also in PRESET |
-| Switch 4 release | Tap tempo | Also in PRESET; taps must be under 2000 ms apart. Sets the effect's tempo, then updates it and redraws the display |
-| Switch 4 hold | Toggle metronome | Also in PRESET |
-| Encoder 1 rotation | Select visible parameter, unless editing | PRESET allows tempo-effect encoder-1 bindings; SETTINGS uses direct bindings |
-| Encoder 2 rotation | Edit selected parameter while edit mode is active | PRESET edit action selection; SETTINGS uses direct bindings |
-| Encoder 2 button release | Toggle parameter edit mode | PRESET opens edit actions or confirms selected action |
+PLAY steps through the [sounds](sounds.md); the sound menu is part of it. TUNER and SETTINGS are entered from PLAY with the menu closed.
 
-Time-mode toggle buttons are dispatched through parameter bindings. In EFFECT mode a linked time parameter must be selected for its toggle to act. PRESET restricts ordinary parameter interaction to the tempo effect's encoder-1 path and its toggle, with additional guards during preset editing.
+| Control | PLAY | Sound menu open | Other behaviour |
+| --- | --- | --- | --- |
+| Switch 1 release | Next sound, wrapping | Nothing | Exit settings |
+| Switch 1 hold | Open the sound menu | Leave it, changing nothing | |
+| Switch 2 release | Previous sound, wrapping | Nothing | |
+| Switch 2 hold | Enter TUNER | Nothing | |
+| Switch 1 + 2 hold | Enter SETTINGS | Nothing | |
+| Switch 3 release | Toggle bypass | The same | |
+| Switch 3 hold | Toggle expression-volume mode if allowed | The same | |
+| Switch 4 release | Tap tempo | The same | Taps must be under 2000 ms apart. Sets the effect's tempo, then updates it and redraws the display |
+| Switch 4 hold | Toggle metronome | The same | |
+| Knobs | Set their parameters, with pickup | Nothing | SETTINGS uses direct bindings |
+| Encoder 1 rotation | Select visible parameter, unless editing | Nothing | SETTINGS uses direct bindings |
+| Encoder 2 rotation | Edit selected parameter while edit mode is active | Turn through the items | SETTINGS uses direct bindings |
+| Encoder 2 button release | Toggle parameter edit mode | Choose or confirm | |
+
+With an invalid sound selected there is no current effect, so the knobs, encoders and buttons do nothing.
+
+Time-mode toggle buttons are dispatched through parameter bindings. A linked time parameter must be selected for its toggle to act.
 
 `controls.h` maps encoder-1 button to index 5 and encoder-2 button to index 4. `Hardware::InitControls()` appends encoder switches in array order (first at index 4, second at 5). This discrepancy may reflect physical labeling/wiring, but source review cannot establish that. The documented encoder roles follow handler constants; verify physical buttons before correcting the mapping. Some comments also reverse encoder selection/edit roles.
 
 TUNER bypasses ordinary control dispatch, updates its display every 100 ms, and exits on raw switch 1 after observing a release. Tuner analysis uses input 0 and mutes the main software path. Relay behaviour should be checked physically, particularly when entering tuner from true bypass, because entering tuner clears the bypass flag without explicitly updating the relay there.
 
-SETTINGS applies tuning reference, metronome level/mode and bypass choice on exit. Amp adds cab rolloff, presence and level. Settings are runtime values, not part of the saved preset bank. Expression-volume mode requires an inserted pedal and an effect that does not claim expression; selecting an expression-using effect exits volume mode.
+SETTINGS applies tuning reference, metronome level/mode and bypass choice on exit. Amp adds cab rolloff, presence and level. Settings are runtime values, not saved. Expression-volume mode requires an inserted pedal and an effect that does not claim expression; selecting an expression-using effect exits volume mode.

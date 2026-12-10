@@ -32,11 +32,12 @@ enum class BypassType {
     PASSTHROUGH     // Pass audio through unprocessed
 };
 
+// PLAY steps through the sounds (docs/design/sounds.md); the sound menu is
+// part of it
 enum class PerspectiveMode {
-    EFFECT,
+    PLAY,
     TUNER,
     SETTINGS,
-    PRESET
 };
 
 
@@ -54,7 +55,6 @@ public:
     bool HandleMessage(link::Link& link, link::MessageType type, uint8_t seq,
                        const uint8_t* payload, size_t len) override;
     void AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size);
-    void SetCurrentEffect(size_t index);
 
 protected:
     void RegisterEventListeners();
@@ -71,15 +71,28 @@ protected:
     void UpdateTunerDisplay();
     void EnterSettingsMode();
     void ExitSettingsMode();
-    void EnterPresetMode();
-    void ExitPresetMode();
-    void UpdatePresetDisplay();
-    void LoadPresetAtIndex(size_t slot);
-    void CacheCurrentEffect();
-    void RestoreCachedEffect();
-    void EnterPresetEditMode();
-    void ExitPresetEditMode();
-    void ExecutePresetEditAction();
+
+    // Sounds (docs/design/sounds.md)
+    // Loads the stored list, or makes one from the presets and the
+    // configuration's sounds and stores it
+    void LoadSounds();
+    // Selects a sound: its chain if that differs from the current one, then
+    // its values, the tempo carrying over unless it is marked to use its own
+    void SelectSound(size_t index);
+    // Makes an effect current, passing audio through dry while it switches
+    void SwitchToEffect(size_t index);
+    // Redraws the title, the parameter rows, the menu row and the status
+    void ShowSound();
+    void ShowSoundTitle();
+    // After an edit: whether the values now differ from the saved sound
+    void NoteSoundEdited();
+    bool SaveSoundsToFlash();
+    void OpenSoundMenu();
+    // Leaves the menu; cancel puts a sound being moved back where it was
+    void CloseSoundMenu(bool cancel);
+    void TurnSoundMenu(int steps);
+    void PushSoundMenu();
+    void ShowSoundMenuRow();
     void UpdateParameterDisplay(EffectParameter* param, size_t displayIndex);
     void UpdateParameterDisplayHighlighted(EffectParameter* param, size_t displayIndex);
     void UpdateParameterDisplayEditing(EffectParameter* param, size_t displayIndex);
@@ -92,18 +105,10 @@ protected:
     // Calls the current effect's Update(), timing it (see LogTiming())
     void UpdateCurrentEffect();
     void UpdateStatusDisplay();
-    void LoadPresetsFromFlash();
-    // Writes one slot from presetBank_ to flash (a deletion if it is empty)
-    bool SaveSlotToFlash(size_t slot);
-    // Reads presets saved in format 2 (protocol versions 2 and 3), to migrate
+    // Reads the presets saved before sounds, to convert them once
+    void ReadPresetsForConversion();
+    // Reads presets saved in format 2 (protocol versions 2 and 3)
     bool ReadLegacyPresets();
-    void HandlePresetMessage(link::Link& link, link::MessageType type, uint8_t seq,
-                             const uint8_t* payload, size_t len);
-    void SeedFactoryPresets();
-    // Index of the selectable effect with this type key, or -1
-    int FindEffectByKey(const char* key) const;
-    // Save the cached effect and values (CacheCurrentEffect) to a preset slot
-    void SaveCachedEffectToPreset(size_t slot);
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     void ApplyCabSettings();
 #endif
@@ -172,7 +177,7 @@ protected:
     bool volumeMode_ = false;       // Expression pedal controls overall volume
     float volumeLevel_ = 1.0f;      // Current volume (0-1), written by Exec, read by audio ISR
     bool switchingEffect_ = false;
-    PerspectiveMode mode_ = PerspectiveMode::EFFECT;
+    PerspectiveMode mode_ = PerspectiveMode::PLAY;
     TunerEffect* tunerEffect_ = nullptr;
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     // Channel 1 carries the mono FX chain; channel 2 carries that same signal
@@ -190,27 +195,39 @@ protected:
     uint32_t tapInterval_ = 0;
     static constexpr uint32_t TAP_TIMEOUT_MS = 2000;  // Reset if no tap within 2 seconds
 
-    // Preset state
-    enum class PresetEditOption { SAVE, OVERWRITE, DELETE, CANCEL, COUNT };
-    PresetBank presetBank_;
-    size_t currentPresetSlot_ = 0;
-    size_t cachedEffectIndex_ = 0;
-    float cachedParamValues_[PRESET_MAX_PARAMS] = {};
-    size_t cachedParamCount_ = 0;
-    bool presetMuted_ = true;       // Mute when empty preset selected
-    bool presetEditMode_ = false;   // Encoder 2 edit sub-mode
-    int presetEditSelection_ = 0;   // Current edit option index
-    uint32_t pendingPresetSaves_ = 0; // Slots to save, one bit each; serviced in Exec()
+    // The sound list (docs/design/sounds.md)
+    std::vector<config::Sound> sounds_;
+    size_t currentSound_ = 0;
+    bool soundEdited_ = false;       // Values differ from the saved sound: the title shows *
+    bool pendingSoundSave_ = false;  // Write the list from Exec()
+    float lastTempoBpm_ = 0.0f;      // The tempo that carries over; 0 until one is known
 
-    // Preset storage (docs/design/presets-and-storage.md): two sectors per
-    // slot below the sector that held the whole bank in format 2
+    // The sound menu: holding switch 1 opens it, encoder 2 turns and pushes
+    enum class SoundMenuItem { SAVE, SAVE_AS_NEW, NEW_SOUND, MOVE, REVERT, DELETE, COUNT };
+    enum class SoundMenuStep { CHOOSE, PICK_CHAIN, MOVING, CONFIRM_DELETE };
+    bool soundMenuOpen_ = false;
+    int soundMenuItem_ = 0;
+    SoundMenuStep soundMenuStep_ = SoundMenuStep::CHOOSE;
+    size_t soundMenuChain_ = 0;      // PICK_CHAIN: the chain shown
+    size_t soundMoveFrom_ = 0;       // MOVING: where the sound was
+    const char* soundMenuNote_ = nullptr;  // Shown once in place of the item, for example "List full"
+
+    // Storage (docs/design/presets-and-storage.md). Presets, two sectors per
+    // slot below the sector that held the whole bank in format 2, are read
+    // once to convert them; the sound list is one slot of up to 8 sectors a
+    // copy below them.
     static constexpr uint32_t kLegacyPresetOffset = 0x7FF000;
     static constexpr uint32_t kPresetStoreOffset =
         kLegacyPresetOffset - storage::SlotStore::RegionSize(PRESET_COUNT);
+    static constexpr size_t kSoundStoreSectors = 8;
+    static constexpr uint32_t kSoundStoreOffset =
+        kPresetStoreOffset - storage::SlotStore::RegionSize(1, kSoundStoreSectors);
+    PresetBank presetBank_;
     storage::QspiFlash presetFlash_{hardware.qspi, hardware.qspi_config};
     storage::SlotStore presetStore_{presetFlash_, kPresetStoreOffset, PRESET_COUNT};
+    storage::SlotStore soundStore_{presetFlash_, kSoundStoreOffset, 1, kSoundStoreSectors};
 
-    // Parameter select/edit state (EFFECT mode)
+    // Parameter select/edit state (PLAY mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none
     bool paramEditMode_ = false;    // true while the selected parameter is being edited via Encoder 1
 
