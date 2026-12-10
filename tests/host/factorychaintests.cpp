@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Oliver Gardiner
 //
-// Host tests for the factory chains (chains/*.json, effects/factorychains.h):
+// Host tests for the factory chains (chains/*.json, as the built-in
+// configuration effects/defaultconfiguration.h carries them):
 // every record decodes and encodes back to the same bytes and fits the
 // protocol; every chain builds from the real primitives and makes sound
 // across its controls' ranges; and the behaviour the chains added or changed
@@ -18,7 +19,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\chainmigrations.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\chainmigrations.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -36,11 +37,12 @@
 #include "effects/twelvestringeffect.h"
 #include "effects/delayeffect.h"
 #include "effects/driveeffect.h"
-#include "effects/factorychains.h"
 #include "effects/noisegateeffect.h"
 #include "effects/tonestackeffect.h"
 #include "effects/slapbackdelayeffect.h"
 #include "preset.h"
+#include "core/config/config.h"
+#include "effects/defaultconfiguration.h"
 
 using namespace perspective;
 
@@ -79,15 +81,34 @@ Effect* CreateHostPrimitive(const char* key) {
     return nullptr;
 }
 
-const factory_chains::Record* FindRecord(const char* key) {
-    for (const factory_chains::Record& r : factory_chains::kAll) {
+// A factory chain's record, as the built-in configuration carries it
+struct Record {
+    const char* key;
+    const uint8_t* data;
+    size_t size;
+};
+
+const std::vector<Record>& FactoryChains() {
+    static config::Configuration configuration;
+    static std::vector<Record> all;
+    if (all.empty() && config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), configuration) ==
+                           config::Error::None) {
+        for (const config::ChainEntry& e : configuration.chains) {
+            if (e.kind == config::ChainKind::Chain) all.push_back({e.key, e.record, e.recordSize});
+        }
+    }
+    return all;
+}
+
+const Record* FindRecord(const char* key) {
+    for (const Record& r : FactoryChains()) {
         if (std::strcmp(r.key, key) == 0) return &r;
     }
     return nullptr;
 }
 
 ChainEffect* MakeChain(const char* key) {
-    const factory_chains::Record* r = FindRecord(key);
+    const Record* r = FindRecord(key);
     if (!r) return nullptr;
     chain::Spec spec;
     if (chain::Decode(r->data, r->size, spec) != chain::Error::None) return nullptr;
@@ -456,8 +477,8 @@ void TestMysterious() {
 }
 
 void TestRecords() {
-    CHECK(sizeof(factory_chains::kAll) / sizeof(factory_chains::kAll[0]) >= 1);
-    for (const factory_chains::Record& r : factory_chains::kAll) {
+    CHECK(FactoryChains().size() == 5);  // Every chain in chains/ is in the built-in configuration
+    for (const Record& r : FactoryChains()) {
         chain::Spec spec;
         chain::Error e = chain::Decode(r.data, r.size, spec);
         if (e != chain::Error::None) std::printf("  %s: %s\n", r.key, chain::ErrorName(e));

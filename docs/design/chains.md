@@ -84,7 +84,7 @@ Each control record starts with its own length (u16, the bytes after it), so fie
 
 Limits (to be confirmed against memory): 32 nodes, depth 6, 32 controls, 128 fixed values, 64 mappings. The largest record fits one 4 KiB flash sector.
 
-Factory chains are written as JSON in `chains/`, one file per chain named for its key. `python tools/chains/chainc.py` checks them and writes the records into `effects/factorychains.h`, which is checked in so the build needs only Make and the ARM toolchain; `--check` fails if the header is out of date. The JSON format is described at the top of the converter. The built-in configuration ([configurations](configurations.md)) lists each factory chain at the place in the effect list its compound had, and the converter inlines its record there. A chain that cannot be built is logged and still listed, passing audio through. The host tests decode every record, encode it back to the same bytes, and build the converted chains from the real primitives.
+Factory chains are written as JSON in `chains/`, one file per chain named for its key. `python tools/chains/chainc.py` checks them and converts them into records, which it copies into the built-in configuration's record in `effects/defaultconfiguration.h`, checked in so the build needs only Make and the ARM toolchain; `--check` fails if the header is out of date. A chain has no other copy in the firmware: every chain is built from the record its configuration carries, and an uploaded configuration carries its own. The JSON format is described at the top of the converter. The built-in configuration ([configurations](configurations.md)) lists each factory chain at the place in the effect list its compound had, and the converter inlines its record there. A chain that cannot be built is logged and still listed, passing audio through. The host tests decode every record, encode it back to the same bytes, and build the converted chains from the real primitives.
 
 `ChainEffect` keeps only the record's header after `Init()`; the controls, fixed values and mappings live on as parameters and resolved pointers.
 
@@ -124,6 +124,6 @@ Expected behaviour changes, to check by ear:
 
 ## Protocol
 
-Protocol version 5 ([protocol](../protocol.md)) lets the app read chains: `EFFECT_LIST` flags an effect built from a chain record, and `GET_CHAIN` returns the record, the same bytes as in `effects/factorychains.h`. The app reads and edits a chain's controls as any effect's parameters. The same version added a length byte to each `EFFECT_DESCRIPTION` record, so later versions can add fields, and the clarifications DaisyControl asked for.
+Protocol version 5 ([protocol](../protocol.md)) lets the app read chains: `EFFECT_LIST` flags an effect built from a chain record, and `GET_CHAIN` returns the record, the same bytes as in the configuration it came from. The app reads and edits a chain's controls as any effect's parameters. The same version added a length byte to each `EFFECT_DESCRIPTION` record, so later versions can add fields, and the clarifications DaisyControl asked for.
 
 Uploading and storing configurations of chains, with their presets, is phase 7 ([roadmap](../../roadmap.md)).
