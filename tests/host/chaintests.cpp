@@ -5,7 +5,7 @@
 // blocks (BlockEffect) and ChainEffect, with stand-in effects instead of the
 // real DSP. tests/host/stubs stands in for libDaisy. Build and run on a PC
 // from the repository root, for example with MSVC:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\chaintests.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\chainmigrations.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp /Fe:chaintests.exe && chaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\chaintests.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp sounds.cpp core\config\config.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp /Fe:chaintests.exe && chaintests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -19,7 +19,7 @@
 #include "parameters/enumparameter.h"
 #include "parameters/timeparameter.h"
 #include "parameters/valueparameter.h"
-#include "preset.h"
+#include "sounds.h"
 
 using namespace perspective;
 using namespace perspective::chain;
@@ -446,7 +446,7 @@ void TestChainFailures() {
     CHECK(!invalid.IsValid());
 }
 
-void TestChainPresets() {
+void TestChainSounds() {
     // A parallel root: its block parameters are on node 0 with the controls
     Spec s = Sample();
     s.nodes = {MakeNode(NodeKind::Parallel, kNone), MakeNode(NodeKind::Effect, 0, "gain"),
@@ -460,23 +460,22 @@ void TestChainPresets() {
     EffectParameter* dry = chain.FindParameterById(BlockEffect::kDryLevelId);
     CHECK(dry && dry->IsInternal() && Near(dry->GetValue(), 0.0f));
 
-    // Loading a preset resets the controls but not the block settings
-    PresetBank bank;
-    const uint8_t ids[] = {0};
-    const float values[] = {0.2f};
-    bank.Save(0, "sample", 3, "P", ids, values, 1);
+    // Applying a sound resets the controls but not the block settings
+    config::Sound sound;
+    std::strcpy(sound.chain, "sample");
+    sound.schemaVersion = 3;
+    sound.values = {{0, 0, 0.2f}};
     chain.FindParameterById(2)->SetValue(900.0f);
-    ApplyPresetValues(bank.Get(0), &chain);
+    ApplySound(sound, &chain);
     CHECK(Near(chain.FindParameterById(0)->GetValue(), 0.2f));
     CHECK(Near(chain.FindParameterById(2)->GetValue(), 500.0f));   // Default
     CHECK(Near(dry->GetValue(), 0.0f));                              // Kept
 
-    // A preset may not set an internal parameter
+    // A sound may not set an internal parameter
     std::vector<Effect*> effects = {&chain};
-    PresetData p = bank.Get(0);
-    CHECK(CheckPreset(p, effects) == PresetCheck::Ok);
-    p.params[0].id = BlockEffect::kDryLevelId;
-    CHECK(CheckPreset(p, effects) == PresetCheck::BadValue);
+    CHECK(CheckSound(sound, effects) == SoundCheck::Ok);
+    sound.values[0].id = BlockEffect::kDryLevelId;
+    CHECK(CheckSound(sound, effects) == SoundCheck::BadValue);
 }
 
 void TestCompoundMixingUnchanged() {
@@ -503,7 +502,7 @@ int main() {
     TestChainBuild();
     TestChainTempo();
     TestChainFailures();
-    TestChainPresets();
+    TestChainSounds();
     TestCompoundMixingUnchanged();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

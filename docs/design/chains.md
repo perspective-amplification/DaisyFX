@@ -1,6 +1,6 @@
 # Effect chains
 
-Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
+Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
 
 ## Principles
 
@@ -96,16 +96,16 @@ The factory chains map nearly everything: only the delays' Ratio (Parallel Delay
 
 Sounds address inner parameters by node number. An edit to a chain that renumbers its nodes must bump its schema version, which invalidates its sounds, or the app must rewrite the sounds' node numbers; otherwise saved values land on another effect. Changing a fixed value or a mapping is an edit to the chain, uploaded with the configuration. Not yet: a chain giving an editable inner parameter a starting value other than its effect's default; a fixed value sets one but locks it.
 
-## Presets
+## Sounds
 
-Converted chains keep their compound's key, control IDs and ranges, so their presets load unchanged. Parameters that change meaning are converted when an older preset loads, instead of bumping the schema version and losing the preset:
+Converted chains keep their compound's key, control IDs and ranges. Two changed what parameters mean, and their schema versions were not bumped, because the presets saved before them were converted when they loaded:
 
-| Effect | Change | Conversion of a preset saved before it |
-| --- | --- | --- |
-| Tempo effects (delays) | Tempo moves from Time to a new Tempo parameter; Absolute time no longer applies the note | In tempo mode, Tempo = 60000 / Time. In time mode, Time = Time × note multiplier |
-| Streets | A Tempo control (ID 9) holds the BPM; Perc (ID 7) becomes Delay 2's ratio to the beat; Delay 1 plays Time alone in time mode, and K5's note in tempo mode | Tempo = 60000 / Time; Perc = Perc ms / Time; in time mode Time = Time × K5's note; in tempo mode K5 = 3/16, which was forced before |
+| Effect | Change |
+| --- | --- |
+| Tempo effects (delays) | Tempo moves from Time to a new Tempo parameter; Absolute time no longer applies the note |
+| Streets | A Tempo control (ID 9) holds the BPM; Perc (ID 7) becomes Delay 2's ratio to the beat; Delay 1 plays Time alone in time mode, and K5's note in tempo mode |
 
-Each conversion is keyed on the preset lacking the new parameter's ID, and is host-tested. A chain's conversions are in `effects/chainmigrations.cpp`, called from `ChainEffect::OnPresetApplied()` by the chain's key; they read the preset's values as saved, before they are clamped to the new ranges.
+Those conversions were removed with presets (December 2026): no pedal had presets saved before the change, and sounds are saved with the new parameters.
 
 ## Converting the compounds
 

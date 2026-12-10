@@ -38,9 +38,6 @@ public:
     void SetTempo(float tempoHz) override;
     EffectParameter* GetTempoParameter() const override { return tempoControl_; }
 
-    // Converts a preset saved by the C++ compound this chain replaced, if
-    // the chain changed a control's meaning (MigrateChainPreset())
-    void OnPresetApplied(const PresetData& preset) override;
 
     float GetEnvelopeBrightness() const override;
     float GetTempoPulseBrightness() const override;

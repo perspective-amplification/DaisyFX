@@ -34,10 +34,10 @@ For code changes, build both variants when shared code changes, and report exact
 - Keep callback work bounded. Do not add allocation, display calls, logging, flash writes or blocking work to audio processing. Existing `CompoundEffect::EnsureBufferSize()` can allocate above its 128-sample capacity; preserve or improve this deliberately rather than copying it as a pattern.
 - Foreground code and audio share state and DSP objects. Call the current effect's `Update()` only through `Perspective::UpdateCurrentEffect()`, which holds interrupts off while it runs, and keep `Update()` short (it measures 12 µs or less) with no display, logging, allocation or blocking work; the `Timing:` debug log shows its duration. Other foreground changes (metronome, effect transitions) are not held; tap tempo sets a parameter and then goes through `UpdateCurrentEffect()`. `switchingEffect_` is a plain flag, not a general synchronization mechanism; marking fields `volatile` does not solve synchronization.
 - Stereo effects must maintain appropriate independent channel state or intentionally linked stereo state. The base `Effect::ProcessStereo()` calls mono processing twice on the same object and is unsafe for ordinary stateful mono implementations.
-- Amp input/output channel 0 is the mono FX loop. Channel 1 independently processes input 1 through the cab simulator, including while the FX loop is bypassed, tuning, switching or on an empty preset. Do not derive its input from FX output 0.
+- Amp input/output channel 0 is the mono FX loop. Channel 1 independently processes input 1 through the cab simulator, including while the FX loop is bypassed, tuning, switching or on an invalid sound. Do not derive its input from FX output 0.
 - Parameter kind and physical binding are independent. Route controls by `ControlBinding`; use `ParameterKind` for edit semantics. Include `controls.h` directly when using control indices. Knob and encoder indices occupy separate spaces; preserve the existing encoder-button mapping until wiring is verified.
-- Presets and the control protocol identify effects by type key (the first `Effect` constructor argument) and parameters by the stable ID given to `AddParameter(id, ...)`. Never change a key or reuse or renumber an ID: give a new parameter a new ID. If an existing parameter's meaning or range changes, or enum options are reordered, bump that effect's schema version (`SetSchemaVersion()`), which invalidates its saved presets. Changing the preset record or slot format needs a new `SlotStore::kFormat` and a migration.
-- The top 512 KiB of QSPI (`0x780000`-`0x7FFFFF`) is reserved for storage: the settings menu's values at `0x7AD000` (one slot of two one-sector copies), the configuration at `0x7AF000` (one slot of two 16-sector copies), the sound list at `0x7CF000` (one slot of two eight-sector copies), presets in two sectors per slot from `0x7DF000`, and the old format 2 bank at `0x7FF000`; presets and the old bank are read once to convert them to sounds and are never written. The build uses `APP_TYPE=BOOT_SRAM`: firmware is stored in QSPI and runs in SRAM. Preserve the reserved area and the execution assumption used when switching QSPI modes.
+- Sounds and the control protocol identify effects by type key (the first `Effect` constructor argument) and parameters by the stable ID given to `AddParameter(id, ...)`. Never change a key or reuse or renumber an ID: give a new parameter a new ID. If an existing parameter's meaning or range changes, or enum options are reordered, bump that effect's schema version (`SetSchemaVersion()`), which makes its saved sounds invalid. Changing a stored record's format needs a new format number and a migration; changing the slot header needs a new `SlotStore::kFormat`.
+- The top 512 KiB of QSPI (`0x780000`-`0x7FFFFF`) is reserved for storage: the settings menu's values at `0x7AD000` (one slot of two one-sector copies), the configuration at `0x7AF000` (one slot of two 16-sector copies), and the sound list at `0x7CF000` (one slot of two eight-sector copies); `0x7DF000`-`0x7FFFFF`, where earlier firmware kept presets, is unused and left as it is. The build uses `APP_TYPE=BOOT_SRAM`: firmware is stored in QSPI and runs in SRAM. Preserve the reserved area and the execution assumption used when switching QSPI modes.
 - Effects are instantiated and initialized at startup. `Effect` deletes its parameter pointers; `CompoundEffect` deletes its child effects. Do not share owned parameter pointers between parent and child. Delay pools have finite capacity and stay claimed for instance lifetime.
 
 ## Entry points
@@ -49,9 +49,9 @@ For code changes, build both variants when shared code changes, and report exact
 | Events, knobs, switches, encoders | `ui/` |
 | Effect contracts, registration, composition | `effects/effect.*`, `effects/effectfactory.h`, `effects/primitivefactory.*`, `effects/compoundeffect.*` |
 | Configurations: record, built-in default, upload, limits | `core/config/`, `configs/default.json`, `Perspective::LoadEffects()`, `ConfigurationFits()` in `effects/primitivefactory.*`, `configlimits.h/.cpp` |
-| Chains: record, blocks, factory chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `effects/chainmigrations.*`, `chains/`, `tools/chains/chainc.py` |
+| Chains: record, blocks, factory chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `chains/`, `tools/chains/chainc.py` |
 | Parameter semantics | `parameters/` |
-| Preset RAM model | `preset.h/.cpp` |
+| Sounds: applying, checking, capturing | `sounds.h/.cpp` |
 | Platform and build selection | `platform.h`, `Makefile` |
 | Control link (USB), logging, firmware version | `core/link/`, `docs/protocol.md`, `version.cpp` |
 | Effect description, editing and notifications for the control app | `core/describe/`, `Perspective::HandleMessage()`, `Perspective::ServiceAppSync()` |
@@ -85,13 +85,13 @@ UI routing (`perspective.cpp`) dispatches on `GetControlBinding()` to decide *wh
 
 `ApplyPotCurve(PotCurve, normalized)` (in `effectparameter.h/.cpp`) is the free function for pot tapers — use it instead of hand-rolling a curve.
 
-### Presets (`preset.h`, save/load in `perspective.cpp`)
+### Sounds (`sounds.h`, save/load in `perspective.cpp`)
 
-A preset stores its effect's **type key and schema version**, and each value as an **(ID, float) pair** using the parameter's stable ID from `AddParameter(id, param)`. No name, type or physical index is serialized. This means:
+A sound stores its chain's **type key and schema version**, and each value as a **(node, ID, float) entry** using the parameter's stable ID from `AddParameter(id, param)`. No type or physical index is serialized. This means:
 
-- Parameter order no longer matters. Adding a parameter with a new ID is safe: older presets give it its default (`ApplyPresetValues()`), and IDs the effect no longer has are ignored.
-- Reusing or renumbering an ID, or changing a key, silently reinterprets saved values. Changing an existing parameter's meaning or range, or reordering enum options (stored as the option index), needs a schema version bump for that effect; presets with another schema version show as invalid.
-- In flash and over the control link a preset is the same record (`EncodePreset()`), stored by `storage::SlotStore` with a CRC and two copies per slot. See `docs/design/presets-and-storage.md`.
+- Parameter order does not matter. Adding a parameter with a new ID is safe: older sounds give it its default (`ApplySound()`), and IDs the effect no longer has are ignored.
+- Reusing or renumbering an ID, or changing a key, silently reinterprets saved values. Changing an existing parameter's meaning or range, or reordering enum options (stored as the option index), needs a schema version bump for that effect; sounds with another schema version show as invalid.
+- The sound list is one record (`config::EncodeSoundList()`), stored by `storage::SlotStore` with a CRC and two copies, and sent over the control link in pages. See `docs/design/sounds.md` and `docs/design/presets-and-storage.md`.
 - Parameter IDs are unique within an effect, not across a compound and its children. Every parameter of every effect, child effects included, needs one.
 
 ### Physical control indices (`controls.h`)

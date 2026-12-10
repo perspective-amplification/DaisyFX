@@ -13,7 +13,6 @@
 #if defined(PERSPECTIVE_PLATFORM_AMP)
 #include "effects/cabsimeffect.h"
 #endif
-#include "preset.h"
 #include "ui/knobpickup.h"
 #include "core/describe/description.h"
 #include "core/storage/qspiflash.h"
@@ -79,8 +78,8 @@ protected:
     void SaveSettings();
 
     // Sounds (docs/design/sounds.md)
-    // Loads the stored list, or makes one from the presets and the
-    // configuration's sounds and stores it
+    // Loads the stored list, or makes one from the configuration's sounds
+    // and stores it
     void LoadSounds();
     // Selects a sound: its chain if that differs from the current one, then
     // its values, the tempo carrying over unless it is marked to use its own
@@ -113,10 +112,6 @@ protected:
     // Calls the current effect's Update(), timing it (see LogTiming())
     void UpdateCurrentEffect();
     void UpdateStatusDisplay();
-    // Reads the presets saved before sounds, to convert them once
-    void ReadPresetsForConversion();
-    // Reads presets saved in format 2 (protocol versions 2 and 3)
-    bool ReadLegacyPresets();
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     void ApplyCabSettings();
 #endif
@@ -249,31 +244,27 @@ protected:
     size_t soundMoveFrom_ = 0;       // MOVING: where the sound was
     const char* soundMenuNote_ = nullptr;  // Shown once in place of the item, for example "List full"
 
-    // Storage (docs/design/presets-and-storage.md). Presets, two sectors per
-    // slot below the sector that held the whole bank in format 2, are read
-    // once to convert them; the sound list is one slot of up to 8 sectors a
-    // copy below them.
-    static constexpr uint32_t kLegacyPresetOffset = 0x7FF000;
-    static constexpr uint32_t kPresetStoreOffset =
-        kLegacyPresetOffset - storage::SlotStore::RegionSize(PRESET_COUNT);
+    // Storage (docs/design/presets-and-storage.md), in the reserved top
+    // 512 KiB of QSPI. Fixed addresses: stored data is found there. The
+    // sound list is one slot of up to 8 sectors a copy; above it,
+    // 0x7DF000-0x7FFFFF held presets before sounds and is left as it is.
     static constexpr size_t kSoundStoreSectors = 8;
-    static constexpr uint32_t kSoundStoreOffset =
-        kPresetStoreOffset - storage::SlotStore::RegionSize(1, kSoundStoreSectors);
-    PresetBank presetBank_;
-    storage::QspiFlash presetFlash_{hardware.qspi, hardware.qspi_config};
-    storage::SlotStore presetStore_{presetFlash_, kPresetStoreOffset, PRESET_COUNT};
-    storage::SlotStore soundStore_{presetFlash_, kSoundStoreOffset, 1, kSoundStoreSectors};
+    static constexpr uint32_t kSoundStoreOffset = 0x7CF000;
+    static_assert(kSoundStoreOffset + storage::SlotStore::RegionSize(1, kSoundStoreSectors) == 0x7DF000,
+                  "the sound list ends where the old presets began");
+    storage::QspiFlash flash_{hardware.qspi, hardware.qspi_config};
+    storage::SlotStore soundStore_{flash_, kSoundStoreOffset, 1, kSoundStoreSectors};
     // The configuration: one slot of up to 16 sectors a copy below the sound
     // list. The copy not in use keeps the previous configuration.
     static constexpr size_t kConfigStoreSectors = 16;
     static constexpr uint32_t kConfigStoreOffset =
         kSoundStoreOffset - storage::SlotStore::RegionSize(1, kConfigStoreSectors);
-    storage::SlotStore configStore_{presetFlash_, kConfigStoreOffset, 1, kConfigStoreSectors};
+    storage::SlotStore configStore_{flash_, kConfigStoreOffset, 1, kConfigStoreSectors};
     // The settings menu's values: one slot of one sector a copy, at the top
     // of the area kept for global settings, below the configuration
     static constexpr uint32_t kSettingsStoreOffset =
         kConfigStoreOffset - storage::SlotStore::RegionSize(1, 1);
-    storage::SlotStore settingsStore_{presetFlash_, kSettingsStoreOffset, 1, 1};
+    storage::SlotStore settingsStore_{flash_, kSettingsStoreOffset, 1, 1};
 
     // Parameter select/edit state (PLAY mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none

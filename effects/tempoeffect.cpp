@@ -4,7 +4,6 @@
 #include "../parameters/timeparameter.h"
 #include "../parameters/enumparameter.h"
 #include "../parameters/valueparameter.h"
-#include "../preset.h"
 
 using namespace perspective;
 
@@ -76,21 +75,6 @@ float TempoEffect::CalculateDelayTimeFromTempo() {
     // A beat is a quarter note: 60 s / BPM
     float seconds = (60.0f / bpm) * GetSubdivisionMultiplier() * ratio;
     return seconds < kMaxDelaySeconds ? seconds : kMaxDelaySeconds;
-}
-
-void TempoEffect::OnPresetApplied(const PresetData& preset) {
-    if (tempoParamIndex_ < 0 || timeParamIndex_ < 0) return;
-    if (PresetHasValue(preset, 0, tempoParamId_)) return;  // Saved with the Tempo parameter
-
-    auto* timeParam = static_cast<TimeParameter*>(parameters_[timeParamIndex_]);
-    float ms = timeParam->GetValue();
-    if (timeParam->GetDisplayMode() == TimeDisplayMode::TEMPO_BPM) {
-        // The tempo was kept in Time as a beat in ms
-        if (ms > 0.0f) parameters_[tempoParamIndex_]->SetValue(60000.0f / ms);
-    } else {
-        // Time mode applied the note as well: keep the same delay time
-        timeParam->SetValue(ms * GetSubdivisionMultiplier());
-    }
 }
 
 float TempoEffect::SubdivisionMultiplier(int index) {

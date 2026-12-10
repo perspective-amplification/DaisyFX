@@ -11,7 +11,7 @@
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
 // with the same includes, every effect's .cpp, and core\config\config.cpp:
-//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\configtests.cpp core\config\config.cpp sounds.cpp core\chain\chain.cpp effects\*.cpp parameters\*.cpp preset.cpp core\describe\description.cpp core\link\*.cpp daisysp.lib /Fe:configtests.exe && configtests.exe
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\configtests.cpp core\config\config.cpp sounds.cpp core\chain\chain.cpp effects\*.cpp parameters\*.cpp core\describe\description.cpp core\link\*.cpp daisysp.lib /Fe:configtests.exe && configtests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -32,7 +32,8 @@
 #include "parameters/enumparameter.h"
 #include "parameters/valueparameter.h"
 #include "effects/tempoeffect.h"
-#include "preset.h"
+#include "parameters/integerparameter.h"
+#include <limits>
 #include "sounds.h"
 #include "core/link/pages.h"
 
@@ -108,23 +109,23 @@ void TestDefaultBuilds() {
     CHECK(costs[8].externalBytes == 0);
 
     // Every sound fits its chain
-    for (const config::Sound& sound : c.sounds) CHECK(CheckSound(sound, effects) == PresetCheck::Ok);
+    for (const config::Sound& sound : c.sounds) CHECK(CheckSound(sound, effects) == SoundCheck::Ok);
 
-    // ...and a sound with values is checked as a preset is
+    // ...and a sound with values is checked
     config::Sound sound;
     std::strcpy(sound.chain, "sandman");
     sound.schemaVersion = effects[21]->GetSchemaVersion();
     sound.values.push_back({0, 2, -24.0f});  // Gate threshold
-    CHECK(CheckSound(sound, effects) == PresetCheck::Ok);
+    CHECK(CheckSound(sound, effects) == SoundCheck::Ok);
     sound.values[0].value = 5.0f;  // Above the -10 maximum
-    CHECK(CheckSound(sound, effects) == PresetCheck::BadValue);
+    CHECK(CheckSound(sound, effects) == SoundCheck::BadValue);
     sound.values[0].value = -24.0f;
     sound.schemaVersion = 1;
-    CHECK(CheckSound(sound, effects) == PresetCheck::SchemaMismatch);
+    CHECK(CheckSound(sound, effects) == SoundCheck::SchemaMismatch);
     sound.values.clear();  // No values: any schema
-    CHECK(CheckSound(sound, effects) == PresetCheck::Ok);
+    CHECK(CheckSound(sound, effects) == SoundCheck::Ok);
     std::strcpy(sound.chain, "looper");
-    CHECK(CheckSound(sound, effects) == PresetCheck::UnknownEffect);
+    CHECK(CheckSound(sound, effects) == SoundCheck::UnknownEffect);
 
     for (Effect* e : effects) delete e;
 }
@@ -242,47 +243,64 @@ void TestSoundHelpers() {
     CHECK(std::strlen(name) == config::kNameLen - 1);
     CHECK(std::strcmp(name + config::kNameLen - 3, " 2") == 0);
 
-    // Converting presets: they come first, in slot order; one at the chain's
-    // defaults (the factory Sandman) is left out
-    PresetBank bank;
-    PresetData preset{};
-    preset.occupied = true;
-    std::strcpy(preset.effectKey, "sandman");
-    std::strcpy(preset.name, "Sandman");
-    preset.schemaVersion = sandman->GetSchemaVersion();
-    for (size_t i = 0; i < sandman->GetParameterCount(); i++) {
-        EffectParameter* p = sandman->GetParameter(i);
-        if (p->IsInternal()) continue;
-        preset.params[preset.paramCount++] = {0, p->GetId(), p->GetDefault()};
-    }
-    bank.Set(0, preset);
-    PresetData mine = preset;
-    std::strcpy(mine.name, "Mine");
-    mine.params[0].value = mine.params[0].value > 0.5f ? 0.2f : 0.8f;
-    bank.Set(3, mine);
-    PresetData stale{};
-    stale.occupied = true;
-    std::strcpy(stale.effectKey, "looper");
-    std::strcpy(stale.name, "Gone");
-    bank.Set(5, stale);
-    std::vector<config::Sound> sounds = ConvertPresets(bank, c.sounds, effects);
-    CHECK(sounds.size() == 2 + c.sounds.size());
-    CHECK(std::strcmp(sounds[0].name, "Mine") == 0 && std::strcmp(sounds[0].chain, "sandman") == 0);
-    CHECK(sounds[0].values.size() == preset.paramCount);
-    CHECK(std::strcmp(sounds[1].name, "Gone") == 0 && !SoundIsPlayable(sounds[1], effects));  // Kept, invalid
-    CHECK(std::strcmp(sounds[2].chain, c.sounds[0].chain) == 0);
-    CHECK(ConvertPresets(PresetBank(), c.sounds, effects).size() == c.sounds.size());
-
-    // Never more than a list holds: the configuration's last sounds are dropped
-    PresetBank fullBank;
-    for (size_t slot = 0; slot < PRESET_COUNT; slot++) fullBank.Set(slot, mine);
-    std::vector<config::Sound> many = c.sounds;
-    while (many.size() < config::kMaxSounds) many.push_back(c.sounds[0]);
-    sounds = ConvertPresets(fullBank, many, effects);
-    CHECK(sounds.size() == config::kMaxSounds);
-    CHECK(std::strcmp(sounds[0].name, "Mine") == 0);
-
     for (Effect* e : effects) delete e;
+}
+
+// An effect with one parameter of each kind
+class Probe : public Effect {
+public:
+    Probe() : Effect("probe", "Probe") {}
+    void Init(float sampleRate) override {
+        sampleRate_ = sampleRate;
+        AddParameter(0, new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.5f));
+        AddParameter(3, new EnumParameter("K5 Shape", {"Sine", "Square", "Saw"}, 0));
+        AddParameter(5, new IntegerParameter("E1 Steps", 1, 8, 4));
+        SetSchemaVersion(2);
+    }
+    void Process(const float* in, float* out, size_t size) override {
+        std::memcpy(out, in, size * sizeof(float));
+    }
+    void Update() override {}
+};
+
+// Checking and applying a sound: values by ID, checked against each
+// parameter's range and kind
+void TestSoundCheck() {
+    Probe probe;
+    probe.Init(48000.0f);
+    std::vector<Effect*> effects = {&probe};
+    config::Sound sound;
+    std::strcpy(sound.chain, "probe");
+    sound.schemaVersion = 2;
+    sound.values = {{0, 0, 0.25f}, {0, 3, 2.0f}, {0, 5, 7.0f}};
+    CHECK(CheckSound(sound, effects) == SoundCheck::Ok);
+
+    auto withValue = [&](size_t i, uint8_t node, uint8_t id, float value) {
+        config::Sound q = sound;
+        q.values[i] = {node, id, value};
+        return CheckSound(q, effects);
+    };
+    CHECK(withValue(0, 0, 0, 1.0f) == SoundCheck::Ok);
+    CHECK(withValue(0, 0, 0, 1.5f) == SoundCheck::BadValue);   // Above the range
+    CHECK(withValue(0, 0, 0, -0.1f) == SoundCheck::BadValue);  // Below
+    CHECK(withValue(0, 0, 0, std::numeric_limits<float>::quiet_NaN()) == SoundCheck::BadValue);
+    CHECK(withValue(0, 0, 0, std::numeric_limits<float>::infinity()) == SoundCheck::BadValue);
+    CHECK(withValue(1, 0, 3, 1.5f) == SoundCheck::BadValue);   // Enum not whole
+    CHECK(withValue(2, 0, 5, 3.5f) == SoundCheck::BadValue);   // Integer not whole
+    CHECK(withValue(2, 0, 9, 1.0f) == SoundCheck::BadValue);   // No such ID
+    CHECK(withValue(2, 0, 0, 0.5f) == SoundCheck::BadValue);   // ID repeated
+    CHECK(withValue(2, 1, 5, 4.0f) == SoundCheck::BadValue);   // No such node
+
+    // Applying: node 0 values by ID, defaults for the rest; IDs the effect
+    // does not have are ignored
+    probe.GetParameter(0)->SetValue(0.9f);
+    probe.GetParameter(2)->SetValue(8.0f);
+    config::Sound partial = sound;
+    partial.values = {{0, 0, 0.25f}, {0, 9, 1.0f}};
+    ApplySound(partial, &probe);
+    CHECK(probe.GetParameter(0)->GetValue() == 0.25f);
+    CHECK(probe.GetParameter(1)->GetValue() == 0.0f);  // Default
+    CHECK(probe.GetParameter(2)->GetValue() == 4.0f);  // Default
 }
 
 uint16_t U16At(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
@@ -781,7 +799,7 @@ void TestInnerParameters() {
     CHECK(tuned.values.back().node == node && tuned.values.back().id == inner->GetId());
     CHECK(tuned.values.back().value == changed);
     CHECK(!SoundDiffers(tuned, oneDelay, nullptr));
-    CHECK(CheckSound(tuned, effects) == PresetCheck::Ok);
+    CHECK(CheckSound(tuned, effects) == SoundCheck::Ok);
 
     // Applying a sound without it returns it to its default; with it, sets it
     ApplySound(plain, oneDelay);
@@ -793,13 +811,13 @@ void TestInnerParameters() {
     // Checks: a value the chain sets, an unknown node or ID, out of range
     config::Sound bad = plain;
     bad.values.push_back({node, inner->GetId(), inner->GetMax() + 1.0f});
-    CHECK(CheckSound(bad, effects) == PresetCheck::BadValue);
+    CHECK(CheckSound(bad, effects) == SoundCheck::BadValue);
     bad = plain;
     bad.values.push_back({40, 0, 0.0f});
-    CHECK(CheckSound(bad, effects) == PresetCheck::BadValue);
+    CHECK(CheckSound(bad, effects) == SoundCheck::BadValue);
     bad = plain;
     bad.values.push_back({node, 120, 0.0f});
-    CHECK(CheckSound(bad, effects) == PresetCheck::BadValue);
+    CHECK(CheckSound(bad, effects) == SoundCheck::BadValue);
     CHECK(chain::Decode(record.data(), record.size(), spec) == chain::Error::None);
     const chain::Mapping* mapped = nullptr;
     for (const chain::Mapping& m : spec.mappings) {
@@ -810,7 +828,7 @@ void TestInnerParameters() {
         EffectParameter* target = FindInnerParameter(oneDelay, mapped->node, mapped->id);
         bad = plain;
         bad.values.push_back({mapped->node, mapped->id, target->GetDefault()});
-        CHECK(CheckSound(bad, effects) == PresetCheck::BadValue);
+        CHECK(CheckSound(bad, effects) == SoundCheck::BadValue);
     }
     std::vector<config::Sound> list = {plain, tuned};
     CHECK(FindUnfitSound(list, effects) == -1);
@@ -990,6 +1008,7 @@ int main() {
     TestDecodeRefuses();
     TestSoundList();
     TestSoundHelpers();
+    TestSoundCheck();
     TestSoundTransfer();
     TestInstanceLimits();
     TestConfigurationFits();

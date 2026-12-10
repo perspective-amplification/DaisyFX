@@ -12,7 +12,6 @@ Perspective runs on Daisy Seed using libDaisy, DaisySP (including LGPL component
 | `UI` / `UIEventHandler` | Owns listeners and event queue; dispatches callbacks filtered by type, source and/or index |
 | `Effect`, `TempoEffect`, `CompoundEffect` | DSP contracts, shared timing features and child effect composition |
 | `EffectParameter` subclasses | Values, ranges, formatting, stepping and physical control bindings |
-| `PresetBank` | Fixed-capacity in-memory preset data, read once to convert presets to sounds; no hardware access |
 | `core/link` | Control link on the built-in USB port: framing, core messages and levelled logging ([protocol](../protocol.md)). Independent of `Perspective`; intended to move to a shared Core library |
 
 ## Startup

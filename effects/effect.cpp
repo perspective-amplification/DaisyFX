@@ -36,9 +36,6 @@ void Effect::ProcessStereo(const float* inL, const float* inR, float* outL, floa
     Process(inR, outR, size);
 }
 
-void Effect::OnPresetApplied(const PresetData& /*preset*/) {
-}
-
 void Effect::SetTempo(float tempo) {
     tempo_ = tempo;
 }

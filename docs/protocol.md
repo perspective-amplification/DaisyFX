@@ -598,48 +598,7 @@ To estimate a chain being edited, the app can add up the entries of the effect t
 
 ## Presets
 
-Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and write the pedal's preset slots, for backup and restore. Slots are numbered from 0; the pedal has 16. Since sounds the pedal replies `NOT_SUPPORTED` to `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET`; the record below remains the format of a preset converted to a sound. The rest of this section describes firmware before sounds.
-
-### Preset record
-
-The same record is stored in flash ([presets and storage](design/presets-and-storage.md)).
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| effect key | string | 1-15 characters: `a`-`z`, `0`-`9`, `_` |
-| schema version | u16 | The effect's schema version when the preset was saved |
-| name | string | 0-23 printable ASCII characters |
-| count | u8 | At most 64 |
-| entries | | `count` times: node u8, parameter ID u8, value f32 |
-
-Strings are a length u8 followed by the characters. Nodes and parameter IDs are as in [identifiers](#identifiers). Only node 0, the effect's own parameters, is used at present: the pedal sets a compound's children from those. A parameter the record does not mention takes its default when the preset loads.
-
-### `GET_PRESET` (0x30) and `PRESET` (0xA0)
-
-`GET_PRESET` carries the slot (u8). A slot past the last gets `ERROR` with `BAD_PAYLOAD`, as for `PUT_PRESET` and `DELETE_PRESET`. `PRESET`:
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| slot | u8 | As requested |
-| status | u8 | 0 empty, 1 valid, 2 invalid (no effect has its key, or the effect's schema version differs) |
-| record | | Preset record; absent when empty |
-
-An invalid preset is returned as stored, so a backup keeps it.
-
-### `PUT_PRESET` (0x31)
-
-| Field | Type |
-| --- | --- |
-| slot | u8 |
-| record | Preset record, filling the rest of the payload |
-
-Replaces the slot. The pedal refuses, with `BAD_PAYLOAD`, a record that is malformed, names an effect it does not have or a different schema version, or has an entry for a node other than 0, an unknown or repeated parameter ID, or a value that is not finite, outside the parameter's range, or not whole for an enum or integer parameter. It writes the slot to flash before replying, so `ACK` means the preset is saved; this takes up to about 100 ms, during which the effect passes the signal through dry. If the write fails, the pedal keeps the previous contents and replies `STORAGE_FAILED`. If the pedal is in preset mode on that slot, it loads the new contents.
-
-### `DELETE_PRESET` (0x32)
-
-Carries the slot (u8). Empties it, with the same writing, replies and reloading as `PUT_PRESET`.
-
-`PUT_PRESET` and `DELETE_PRESET` are refused with `BAD_STATE` while the preset edit menu is open.
+Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and wrote the 16 preset slots of firmware before sounds. Since version 6 the pedal replies `NOT_SUPPORTED` to `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET`, and never sends `PRESET`. The numbers stay reserved.
 
 ## Errors
 

@@ -10,7 +10,6 @@
 
 namespace perspective {
 
-struct PresetData;
 
 // How a compound effect combines its children.
 enum class RoutingMode {
@@ -68,11 +67,6 @@ public:
     // Lifecycle hooks when an effect becomes current or is no longer current.
     virtual void OnSelected();
     virtual void OnDeselected();
-
-    // Called after ApplyPresetValues() has set this effect's parameters from
-    // a preset, so an effect can convert values saved before one of its
-    // parameters changed meaning. Not called on the audio path.
-    virtual void OnPresetApplied(const PresetData& preset);
 
     // Get effect name
     const char* GetName() const;

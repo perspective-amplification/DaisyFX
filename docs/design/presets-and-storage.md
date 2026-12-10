@@ -1,18 +1,12 @@
-# Presets and QSPI storage
+# QSPI storage
 
-Sources: `preset.h/.cpp`, `core/storage/` and `LoadSounds()`, `ReadPresetsForConversion()` and `ReadLegacyPresets()` in `perspective.cpp`.
+Sources: `core/storage/`, and `LoadSounds()`, `LoadEffects()` and `LoadSettings()` in `perspective.cpp`.
 
-Since sounds ([sounds](sounds.md)) the pedal no longer plays or saves presets: it reads them once, when no sound list is stored, and converts them to sounds. The preset record remains the format `ApplySound()` applies values through, and the slot store also holds the sound list. This document describes the preset slots as earlier firmware wrote them.
-
-## RAM model
-
-The bank has 16 slots, each containing an occupied flag, the effect's type key (up to 15 characters), the effect's schema version, a 24-byte name (including terminator), a value count and up to 64 (node, parameter ID, float value) entries. Node 0 is the effect itself; only node 0 values are saved and applied at present. `PresetBank::Save()` clamps counts and terminates the copied name; out-of-range mutations are ignored. `Get()` falls back to slot zero for an invalid index.
-
-`ApplyPresetValues()` sets every parameter to its default, then applies the stored values by ID (IDs the effect does not have are ignored); the caller runs `Update()`. Hidden toggle parameters are stored like any other and consume storage capacity. Parameters beyond the 64-value limit are not preserved.
+The pedal stores three things in QSPI flash: the configuration, the sound list and the settings menu's values. Each is one slot of the slot store described here. Earlier firmware also stored presets; since sounds ([sounds](sounds.md)) replaced them, and once no pedal had presets left to convert, the firmware stopped reading them.
 
 ## Flash format
 
-The top 512 KiB of the 8 MiB QSPI device, `0x780000`-`0x7FFFFF`, is reserved for settings and presets; firmware updates never erase it (`tools/link-test/dfu-update.js`). Firmware is also stored in QSPI, below it (at most 480 KiB from `0x40000`).
+The top 512 KiB of the 8 MiB QSPI device, `0x780000`-`0x7FFFFF`, is reserved for storage; firmware updates never erase it (`tools/link-test/dfu-update.js`). Firmware is also stored in QSPI, below it (at most 480 KiB from `0x40000`).
 
 | QSPI offset | Contents |
 | --- | --- |
@@ -20,10 +14,9 @@ The top 512 KiB of the 8 MiB QSPI device, `0x780000`-`0x7FFFFF`, is reserved for
 | `0x7AD000`-`0x7AEFFF` | The settings menu's values ([global settings](#global-settings)): one slot, two copies of one sector |
 | `0x7AF000`-`0x7CEFFF` | The configuration ([configurations](configurations.md#storing-and-uploading)): one slot, two copies of sixteen sectors |
 | `0x7CF000`-`0x7DEFFF` | The sound list ([sounds](sounds.md)): one slot, two copies of eight sectors |
-| `0x7DF000`-`0x7FEFFF` | Preset slots: two 4 KiB sectors per slot, slot 0 first; read once to convert |
-| `0x7FF000` | Format 2 bank (v0.2.0 and v0.3.0), read once to migrate and not written again |
+| `0x7DF000`-`0x7FFFFF` | Unused. Earlier firmware kept presets here (16 slots of two sectors a copy, and the format 2 bank at `0x7FF000`); nothing reads or writes it now, so firmware from before sounds flashed back finds its presets as they were |
 
-Each slot is stored by `storage::SlotStore` (`core/storage/slotstore.h`) as a record in one of its two copies, A and B. A copy is one 4 KiB sector for presets, or several for a larger record (eight for the sound list, holding up to 32 KiB less the header); slot `n`'s copy `c` starts `(2n + c)` copies from the store's base. A copy starts with a 20-byte header, then the payload:
+Each slot is stored by `storage::SlotStore` (`core/storage/slotstore.h`) as a record in one of its two copies, A and B. A copy is one 4 KiB sector, or several for a larger record (sixteen for the configuration, eight for the sound list, holding up to 32 KiB less the header); slot `n`'s copy `c` starts `(2n + c)` copies from the store's base. A copy starts with a 20-byte header, then the payload:
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -36,30 +29,19 @@ Each slot is stored by `storage::SlotStore` (`core/storage/slotstore.h`) as a re
 | reserved | u16 | 0 |
 | CRC | u32 | CRC-32 (IEEE) of the 16 bytes before it and the payload |
 
-All values are little-endian. A preset slot's payload is the preset record defined in the [protocol](../protocol.md#preset-record), so flash and backups share one portable format.
+All values are little-endian. A slot's payload is the record the control protocol carries for it: the configuration record, the sound list record, or the settings record below.
 
 Saving a slot erases, in the copy that does not hold the newest valid record, the sectors the new record needs, writes the payload, then the header with the next sequence number, and reads it all back. Bytes past the record, left from a longer one, are not covered by the CRC. Loading uses the valid copy with the higher sequence number; a copy whose magic, slot, length or CRC does not check out is ignored. A save cut short by a power cut therefore leaves the previous copy in use, and only that save is lost. Deleting writes a record with the deleted flag. Saves alternate between the copies, so they share the wear.
 
 Writes switch QSPI from MEMORY_MAPPED to INDIRECT_POLLING mode and back (`storage::QspiFlash`), then invalidate the data cache over the changed bytes so the read-back sees flash. This relies on `BOOT_SRAM` execution: changing to execute-in-place QSPI firmware requires redesigning this operation. The foreground sets `switchingEffect_` around each write; the callback responds with passthrough on the main path, while amp cab processing continues. This is not a guarantee of inaudible flash writes or a synchronized audio suspension.
 
-## Startup and conversion
-
-Only when no sound list is stored are the presets read, to convert them ([sounds](sounds.md#startup)). Each slot is read; a slot whose record does not decode, or with no valid copy, is empty. If no slot has a valid copy (saved or deleted), the slots were never set up, and the format 2 bank at `0x7FF000` is read instead if its magic (`PRST`) and version (2) match. Presets saved by v0.1.0 (format 1) are not converted.
-
-Nothing is written to the preset slots or the format 2 sector, so earlier firmware flashed back finds its presets as they were.
-
 ## Compatibility rules
 
-- Saved effect identity is the type key. The order of chains in the configuration can change freely; changing a key orphans its presets.
-- Parameter identity is the ID given to `AddParameter()`. Order does not matter. A new parameter needs a new ID, and older presets give it its default. Reusing or renumbering an ID silently reinterprets values.
-- Enum option ordering is persisted through the stored option index. Reordering options, or changing an existing parameter's meaning or range, needs a bump of that effect's schema version (`SetSchemaVersion()`), which invalidates its saved presets.
-- A preset whose effect key or schema version does not match becomes an invalid sound when converted: it is kept, and passes audio through.
-- The record format has no version of its own. Changing it, or the slot header, needs a new slot format (`SlotStore::kFormat`) and a migration; the protocol version changes with the record.
-- Global settings, current mode, expression volume state and current selection are not serialized.
-
-## Limits
-
-Presets read from flash are checked only for a well-formed record; a sound's key and schema version are checked when it is selected, and its values are applied as stored, clamped by each parameter.
+- Sounds identify their chain by type key, so changing a key orphans the sounds on it. The order of chains in the configuration can change freely.
+- Parameter identity is the ID given to `AddParameter()`. Order does not matter. A new parameter needs a new ID, and older sounds give it its default. Reusing or renumbering an ID silently reinterprets values.
+- Enum option ordering is persisted through the stored option index. Reordering options, or changing an existing parameter's meaning or range, needs a bump of that effect's schema version (`SetSchemaVersion()`), which makes its saved sounds invalid: they are kept and pass audio through.
+- A record format change needs a new format number for that record, and a change to the slot header a new slot format (`SlotStore::kFormat`), each with a migration or a deliberate reset.
+- The current mode, expression volume state and current selection are not serialized.
 
 ## Global settings
 

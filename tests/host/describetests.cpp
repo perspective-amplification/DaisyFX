@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Oliver Gardiner
 //
-// Host tests for stable parameter IDs, presets by ID and the effect
+// Host tests for stable parameter IDs and the effect
 // description serialiser (core/describe). tests/host/stubs stands in for
 // libDaisy. Build and run on a PC, for example:
-//   g++ -std=c++20 -I. -Itests/host/stubs tests/host/describetests.cpp core/describe/description.cpp effects/effect.cpp effects/compoundeffect.cpp parameters/*.cpp preset.cpp core/link/cobs.cpp core/link/crc16.cpp core/link/link.cpp core/link/log.cpp -o describetests && ./describetests
+//   g++ -std=c++20 -I. -Itests/host/stubs tests/host/describetests.cpp core/describe/description.cpp effects/effect.cpp effects/compoundeffect.cpp parameters/*.cpp core/link/cobs.cpp core/link/crc16.cpp core/link/link.cpp core/link/log.cpp -o describetests && ./describetests
 // or with MSVC:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\describetests.cpp core\describe\description.cpp effects\effect.cpp effects\compoundeffect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp /Fe:describetests.exe && describetests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\describetests.cpp core\describe\description.cpp effects\effect.cpp effects\compoundeffect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp /Fe:describetests.exe && describetests.exe
 
 #include <cstdio>
 #include <cstring>
@@ -19,7 +19,6 @@
 #include "parameters/enumparameter.h"
 #include "parameters/timeparameter.h"
 #include "parameters/valueparameter.h"
-#include "preset.h"
 
 using namespace perspective;
 
@@ -438,45 +437,6 @@ void TestValues() {
     CHECK(describe::WriteValues(&pair, 9, 10, buf, sizeof(buf)) == 0);
 }
 
-void TestPresets() {
-    PresetBank bank;
-    CHECK(!bank.IsOccupied(0));
-    uint8_t ids[] = {2, 0, 9};
-    float values[] = {900.0f, 0.25f, 1.0f};
-    bank.Save(3, "a_very_long_effect_key_indeed", 4, "A preset name longer than allowed", ids, values, 3);
-    const PresetData& p = bank.Get(3);
-    CHECK(p.occupied);
-    CHECK(std::strlen(p.effectKey) == PRESET_KEY_LEN - 1);
-    CHECK(std::strlen(p.name) == PRESET_NAME_LEN - 1);
-    CHECK(p.schemaVersion == 4);
-    CHECK(p.paramCount == 3);
-    CHECK(p.params[1].id == 0 && p.params[1].value == 0.25f);
-
-    Leaf leaf;
-    leaf.Init(48000.0f);
-    leaf.GetParameter(1)->SetValue(6.0f);   // Not in the preset: back to its default
-    leaf.GetParameter(3)->SetValue(1.0f);
-    ApplyPresetValues(p, &leaf);
-    CHECK(leaf.GetParameter(0)->GetValue() == 0.25f);
-    CHECK(leaf.GetParameter(1)->GetValue() == 3.0f);
-    CHECK(leaf.GetParameter(2)->GetValue() == 900.0f);
-    CHECK(leaf.GetParameter(3)->GetValue() == 0.0f);
-
-    bank.ClearSlot(3);
-    CHECK(!bank.IsOccupied(3));
-    CHECK(bank.Get(3).effectKey[0] == '\0' && bank.Get(3).paramCount == 0);
-
-    // Too many values are truncated to the slot's capacity
-    uint8_t manyIds[PRESET_MAX_PARAMS + 4];
-    float manyValues[PRESET_MAX_PARAMS + 4];
-    for (size_t i = 0; i < PRESET_MAX_PARAMS + 4; ++i) {
-        manyIds[i] = static_cast<uint8_t>(i);
-        manyValues[i] = static_cast<float>(i);
-    }
-    bank.Save(0, "leaf", 1, "Many", manyIds, manyValues, PRESET_MAX_PARAMS + 4);
-    CHECK(bank.Get(0).paramCount == PRESET_MAX_PARAMS);
-}
-
 } // namespace
 
 int main() {
@@ -487,7 +447,6 @@ int main() {
     TestDescriptionPaging();
     TestChain();
     TestValues();
-    TestPresets();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
