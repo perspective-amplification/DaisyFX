@@ -187,7 +187,7 @@ Error Validate(const Spec& spec) {
     }
 
     if (spec.fixed.size() > kMaxFixed || spec.controls.size() > kMaxControls ||
-        spec.mappings.size() > kMaxMappings) {
+        spec.mappings.size() > kMaxMappings || spec.starts.size() > kMaxStarts) {
         return Error::TooMany;
     }
     for (const Fixed& f : spec.fixed) {
@@ -249,6 +249,18 @@ Error Validate(const Spec& spec) {
         }
     }
 
+    for (size_t i = 0; i < spec.starts.size(); i++) {
+        const Fixed& s = spec.starts[i];
+        if (s.node == 0 || s.node >= n) return Error::BadReference;  // A control's default is its own
+        if (!Finite(s.value)) return Error::BadControl;
+        for (size_t j = 0; j < i; j++) {
+            if (spec.starts[j].node == s.node && spec.starts[j].id == s.id) return Error::BadControl;
+        }
+        for (const Fixed& f : spec.fixed) {
+            if (f.node == s.node && f.id == s.id) return Error::BadControl;  // Fixed, so not editable
+        }
+    }
+
     if (spec.tempoControl != kNone) {
         const Control* t = spec.FindControl(spec.tempoControl);
         if (!t || t->kind != 0) return Error::BadReference;
@@ -262,7 +274,7 @@ Error Validate(const Spec& spec) {
 
 size_t Encode(const Spec& spec, uint8_t* buf, size_t cap) {
     Writer w(buf, cap);
-    w.U8(kFormat);
+    w.U8(spec.starts.empty() ? kFormatPlain : kFormat);  // So a chain without starts reads on older firmware
     w.Str(spec.key, kKeyLen);
     w.Str(spec.name, kNameLen);
     w.U16(spec.schemaVersion);
@@ -326,6 +338,14 @@ size_t Encode(const Spec& spec, uint8_t* buf, size_t cap) {
         w.U8(m.condControl);
         w.U8(m.condOption);
     }
+    if (!spec.starts.empty()) {
+        w.U8(static_cast<uint8_t>(spec.starts.size()));
+        for (const Fixed& s : spec.starts) {
+            w.U8(s.node);
+            w.U8(s.id);
+            w.F32(s.value);
+        }
+    }
     return w.Ok() ? w.Pos() : 0;
 }
 
@@ -335,7 +355,7 @@ Error Decode(const uint8_t* buf, size_t len, Spec& spec) {
     Error e;
     uint8_t format;
     if (!r.U8(format)) return Error::Truncated;
-    if (format != kFormat) return Error::BadFormat;
+    if (format != kFormat && format != kFormatPlain) return Error::BadFormat;
     if ((e = r.Str(spec.key, kKeyLen)) != Error::None) return e;
     if ((e = r.Str(spec.name, kNameLen)) != Error::None) return e;
     if (!r.U16(spec.schemaVersion) || !r.U8(spec.flags) || !r.U8(spec.tempoControl) ||
@@ -398,6 +418,14 @@ Error Decode(const uint8_t* buf, size_t len, Spec& spec) {
         }
         if (kind > 1) return Error::BadControl;
         m.kind = static_cast<MappingKind>(kind);
+    }
+    if (format >= 2) {
+        if (!r.U8(count)) return Error::Truncated;
+        if (count > kMaxStarts) return Error::TooMany;
+        spec.starts.resize(count);
+        for (Fixed& s : spec.starts) {
+            if (!r.U8(s.node) || !r.U8(s.id) || !r.F32(s.value)) return Error::Truncated;
+        }
     }
     if (r.Pos() != len) return Error::Truncated;
     return Validate(spec);

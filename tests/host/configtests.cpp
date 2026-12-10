@@ -691,6 +691,133 @@ void TestThreeDelays() {
     CHECK(ExternalBytesClaimed() == before);
 }
 
+// Starting values (chain record format 2, protocol version 10): an editable
+// inner parameter's default in the chain, which sounds and the app follow
+void TestStartValues() {
+    chain::Spec one;
+    std::snprintf(one.key, sizeof(one.key), "start_delay");
+    std::snprintf(one.name, sizeof(one.name), "Start Delay");
+    one.nodes.resize(2);
+    one.nodes[0].kind = chain::NodeKind::Series;
+    one.nodes[1].kind = chain::NodeKind::Effect;
+    one.nodes[1].parent = 0;
+    std::snprintf(one.nodes[1].key, sizeof(one.nodes[1].key), "delay");
+    chain::Control time;
+    time.id = 0;
+    time.min = 10.0f;
+    time.max = 2000.0f;
+    time.def = 500.0f;
+    std::snprintf(time.name, sizeof(time.name), "Time");
+    one.controls.push_back(time);
+    chain::Mapping toTime;
+    toTime.control = 0;
+    toTime.node = 1;
+    toTime.id = 3;
+    one.mappings.push_back(toTime);
+
+    // Without starting values the record stays format 1
+    std::vector<uint8_t> plain(1024);
+    plain.resize(chain::Encode(one, plain.data(), plain.size()));
+    CHECK(!plain.empty() && plain[0] == chain::kFormatPlain);
+
+    chain::Spec started = one;
+    started.starts = {{1, 0, 0.3f}, {1, 1, 0.3f}};  // Mix and feedback
+    std::vector<uint8_t> record(1024);
+    record.resize(chain::Encode(started, record.data(), record.size()));
+    CHECK(record.size() == plain.size() + 1 + 2 * 6 && record[0] == chain::kFormat);
+    static chain::Spec back;
+    CHECK(chain::Decode(record.data(), record.size(), back) == chain::Error::None);
+    CHECK(back.starts.size() == 2 && back.starts[1].id == 1 && back.starts[1].value == 0.3f);
+    std::vector<uint8_t> again(1024);
+    again.resize(chain::Encode(back, again.data(), again.size()));
+    CHECK(again == record);
+    CHECK(chain::Decode(record.data(), record.size() - 1, back) == chain::Error::Truncated);
+    std::vector<uint8_t> noStarts = plain;
+    noStarts[0] = chain::kFormat;  // Format 2 needs the start count
+    CHECK(chain::Decode(noStarts.data(), noStarts.size(), back) == chain::Error::Truncated);
+
+    // What the record refuses
+    auto refused = [&](chain::Fixed start, bool alsoFixed) {
+        chain::Spec bad = one;
+        bad.starts = {start};
+        if (alsoFixed) bad.fixed = {start};
+        return chain::Validate(bad);
+    };
+    CHECK(refused({0, 128, 0.0f}, false) == chain::Error::BadReference);  // Node 0
+    CHECK(refused({2, 0, 0.0f}, false) == chain::Error::BadReference);    // No such node
+    CHECK(refused({1, 1, std::numeric_limits<float>::infinity()}, false) == chain::Error::BadControl);
+    CHECK(refused({1, 1, 0.3f}, true) == chain::Error::BadControl);       // Also fixed
+    {
+        chain::Spec twice = one;
+        twice.starts = {{1, 1, 0.3f}, {1, 1, 0.4f}};
+        CHECK(chain::Validate(twice) == chain::Error::BadControl);
+    }
+
+    // Built: the starting values are the delay's values and defaults
+    std::vector<Effect*> effects;
+    Effect* chainEffect = CreateChain(record.data(), record.size());
+    CHECK(chainEffect != nullptr);
+    if (!chainEffect) return;
+    chainEffect->Init(48000.0f);
+    effects.push_back(chainEffect);
+    CHECK(static_cast<ChainEffect*>(chainEffect)->IsValid());
+    Effect* delay = static_cast<ChainEffect*>(chainEffect)->GetNode(1);
+    EffectParameter* mix = delay->FindParameterById(0);
+    EffectParameter* feedback = delay->FindParameterById(1);
+    CHECK(mix->GetValue() == 0.3f && mix->GetDefault() == 0.3f);
+    CHECK(feedback->GetValue() == 0.3f && feedback->GetDefault() == 0.3f);
+    CHECK(IsEditableInner(mix) && IsEditableInner(feedback));
+
+    // A sound with no values plays the starting values, and a sound saved at
+    // them holds no inner values
+    config::Sound plainSound;
+    std::strcpy(plainSound.chain, "start_delay");
+    mix->SetValue(0.9f);
+    CHECK(SoundDiffers(plainSound, chainEffect, nullptr));
+    ApplySound(plainSound, chainEffect);
+    CHECK(mix->GetValue() == 0.3f && feedback->GetValue() == 0.3f);
+    CHECK(!SoundDiffers(plainSound, chainEffect, nullptr));
+    config::Sound captured;
+    CaptureSound(chainEffect, captured);
+    for (const config::SoundValue& v : captured.values) CHECK(v.node == 0);
+    // Moving one away from its starting value saves it
+    feedback->SetValue(0.7f);
+    CHECK(SoundDiffers(plainSound, chainEffect, nullptr));
+    config::Sound washy;
+    CaptureSound(chainEffect, washy);
+    CHECK(washy.values.size() == captured.values.size() + 1);
+    CHECK(washy.values.back().node == 1 && washy.values.back().id == 1 && washy.values.back().value == 0.7f);
+    CHECK(CheckSound(washy, effects) == SoundCheck::Ok);
+    ApplySound(plainSound, chainEffect);
+    CHECK(feedback->GetValue() == 0.3f);
+    ApplySound(washy, chainEffect);
+    CHECK(feedback->GetValue() == 0.7f && mix->GetValue() == 0.3f);
+
+    // A starting value on what the chain sets, or one the parameter cannot
+    // take, builds the chain invalid
+    auto builds = [&](chain::Fixed start) {
+        chain::Spec spec = one;
+        spec.starts = {start};
+        std::vector<uint8_t> r(1024);
+        r.resize(chain::Encode(spec, r.data(), r.size()));
+        Effect* e = CreateChain(r.data(), r.size());
+        if (!e) return false;
+        e->Init(48000.0f);
+        bool valid = static_cast<ChainEffect*>(e)->IsValid();
+        if (!valid) std::printf("  refused as expected: %s\n", static_cast<ChainEffect*>(e)->GetError());
+        delete e;
+        return valid;
+    };
+    CHECK(builds({1, 0, 0.6f}));
+    CHECK(!builds({1, 3, 300.0f}));   // Mapped: the chain sets it
+    CHECK(!builds({1, delay->GetTempoParameter()->GetId(), 100.0f}));  // Tap tempo sets it
+    CHECK(!builds({1, 0, 1.5f}));     // Above the range
+    CHECK(!builds({1, 2, 2.5f}));     // Enum not whole
+    CHECK(!builds({1, 120, 0.0f}));   // No such parameter
+
+    for (Effect* e : effects) delete e;
+}
+
 // A chain's inner parameters (protocol version 9): those the chain sets are
 // not editable; the others are saved in sounds where changed, applied with
 // every sound, and checked when a list arrives
@@ -1016,6 +1143,7 @@ int main() {
     TestLimits();
     TestThreeDelays();
     TestInnerParameters();
+    TestStartValues();
     TestGlobalSettings();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

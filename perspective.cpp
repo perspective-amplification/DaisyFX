@@ -464,7 +464,7 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
     // through the cab sim as a DI feed.
     //
     // It sits outside the mode handling below on purpose. Channel 1 is the FX
-    // loop insert, so bypass, tuner and empty presets are all about the loop —
+    // loop insert, so bypass, tuner and invalid sounds are all about the loop —
     // muting the DI because the player reached for the tuner would cut front
     // of house mid-set.
     if (cabSimEffect_) {

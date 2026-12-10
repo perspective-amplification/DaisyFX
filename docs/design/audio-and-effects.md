@@ -12,12 +12,13 @@ Channel numbers below are zero-based software buffer indices.
 | Right input absent | Substitute input 0 for input 1 | No substitution |
 | Right output absent | Average both output channels onto output 0 | No fold-down |
 | Channel 1 | Part of selected stereo effect | Independent `CabSimEffect::Process(in[1], out[1])` before main mode handling |
-| Tuner / empty preset | Mute both outputs | Mute output 0; cab path continues |
+| Tuner | Mute both outputs | Mute output 0; cab path continues |
+| Bypass, or an invalid sound (no current effect) | Pass both inputs through | Pass input 0 through; cab path continues |
 | Expression volume | Multiply both outputs | Multiply output 0 only |
 
 The amp's input 1 comes from the analogue power amp simulator and produces a cab-filtered DI feed. It is not the output of the software FX chain. Older comments in `platform.h`/`perspective.h` describe different routing; the callback implements the independent path above.
 
-Main-path branch precedence is switching, tuner, empty preset, enabled current effect while not bypassed, then passthrough. `switchingEffect_` produces dry passthrough rather than silence, despite comments referring to muting. Stereo fold-down follows every branch; volume follows fold-down. The physical relay is separately driven active-low for true bypass. Software routing alone cannot establish what external analogue relay wiring does.
+Main-path branch precedence is switching, tuner, the current effect while not bypassed, then passthrough, which covers bypass and an invalid sound. `switchingEffect_` produces dry passthrough rather than silence, despite comments referring to muting. Stereo fold-down follows every branch; volume follows fold-down. The physical relay is separately driven active-low for true bypass. Software routing alone cannot establish what external analogue relay wiring does.
 
 Before processing the selected effect, the callback passes raw input 0 as a block-lifetime sidechain key. Compounds and chains forward this pointer to children. Sandman routes drive -> tone stack -> noise gate, while the gate detector follows dry guitar input rather than the compressed drive output.
 
