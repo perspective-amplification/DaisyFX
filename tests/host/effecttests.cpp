@@ -8,7 +8,7 @@
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
 // with the same includes:
-//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -16,6 +16,7 @@
 #include <memory>
 #include <vector>
 
+#include "effects/delayeffect.h"
 #include "effects/instancepool.h"
 #include "effects/moddelayeffect.h"
 #include "effects/reverbeffect.h"
@@ -162,6 +163,20 @@ void TestSlapback() {
     CHECK(std::fabs(outA[7200]) < 0.5f);
 }
 
+void TestDelayPool() {
+    // Every delay has its own pair: 32 fit, the 33rd passes audio through
+    std::vector<std::unique_ptr<DelayEffect>> delays;
+    for (size_t i = 0; i < MAX_DELAY_INSTANCES; ++i) delays.push_back(Make<DelayEffect>());
+    auto extra = Make<DelayEffect>();
+    std::vector<float> in = Impulse(48000);  // Long enough for the 500 ms echo
+    CHECK(Run(*extra, in) == in);
+    CHECK(Run(*delays.back(), in) != in);
+    extra.reset();
+    delays.clear();
+    CheckIndependent<DelayEffect>("delay");
+    CheckKeptOnSelection<DelayEffect>("delay");
+}
+
 void TestModDelay() {
     CheckIndependent<ModDelayEffect>("mod delay");
     CheckKeptOnSelection<ModDelayEffect>("mod delay");
@@ -175,6 +190,7 @@ int main() {
     TestTwelveString();
     TestSlapback();
     TestModDelay();
+    TestDelayPool();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

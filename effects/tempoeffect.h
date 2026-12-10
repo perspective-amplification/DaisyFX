@@ -37,6 +37,14 @@ public:
     // The delay time the current parameters give, in seconds
     float GetDelayTime() { return CalculateDelayTime(); }
 
+    // The longest delay: the most a Time control can set. In tempo mode a slow
+    // tempo with a long note can ask for more (up to 8 s at 30 BPM, a half
+    // note and ratio 2), and gets this.
+    static constexpr float kMaxDelaySeconds = 2.0f;
+    // Delay line length for kMaxDelaySeconds at 48 kHz, with a few samples
+    // spare for interpolation and modulation
+    static constexpr size_t kMaxDelaySamples = 48000 * 2 + 64;
+
     static constexpr float kMinBpm = 30.0f;
     static constexpr float kMaxBpm = 300.0f;
     static constexpr float kDefaultBpm = 120.0f;

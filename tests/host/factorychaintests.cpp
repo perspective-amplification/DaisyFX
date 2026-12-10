@@ -422,6 +422,12 @@ void TestStreets() {
     chain->Update();
     CHECK(std::fabs(d1->GetDelayTime() - 0.7f) < 1e-6f);
     CHECK(std::fabs(d2->GetDelayTime() - 0.5f * 0.510f / (60.0f / 125.5f)) < 1e-5f);
+    // Tempo mode at 30 BPM with a half note asks for 4 s and gets the 2 s
+    // the delay lines hold
+    chain->FindParameterById(8)->SetValue(1.0f);
+    chain->SetTempo(0.5f);
+    chain->Update();
+    CHECK(std::fabs(d1->GetDelayTime() - TempoEffect::kMaxDelaySeconds) < 1e-6f);
     delete chain;
 }
 
