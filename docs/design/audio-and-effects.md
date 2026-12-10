@@ -91,7 +91,7 @@ As the effect list is built, `PopulateEffects()` records the heap and external R
 
 Logs written before the app connects are lost, so the results wait: when the log level is Debug, the pedal logs a `Cost:` summary of the heap (in use, free of the 256 KB in RAM_D2, and what the effects took) and one line per effect, then again each time Debug is set. Nothing stops the heap growing past the end of RAM_D2, so `PopulateEffects()` builds no more effects, and logs an error, once less than 32 KB of heap is free (`kHeapReserveBytes`).
 
-Measured on stereo hardware (December 2026), with today's effect list: 244 KB of heap in use, 11 KB free; the effects take 214 KB of it and 7.6 MB of external RAM. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
+Measured on stereo hardware (December 2026), with today's effect list: 84 KB of heap in use, 171 KB free; the effects take 54 KB of it and 7.8 MB of external RAM. Before the chorus, flanger and 12-string buffers moved to external RAM, 244 KB was in use and 11 KB free. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
 
 | Effect | Heap | External RAM | Time |
 | --- | --- | --- | --- |
@@ -100,25 +100,25 @@ Measured on stereo hardware (December 2026), with today's effect list: 244 KB of
 | slapback | 0.4 KB | 375 KB | 3% |
 | reverb | 0.4 KB | 386 KB | 11% |
 | parallel_delay | 9.1 KB | 1.5 MB | 8% |
-| chorus | 65 KB | - | 4% |
-| flanger | 17 KB | - | 4% |
+| chorus | 0.8 KB | 64 KB | 5% |
+| flanger | 0.8 KB | 16 KB | 5% |
 | phaser | 1.0 KB | - | 18-31% |
 | tremolo | 0.5 KB | - | 2% |
 | autowah | 0.9 KB | - | 14% |
 | autowah_v2 | 1.1 KB | - | 26% |
 | motor_wah | 0.9 KB | - | 28% |
 | wah | 0.8 KB | - | 1% |
-| twelve_string | 33 KB | 128 KB | 10% |
+| twelve_string | 0.7 KB | 160 KB | 11% |
 | drive | 1.5 KB | - | 13-16% |
 | compressor | 0.7 KB | - | 1% |
 | noise_gate | 0.6 KB | - | 1% |
 | tone_stack | 0.8 KB | - | 1% |
 | streets | 9.7 KB | 1.8 MB | 11% |
 | fly | 6.0 KB | 750 KB | 29% |
-| mysterious | 57 KB | 1.2 MB | 59% |
+| mysterious | 8.7 KB | 1.3 MB | 59-60% |
 | sandman | 5.5 KB | - | 16-19% |
 
-The heap, not external RAM or CPU, was what limited a configuration: the chorus, flanger and 12-string held their delay buffers on the heap. They have since moved to external RAM pools, which should free about 165 KB (not yet measured again on hardware).
+The heap, not external RAM or CPU, was what limited a configuration: the chorus, flanger and 12-string held their delay buffers on the heap. Moving them to external RAM pools freed 160 KB of heap and costs 7-10 us of processing each.
 
 Compound temporary buffers start at 128 samples. `EnsureBufferSize()` allocates/deletes from processing if a larger block arrives: current 48-sample blocks fit, but arbitrary block sizes are not allocation-free. Preallocation and a defined maximum block size are future work.
 
