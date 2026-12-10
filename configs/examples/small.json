@@ -1,0 +1,14 @@
+{
+  "name": "Small",
+  "note": "For trying PUT_CONFIGURATION (docs/design/configurations.md): three chains and two named sounds. Compile with python tools/chains/chainc.py --config configs/examples/small.json --out small.bin and upload the file from tools/link-test.",
+  "chains": [
+    {"effect": "delay"},
+    {"effect": "reverb"},
+    {"chain": "sandman"}
+  ],
+  "sounds": [
+    {"chain": "sandman", "name": "Solo"},
+    {"chain": "delay", "name": "Echo"},
+    {"chain": "reverb"}
+  ]
+}
