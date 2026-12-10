@@ -112,6 +112,7 @@ A pedal holds one configuration: an ordered list of chains, which is also the fo
 
 - Chains are set up before playing: an upload is followed by a restart, which builds the configuration. Switching between chains and presets never builds or clears anything (see the buffer item below), since a song can change tone mid-way.
 - Presets are part of the configuration. A configuration with presets replaces the pedal's presets; one without leaves them as they are.
+- A configuration, presets included, need not survive a firmware update. Updating is a deliberate step, and DaisyControl rebuilds or migrates configurations from its files and uploads them again. A stored configuration the new firmware cannot build is replaced by the built-in default.
 
 - [ ] Drag and drop editor that works with mouse and touch (DaisyControl).
 - [ ] A built-in default configuration: today's single effects and the five factory chains, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository.
@@ -121,7 +122,7 @@ A pedal holds one configuration: an ordered list of chains, which is also the fo
 - [ ] Size the delay pool from the memory budget. Today 8 stereo pairs of 4 s (about 1.5 MB each, 12.3 MB in all) out of 64 MB of SDRAM, with 15.6 MB used, so roughly 31 more pairs would fit before the other per-instance buffers. Choose the count with them and a margin (24-32 pairs, say), or a shorter maximum time per pair (2 s doubles the count) after checking the longest times the factory chains use.
 - [ ] Give every effect instance its own buffers from startup, so switching sets up nothing: the reverb, 12-string, slapback and mod delay as well as the delays. Measured (December 2026, [architecture](docs/design/architecture.md#ownership-and-shared-state)): most switches pass audio dry for under 25 us, but the reverb's and 12-string's clear on selection take 0.4 and 1.3 ms, and Mysterious 1.7 ms. Claiming delay buffers on selection instead was rejected: clearing a 1.5 MB pair would take several milliseconds.
 - [ ] Report limits clearly and fall back safely: a configuration that does not fit is refused and the previous one kept; a chain that cannot be built is listed as invalid and passes audio through.
-- [ ] Keep configurations working across firmware updates.
+- [ ] After a firmware update, check the stored configuration and fall back to the built-in default if it cannot be built; DaisyControl offers to upload it again.
 - [ ] Edit child parameters from the app: those no mapping or fixed value sets as ordinary parameters saved in presets; fixed values and mapped parameters by editing the chain.
 
 ##### Capacity limits
@@ -152,7 +153,6 @@ Controls have two layers. The app can edit every parameter in a chain. The pedal
 ### Open questions
 
 - How the amp build's specifics (mono FX loop, cab simulator) appear in the app.
-- Whether configurations must survive firmware updates. Proposed: yes. A configuration names only effect type keys and parameter IDs, which keep their meaning; a chain using an effect a later firmware no longer has is listed as invalid.
 
 ### First task
 
