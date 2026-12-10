@@ -74,7 +74,7 @@ void Perspective::Init() {
     SelectSound(first);
 
     // Effect messages from the control app, handled in Exec() via ServiceLink()
-    hardware.GetLink().SetMessageHandler(this);
+    hardware.GetLink().SetMessageHandler(&appLink_);
 
     // Initialize perspective-specific UI elements
     RegisterEventListeners();
@@ -122,33 +122,44 @@ void Perspective::Exec() {
 
         // Control link: runs in every mode, including the tuner.
         builder_.LogCosts();
-        ServiceAppSync();
+        appLink_.Service();
         hardware.ServiceLink();
 
         // A new configuration is stored: restart into it once the reply has gone
-        if (restartPending_ && System::GetNow() - restartRequestedMs_ >= kRestartDelayMs) {
+        if (appLink_.RestartDue(System::GetNow())) {
             NVIC_SystemReset();
         }
     }
 }     
 // ---------------------------------------------------------------------------
-// Control app messages (docs/protocol.md). Runs in the foreground from
-// ServiceLink(), like the UI, so it can read effects and parameters directly.
+// What the control app's messages (pedal/applink.h) need from the pedal
 
-namespace {
-
-uint16_t ReadU16(const uint8_t* p) {
-    return static_cast<uint16_t>(p[0] | (p[1] << 8));
-}
-
-uint8_t ModeCode(PerspectiveMode mode) {
-    switch (mode) {
+uint8_t Perspective::ModeCode() const {
+    switch (mode_) {
         case PerspectiveMode::PLAY:     return 0;
         case PerspectiveMode::TUNER:    return 2;
         case PerspectiveMode::SETTINGS: return 3;
     }
     return 0;
 }
+
+void Perspective::SetBypass(bool bypassed) {
+    if (bypassed != bypassMode_) ToggleBypass();
+}
+
+void Perspective::OnAppEdit(EffectParameter* param, bool inner) {
+    if (inner) {
+        // Not on the pedal's display or knobs: its own row and knob binding
+        // are the inner effect's, not the chain's
+        UpdateCurrentEffect();
+        soundList_.NoteEdited(currentEffect_);
+    } else {
+        OnParameterEdited(param);
+        ArmKnobPickupFor(param);
+    }
+}
+
+namespace {
 
 // Pickup counts a knob as at the stored value within this fraction of the
 // range; otherwise it must pass through it. Enum and integer values must match.
@@ -161,255 +172,6 @@ float PickupTolerance(const EffectParameter* param) {
 }
 
 } // namespace
-
-void Perspective::WriteState(uint8_t* out) const {
-    uint8_t flags = 0;
-    if (bypassMode_) flags |= 0x01;
-    if (!currentEffect_) flags |= 0x02;  // An invalid sound: audio passes through
-    if (metronomeEnabled_) flags |= 0x04;
-    if (volumeMode_) flags |= 0x08;
-    if (soundList_.Edited()) flags |= 0x10;  // Differs from the saved sound: the title shows *
-    out[0] = ModeCode(mode_);
-    out[1] = currentEffect_ && currentEffectIndex_ < 0xFF
-        ? static_cast<uint8_t>(currentEffectIndex_) : describe::kNoIndex;
-    out[2] = static_cast<uint8_t>(soundList_.Current());
-    out[3] = flags;
-    out[4] = static_cast<uint8_t>(soundList_.Count());
-}
-
-// Replies STATE, which also counts as notifying the change
-void Perspective::ReplyState(link::Link& link, uint8_t seq) {
-    WriteState(lastState_);
-    link.Send(link::MessageType::State, seq, lastState_, kStateSize);
-}
-
-// Sends the app what changed since the last call, at most every
-// kSyncIntervalMs, once it has subscribed: STATE when the mode, effect,
-// preset or flags change, and VALUES_CHANGED for parameter values.
-void Perspective::ServiceAppSync() {
-    link::Link& link = hardware.GetLink();
-    if (!link.IsConnected()) {
-        subscribed_ = false;
-        return;
-    }
-    if (!subscribed_) return;
-
-    uint32_t now = System::GetNow();
-    if (now - lastSyncMs_ < kSyncIntervalMs) return;
-    lastSyncMs_ = now;
-
-    // Settings changed on the pedal (the menu, a sweep)
-    if (settings_.TakeChanged()) SendSettings(link, 0);
-
-    uint8_t state[kStateSize];
-    WriteState(state);
-    if (std::memcmp(state, lastState_, kStateSize) != 0
-        && link.Send(link::MessageType::State, 0, state, kStateSize)) {
-        std::memcpy(lastState_, state, kStateSize);
-    }
-
-    // A different effect: the app reads its values after the STATE change
-    if (valueTracker_.GetEffect() != currentEffect_) {
-        valueTracker_.Reset(currentEffect_);
-        return;
-    }
-    static uint8_t buf[link::kMaxPayload];
-    size_t len = valueTracker_.WriteChanges(static_cast<uint8_t>(currentEffectIndex_), buf, sizeof(buf));
-    if (len > 0 && link.Send(link::MessageType::ValuesChanged, 0, buf, len)) {
-        valueTracker_.Commit();
-    }
-}
-
-bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::SetParameter);
-    if (len != 7 || payload[0] >= effects_.size()) {
-        return link.SendError(link::ErrorCode::BadPayload, type, seq);
-    }
-    // Only the current effect, while the pedal is showing it
-    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen() || !currentEffect_ || payload[0] != currentEffectIndex_) {
-        return link.SendError(link::ErrorCode::BadState, type, seq);
-    }
-    EffectParameter* param = describe::FindParameter(currentEffect_, payload[1], payload[2]);
-    float value;
-    std::memcpy(&value, payload + 3, sizeof(value));
-    if (!param || param->IsInternal() || !std::isfinite(value)) {
-        return link.SendError(link::ErrorCode::BadPayload, type, seq);
-    }
-    // Inside a chain, what the chain sets (a fixed value, a mapping, tap
-    // tempo) would overwrite an edit or be overwritten by the chain
-    const bool inner = payload[1] != 0;
-    if (inner && !IsEditableInner(param)) {
-        return link.SendError(link::ErrorCode::NotSupported, type, seq);
-    }
-
-    switch (param->GetKind()) {
-        case ParameterKind::ENUM:
-            static_cast<EnumParameter*>(param)->SetSelectedIndex(static_cast<int>(std::lround(value)));
-            break;
-        case ParameterKind::INTEGER:
-            param->SetValue(std::round(value));
-            break;
-        default:
-            param->SetValue(value);
-            break;
-    }
-    if (inner) {
-        // Not on the pedal's display or knobs: its own row and knob binding
-        // are the inner effect's, not the chain's
-        UpdateCurrentEffect();
-        soundList_.NoteEdited(currentEffect_);
-    } else {
-        OnParameterEdited(param);
-        ArmKnobPickupFor(param);
-    }
-    valueTracker_.Note(param);
-
-    // Reply with the value applied, after clamping and rounding
-    uint8_t reply[8];
-    float applied = param->GetValue();
-    reply[0] = payload[0];
-    reply[1] = 1;
-    reply[2] = payload[1];
-    reply[3] = param->GetId();
-    std::memcpy(reply + 4, &applied, sizeof(applied));
-    return link.Send(link::MessageType::ValuesChanged, seq, reply, sizeof(reply));
-}
-
-bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_t seq,
-                                const uint8_t* payload, size_t len) {
-    using link::MessageType;
-    static uint8_t reply[link::kMaxPayload];
-    size_t replyLen = 0;
-    MessageType replyType = MessageType::Ack;
-
-    switch (type) {
-        case MessageType::GetState: {
-            if (len != 0) break;
-            WriteState(reply);
-            replyLen = kStateSize;
-            replyType = MessageType::State;
-            break;
-        }
-        case MessageType::ListEffects:
-            if (len != 1) break;
-            replyLen = describe::WriteEffectList(effects_, payload[0], reply, sizeof(reply));
-            replyType = MessageType::EffectList;
-            break;
-        case MessageType::DescribeEffect:
-        case MessageType::GetValues:
-        case MessageType::GetChain: {
-            if (len != 3 || payload[0] >= effects_.size()) break;
-            Effect* effect = effects_[payload[0]];
-            uint16_t start = ReadU16(payload + 1);
-            if (type == MessageType::GetChain) {
-                if (!describe::IsChain(effect)) {
-                    link.SendError(link::ErrorCode::NotSupported, static_cast<uint8_t>(type), seq);
-                    return true;
-                }
-                replyLen = describe::WriteChain(effect, payload[0], start, reply, sizeof(reply));
-                replyType = MessageType::Chain;
-            } else if (type == MessageType::DescribeEffect) {
-                replyLen = describe::WriteDescription(effect, payload[0], start, reply, sizeof(reply));
-                replyType = MessageType::EffectDescription;
-            } else {
-                replyLen = describe::WriteValues(effect, payload[0], start, reply, sizeof(reply));
-                replyType = MessageType::Values;
-            }
-            break;
-        }
-        case MessageType::SetParameter:
-            HandleSetParameter(link, seq, payload, len);
-            return true;
-        case MessageType::GetSounds:
-            HandleGetSounds(link, seq, payload, len);
-            return true;
-        case MessageType::PutSounds:
-            HandlePutSounds(link, seq, payload, len);
-            return true;
-        case MessageType::SaveSound:
-            HandleSaveSound(link, seq, len);
-            return true;
-        case MessageType::GetConfiguration:
-            HandleGetConfiguration(link, seq, payload, len);
-            return true;
-        case MessageType::GetLimits:
-            HandleGetLimits(link, seq, len);
-            return true;
-        case MessageType::GetCosts:
-            HandleGetCosts(link, seq, payload, len);
-            return true;
-        case MessageType::GetSettings:
-            HandleGetSettings(link, seq, payload, len);
-            return true;
-        case MessageType::SetSetting:
-            HandleSetSetting(link, seq, payload, len);
-            return true;
-        case MessageType::PutConfiguration:
-            HandlePutConfiguration(link, seq, payload, len);
-            return true;
-        case MessageType::SelectSound: {
-            if (len != 1 || payload[0] >= soundList_.Count()) break;
-            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) {
-                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
-                return true;
-            }
-            SelectSound(payload[0]);
-            ReplyState(link, seq);
-            return true;
-        }
-        case MessageType::SelectEffect: {
-            // Kept from before sounds: the first valid sound on that chain
-            if (len != 1 || payload[0] >= effects_.size()) break;
-            int found = -1;
-            const std::vector<config::Sound>& sounds = soundList_.Sounds();
-            for (size_t i = 0; i < sounds.size() && found < 0; i++) {
-                if (FindChainForSound(sounds[i], effects_) == payload[0] && SoundIsPlayable(sounds[i], effects_)) {
-                    found = static_cast<int>(i);
-                }
-            }
-            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen() || found < 0) {
-                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
-                return true;
-            }
-            if (currentEffect_ != effects_[payload[0]]) SelectSound(static_cast<size_t>(found));
-            ReplyState(link, seq);
-            return true;
-        }
-        case MessageType::SetBypass: {
-            if (len != 1 || payload[0] > 1) break;
-            if (mode_ != PerspectiveMode::PLAY) {
-                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
-                return true;
-            }
-            if ((payload[0] != 0) != bypassMode_) ToggleBypass();
-            ReplyState(link, seq);
-            return true;
-        }
-        case MessageType::LoadPreset:
-        case MessageType::GetPreset:
-        case MessageType::PutPreset:
-        case MessageType::DeletePreset:
-            // There are no preset slots: sounds replace them
-            link.SendError(link::ErrorCode::NotSupported, static_cast<uint8_t>(type), seq);
-            return true;
-        case MessageType::Subscribe: {
-            if (len != 1 || payload[0] > 1) break;
-            subscribed_ = payload[0] != 0;
-            valueTracker_.Reset(subscribed_ ? currentEffect_ : nullptr);
-            ReplyState(link, seq);
-            return true;
-        }
-        default:
-            return false;
-    }
-
-    if (replyLen == 0) {
-        link.SendError(link::ErrorCode::BadPayload, static_cast<uint8_t>(type), seq);
-    } else {
-        link.Send(replyType, seq, reply, replyLen);
-    }
-    return true;
-}
 
 void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
     // Timing only: reads a timer, no other work (see ResetTiming())
@@ -1265,24 +1027,6 @@ void Perspective::ApplyCabSettings() {
 // ---------------------------------------------------------------------------
 // Sounds (docs/design/sounds.md)
 
-namespace {
-
-// The configuration record: the stored one the effects were built from
-// (their chain entries point into it), what GET_CONFIGURATION reads, and
-// what PUT_CONFIGURATION is sending
-constexpr size_t kMaxConfigBytes = PedalStore::kMaxConfigBytes;
-uint8_t DSY_SDRAM_BSS g_configReadBuffer[kMaxConfigBytes];
-uint8_t DSY_SDRAM_BSS g_configUploadBuffer[kMaxConfigBytes];
-link::PagedUpload g_configUpload(g_configUploadBuffer, kMaxConfigBytes);
-
-// The list as GET_SOUNDS reads it, encoded once per list version, and the
-// list PUT_SOUNDS is sending
-uint8_t DSY_SDRAM_BSS g_soundReadBuffer[config::kMaxSoundListBytes + 256];
-uint8_t DSY_SDRAM_BSS g_soundUploadBuffer[config::kMaxSoundListBytes + 256];
-link::PagedUpload g_soundUpload(g_soundUploadBuffer, config::kMaxSoundListBytes);
-
-} // namespace
-
 void Perspective::SelectSound(size_t index) {
     if (soundList_.Count() == 0) return;
 
@@ -1386,314 +1130,4 @@ void Perspective::UpdateTunerDisplay() {
         tunerEffect_->GetTuningReference(),
         tunerEffect_->IsSignalDetected()
     );
-}
-
-// ---------------------------------------------------------------------------
-// Sounds in the control app (protocol version 6)
-
-void Perspective::HandleGetSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetSounds);
-    if (len != 2) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    if (soundReadVersion_ != soundList_.Version()) {
-        soundReadSize_ = config::EncodeSoundList(soundList_.Sounds(), g_soundReadBuffer, sizeof(g_soundReadBuffer));
-        soundReadVersion_ = soundList_.Version();
-    }
-    static uint8_t reply[link::kMaxPayload];
-    size_t n = WriteSoundsPage(g_soundReadBuffer, soundReadSize_, soundList_.Version(), ReadU16(payload),
-                               reply, sizeof(reply));
-    if (n == 0) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    link.Send(link::MessageType::Sounds, seq, reply, n);
-}
-
-void Perspective::HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::PutSounds);
-    if (len < 5) {
-        g_soundUpload.Reset();
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    link::PagedUpload::Result result = g_soundUpload.Accept(ReadU16(payload), ReadU16(payload + 2), payload + 4, len - 4);
-    if (result == link::PagedUpload::Result::Bad) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    if (result == link::PagedUpload::Result::More) {
-        link.Send(link::MessageType::Ack, seq, nullptr, 0);
-        return;
-    }
-
-    // The last page: check the whole list, store it, then use it
-    static std::vector<config::Sound> incoming;
-    config::Error error = config::DecodeSoundList(g_soundUpload.Data(), g_soundUpload.Size(), incoming);
-    g_soundUpload.Reset();
-    if (error != config::Error::None || FindUnfitSound(incoming, effects_) >= 0) {
-        logging::Warn("Sounds: upload refused (%s)",
-                      error != config::Error::None ? config::ErrorName(error) : "a sound does not fit its chain");
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) {
-        link.SendError(link::ErrorCode::BadState, type, seq);
-        return;
-    }
-    if (!soundList_.Replace(incoming)) {
-        link.SendError(link::ErrorCode::StorageFailed, type, seq);
-        return;
-    }
-    size_t count = soundList_.Count();
-    SelectSound(soundList_.Current() < count ? soundList_.Current() : count - 1);
-    link.Send(link::MessageType::Ack, seq, nullptr, 0);
-}
-
-void Perspective::HandleSaveSound(link::Link& link, uint8_t seq, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::SaveSound);
-    if (len != 0) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen() || !currentEffect_ || soundList_.Current() >= soundList_.Count()) {
-        link.SendError(link::ErrorCode::BadState, type, seq);
-        return;
-    }
-    // As the menu's Save, but written before replying
-    bool wasEdited = false;
-    if (!soundList_.SaveCurrent(currentEffect_, wasEdited)) {
-        link.SendError(link::ErrorCode::StorageFailed, type, seq);
-        return;
-    }
-    if (wasEdited && mode_ == PerspectiveMode::PLAY) soundList_.ShowTitle();
-    link.Send(link::MessageType::Ack, seq, nullptr, 0);
-}
-
-// ---------------------------------------------------------------------------
-// The configuration in the control app (protocol version 7)
-
-void Perspective::HandleGetConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetConfiguration);
-    if (len != 2) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    // The running configuration with the pedal's sounds, encoded once for
-    // each version of the sound list. A sound on a chain not in the
-    // configuration cannot be part of one, so it is left out.
-    const std::vector<config::Sound>& sounds = soundList_.Sounds();
-    if (configReadSize_ == 0 || configReadVersion_ != soundList_.Version()) {
-        static config::Configuration copy;
-        const config::Configuration& running = builder_.Configuration();
-        copy = running;
-        copy.sounds.clear();
-        for (const config::Sound& sound : sounds) {
-            if (running.FindChain(sound.chain) >= 0) copy.sounds.push_back(sound);
-        }
-        configReadSize_ = config::Encode(copy, g_configReadBuffer, sizeof(g_configReadBuffer));
-        configReadVersion_ = soundList_.Version();
-        if (copy.sounds.size() != sounds.size()) {
-            logging::Warn("Configuration: %u sounds on chains it does not have are left out",
-                          static_cast<unsigned>(sounds.size() - copy.sounds.size()));
-        }
-    }
-    if (configReadSize_ == 0) {
-        link.SendError(link::ErrorCode::NotSupported, type, seq);  // Too large to encode
-        return;
-    }
-    static uint8_t reply[link::kMaxPayload];
-    const uint8_t header[] = {static_cast<uint8_t>(builder_.GetSource())};
-    size_t n = link::WritePage(header, sizeof(header), g_configReadBuffer, configReadSize_, ReadU16(payload),
-                               reply, sizeof(reply));
-    if (n == 0) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    link.Send(link::MessageType::Configuration, seq, reply, n);
-}
-
-void Perspective::HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::PutConfiguration);
-    if (len < 5) {
-        g_configUpload.Reset();
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    link::PagedUpload::Result result = g_configUpload.Accept(ReadU16(payload), ReadU16(payload + 2), payload + 4, len - 4);
-    if (result == link::PagedUpload::Result::Bad) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    if (result == link::PagedUpload::Result::More) {
-        link.Send(link::MessageType::Ack, seq, nullptr, 0);
-        return;
-    }
-
-    // The last page: check what can be checked without building it
-    static config::Configuration incoming;
-    const uint8_t* record = g_configUpload.Data();
-    size_t size = g_configUpload.Size();
-    g_configUpload.Reset();
-    config::Error error = config::Decode(record, size, incoming);
-    char why[64];
-    if (error != config::Error::None) {
-        logging::Warn("Configuration: upload refused, the record does not decode (%s)", config::ErrorName(error));
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    if (!ConfigurationFits(incoming, why, sizeof(why))) {
-        logging::Warn("Configuration %s: upload refused, %s", incoming.name, why);
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen() || restartPending_) {
-        link.SendError(link::ErrorCode::BadState, type, seq);
-        return;
-    }
-
-    // Stored in the copy not in use, so the running one stays until the
-    // restart, and is the one to fall back to if this cannot be built
-    // Audio passes through dry from here until the restart
-    switchingEffect_ = true;
-    if (!store_.SaveConfiguration(record, size, false)) {
-        switchingEffect_ = false;
-        logging::Error("Configuration %s: storing it failed", incoming.name);
-        link.SendError(link::ErrorCode::StorageFailed, type, seq);
-        return;
-    }
-    // Its sounds, if it has any, replace the pedal's
-    if (!incoming.sounds.empty()) {
-        if (!store_.SaveSounds(incoming.sounds, false)) {
-            logging::Error("Configuration %s: storing its sounds failed; the previous sounds stay", incoming.name);
-        }
-    }
-    soundList_.CancelPendingSave();  // Whatever the menu had queued is replaced
-    logging::Info("Configuration %s: stored (%u bytes, %u chains, %u sounds); restarting", incoming.name,
-                  static_cast<unsigned>(size), static_cast<unsigned>(incoming.chains.size()),
-                  static_cast<unsigned>(incoming.sounds.size()));
-    // Audio stays dry until the restart
-    restartPending_ = true;
-    restartRequestedMs_ = System::GetNow();
-    link.Send(link::MessageType::Ack, seq, nullptr, 0);
-}
-
-// ---------------------------------------------------------------------------
-// Limits and costs for the control app (protocol version 8)
-
-void Perspective::HandleGetLimits(link::Link& link, uint8_t seq, size_t len) {
-    if (len != 0) {
-        link.SendError(link::ErrorCode::BadPayload, static_cast<uint8_t>(link::MessageType::GetLimits), seq);
-        return;
-    }
-    limits::Limits l;
-    float sampleRate = hardware.AudioSampleRate();
-    l.blockUs = sampleRate > 0.0f ? static_cast<uint16_t>(48.0f / sampleRate * 1e6f + 0.5f) : 0;
-    l.heapFree = static_cast<uint32_t>(HeapFreeBytes());
-    l.heapReserve = static_cast<uint32_t>(kHeapReserveBytes);
-    l.maxChains = static_cast<uint8_t>(config::kMaxChains);
-    l.maxSounds = static_cast<uint8_t>(config::kMaxSounds);
-    l.maxValues = static_cast<uint8_t>(config::kMaxValues);
-    l.maxNodes = static_cast<uint8_t>(chain::kMaxNodes);
-    l.maxMappings = static_cast<uint8_t>(chain::kMaxMappings);
-    l.maxConfigBytes = static_cast<uint16_t>(store_.MaxConfigurationBytes());
-    uint8_t reply[32];
-    link.Send(link::MessageType::Limits, seq, reply, limits::WriteLimits(l, reply, sizeof(reply)));
-}
-
-// ---------------------------------------------------------------------------
-// Settings in the control app (protocol version 11)
-
-void Perspective::SendSettings(link::Link& link, uint8_t seq) {
-    static uint8_t reply[link::kMaxPayload];
-    size_t n = describe::WriteSettings(settings_.List(), 0, reply, sizeof(reply));
-    if (n > 0) link.Send(link::MessageType::Settings, seq, reply, n);
-}
-
-void Perspective::HandleGetSettings(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetSettings);
-    static uint8_t reply[link::kMaxPayload];
-    size_t n = len == 1 ? describe::WriteSettings(settings_.List(), payload[0], reply, sizeof(reply)) : 0;
-    if (n == 0) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    link.Send(link::MessageType::Settings, seq, reply, n);
-}
-
-void Perspective::HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::SetSetting);
-    if (len != 5) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    EffectParameter* param = settings_.Find(payload[0]);
-    float value;
-    std::memcpy(&value, payload + 1, sizeof(value));
-    if (!param || param->IsInternal() || !std::isfinite(value)) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    // Not while the menu shows the settings, in the tuner or before a restart
-    if (mode_ != PerspectiveMode::PLAY || restartPending_) {
-        link.SendError(link::ErrorCode::BadState, type, seq);
-        return;
-    }
-    // Heel and toe too close are refused
-    if (!settings_.SetFromApp(param, value, System::GetNow())) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    ApplySettings();
-    settings_.ClearChanged();  // The reply tells the app
-    SendSettings(link, seq);
-}
-
-void Perspective::HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
-    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetCosts);
-    if (len != 2 || payload[0] > static_cast<uint8_t>(limits::Table::Chains)) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    limits::Table table = static_cast<limits::Table>(payload[0]);
-    float blockTicks = builder_.BlockTicks();
-    const std::vector<EffectCost>& primitiveCosts = builder_.PrimitiveCosts();
-    const std::vector<uint8_t>& primitiveUses = builder_.PrimitiveUses();
-    const std::vector<EffectCost>& effectCosts = builder_.EffectCosts();
-    auto toEntry = [&](const EffectCost& cost, limits::CostEntry& e) {
-        e.heapBytes = cost.heapBytes;
-        e.externalBytes = cost.externalBytes;
-        if (cost.measured) {
-            e.defaultPerMille = limits::PerMille(cost.defaultTicks, blockTicks);
-            e.maxPerMille = limits::PerMille(cost.maxTicks, blockTicks);
-        }
-    };
-    static limits::CostEntry entries[config::kMaxChains > 32 ? config::kMaxChains : 32];
-    size_t total = 0;
-    if (table == limits::Table::EffectTypes) {
-        total = primitiveCosts.size() < 32 ? primitiveCosts.size() : 32;
-        for (size_t t = 0; t < total; t++) {
-            limits::CostEntry& e = entries[t];
-            e = limits::CostEntry{};
-            e.key = PrimitiveKey(t);
-            size_t limit = PrimitiveInstanceLimit(e.key);
-            e.limit = limit < limits::kNoLimit ? static_cast<uint8_t>(limit) : limits::kNoLimit;
-            e.used = t < primitiveUses.size() ? primitiveUses[t] : 0;
-            toEntry(primitiveCosts[t], e);
-        }
-    } else {
-        total = effectCosts.size() < config::kMaxChains ? effectCosts.size() : config::kMaxChains;
-        for (size_t i = 0; i < total; i++) {
-            entries[i] = limits::CostEntry{};
-            toEntry(effectCosts[i], entries[i]);
-        }
-    }
-    static uint8_t reply[link::kMaxPayload];
-    size_t n = limits::WriteCostsPage(table, entries, total, payload[1], reply, sizeof(reply));
-    if (n == 0) {
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    link.Send(link::MessageType::Costs, seq, reply, n);
 }

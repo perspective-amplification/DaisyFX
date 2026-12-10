@@ -20,6 +20,7 @@
 #include "pedal/pedalsettings.h"
 #include "pedal/effectbuilder.h"
 #include "pedal/soundlist.h"
+#include "pedal/applink.h"
 #include "effects/effectcost.h"
 #include "core/config/config.h"
 #include "globalsettings.h"
@@ -46,7 +47,7 @@ enum class PerspectiveMode {
 
 
 // Also handles the control app's effect messages (docs/protocol.md).
-class Perspective : public UI, public link::MessageHandler {
+class Perspective : public UI, public PedalControl {
 public:
     Perspective();
     ~Perspective() override;
@@ -56,8 +57,6 @@ public:
     void Init() override;
     void Exec() override;
 
-    bool HandleMessage(link::Link& link, link::MessageType type, uint8_t seq,
-                       const uint8_t* payload, size_t len) override;
     void AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size);
 
 protected:
@@ -75,17 +74,17 @@ protected:
     void UpdateTunerDisplay();
     void EnterSettingsMode();
     void ExitSettingsMode();
-    // The settings (settings_): applied to the tuner, metronome, bypass
-    // relay, cab sim and expression input; read from flash at startup
-    void ApplySettings();
+    // The settings (settings_) are applied by ApplySettings() (below) to the
+    // tuner, metronome, bypass relay, cab sim and expression input; read
+    // from flash at startup
     void LoadSettings();
     // Settings written at a quiet moment: the last sound, changes from the app
     void ServiceSettingsWrite();
 
     // Sounds (docs/design/sounds.md)
-    // Selects a sound: its chain if that differs from the current one, then
-    // its values, the tempo carrying over unless it is marked to use its own
-    void SelectSound(size_t index);
+    // SelectSound() (below) selects a sound: its chain if that differs from
+    // the current one, then its values, the tempo carrying over unless it is
+    // marked to use its own
     // Makes an effect current, passing audio through dry while it switches
     void SwitchToEffect(size_t index);
     // Redraws the title, the parameter rows, the menu row and the status
@@ -126,26 +125,18 @@ protected:
     void ArmKnobPickup();
     void ArmKnobPickupFor(const EffectParameter* param);
 
-    // Control app: state, change notifications and edits
-    static constexpr size_t kStateSize = 5;
-    void WriteState(uint8_t* out) const;
-    void ServiceAppSync();
-    bool HandleSetParameter(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
-    void ReplyState(link::Link& link, uint8_t seq);
-    // Protocol version 6: the sound list
-    void HandleGetSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
-    void HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
-    void HandleSaveSound(link::Link& link, uint8_t seq, size_t len);
-    // Protocol version 7: the configuration
-    void HandleGetConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
-    // Protocol version 8: limits and costs
-    void HandleGetLimits(link::Link& link, uint8_t seq, size_t len);
-    void HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
-    // Settings in the control app (protocol version 11)
-    void HandleGetSettings(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
-    void HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
-    void SendSettings(link::Link& link, uint8_t seq);
-    void HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    // PedalControl: what the control app's messages need from the pedal
+    uint8_t ModeCode() const override;
+    bool Bypassed() const override { return bypassMode_; }
+    bool MetronomeOn() const override { return metronomeEnabled_; }
+    bool VolumeMode() const override { return volumeMode_; }
+    Effect* CurrentEffect() const override { return currentEffect_; }
+    size_t CurrentEffectIndex() const override { return currentEffectIndex_; }
+    void SelectSound(size_t index) override;
+    void SetBypass(bool bypassed) override;
+    void ApplySettings() override;
+    void OnAppEdit(EffectParameter* param, bool inner) override;
+    void HoldDry(bool dry) override { switchingEffect_ = dry; }
 
     // Timing of Update() and the audio callback, logged at debug level
     void ResetTiming();
@@ -168,6 +159,8 @@ protected:
     std::vector<Effect*>& effects_ = builder_.Effects();
     // The sound list, which sound plays, the sound menu
     SoundList soundList_{hardware, store_, builder_.Effects()};
+    // The control app's messages and notifications
+    AppLink appLink_{hardware, *this, store_, builder_, soundList_, settings_};
 
     // Metronome mode (0 = Bass, 1 = Snare, 2 = High, 3 = Click)
     int metronomeMode_ = 0;
@@ -197,8 +190,6 @@ protected:
 
     // The sound list (docs/design/sounds.md)
     float lastTempoBpm_ = 0.0f;      // The tempo that carries over; 0 until one is known
-    uint16_t soundReadVersion_ = 0;  // The version encoded for GET_SOUNDS; 0 for none
-    size_t soundReadSize_ = 0;
 
 
     // Parameter select/edit state (PLAY mode)
@@ -209,12 +200,6 @@ protected:
     static constexpr int kPickupKnobs = KNOB_EXP_IDX;
     KnobPickup knobPickup_[kPickupKnobs];
 
-    // Control app synchronisation (ServiceAppSync)
-    static constexpr uint32_t kSyncIntervalMs = 33;
-    bool subscribed_ = false;
-    uint32_t lastSyncMs_ = 0;
-    uint8_t lastState_[kStateSize] = {};
-    describe::ValueTracker valueTracker_;
 
     // Display rows an effect asks to redraw during Update() are drawn after
     // it returns, so Update() itself does no display work
@@ -232,12 +217,6 @@ protected:
     volatile uint32_t callbackMaxTicks_ = 0;
     volatile uint32_t blockSize_ = 0;
 
-    uint16_t configReadVersion_ = 0;  // The sound list version GET_CONFIGURATION encoded; 0 for none
-    size_t configReadSize_ = 0;
-    // After PUT_CONFIGURATION: restart once the reply has gone
-    bool restartPending_ = false;
-    uint32_t restartRequestedMs_ = 0;
-    static constexpr uint32_t kRestartDelayMs = 500;
 };
 
 } // namespace perspective
