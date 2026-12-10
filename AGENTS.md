@@ -46,6 +46,7 @@ For code changes, build both variants when shared code changes, and report exact
 | --- | --- |
 | Startup, modes, audio routing, controls | `application.cpp`, `perspective.h/.cpp` |
 | Persistence: what is stored where | `pedal/pedalstore.h/.cpp`, `core/storage/` |
+| Settings: values, the settings menu, calibration, when they are written | `pedal/pedalsettings.h/.cpp`, `globalsettings.h/.cpp` |
 | Hardware, pins, display, input polling | `hardware.h/.cpp`, `hardware_pins.h`, `controls.h` |
 | Events, knobs, switches, encoders | `ui/` |
 | Effect contracts, registration, composition | `effects/effect.*`, `effects/effectfactory.h`, `effects/primitivefactory.*`, `effects/compoundeffect.*` |

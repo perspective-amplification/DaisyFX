@@ -42,74 +42,6 @@ static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer
 Perspective::Perspective() 
     : currentEffect_(nullptr) {
     g_perspective = this;
-
-    // Create settings parameters (unified model)
-    // Tuning reference (matches TunerEffect)
-    auto* tuningRef = new ValueParameter("E1 Tuner Ref", 420.0f, 460.0f, 440.0f, 2);
-    tuningRef->BindEncoder(ENCODER_1_IDX, 0.5f);
-    settingsParameters_.push_back(tuningRef);
-
-    // Metronome volume (log taper)
-    auto* metVol = new ValueParameter("K1 Met Vol", 0.0f, 1.0f, 0.7f, 0);
-    metVol->BindPotentiometer(KNOB_1_IDX, PotCurve::LOG);
-    settingsParameters_.push_back(metVol);
-
-    // Metronome mode (knob 2)
-    static const char* kMetronomeModes[] = {"Bass", "Snare", "High", "Click"};
-    auto* modeParam = new EnumParameter("K2 Met Mode", kMetronomeModes, 4, 0, 1);
-    modeParam->BindPotentiometer(KNOB_2_IDX);
-    settingsParameters_.push_back(modeParam);
-
-    // Bypass type (encoder 2)
-    static const char* kBypassTypeLabels[] = {"Pass", "True"};
-    auto* bypassParam = new EnumParameter("E2 Bypass", kBypassTypeLabels, 2, 0, 3);
-    bypassParam->BindEncoder(ENCODER_2_IDX);
-    settingsParameters_.push_back(bypassParam);
-
-#if defined(PERSPECTIVE_PLATFORM_AMP)
-    // Cab sim controls. The cab is permanently in circuit on channel 2, so
-    // these are global settings rather than per-effect parameters. Low cut and
-    // cone resonance are left at the cab's own defaults; these three are the
-    // ones worth reaching for when matching a desk or a power amp.
-    auto* cabRoll = new ValueParameter("K3 Cab Roll", 2500.0f, 7000.0f, 4200.0f, 4);
-    cabRoll->BindPotentiometer(KNOB_3_IDX, PotCurve::LOG);
-    settingsParameters_.push_back(cabRoll);
-
-    auto* cabPres = new ValueParameter("K4 Cab Pres", -6.0f, 9.0f, 4.0f, 5);
-    cabPres->BindPotentiometer(KNOB_4_IDX, PotCurve::LIN);
-    settingsParameters_.push_back(cabPres);
-
-    auto* cabVol = new ValueParameter("K5 Cab Vol", -12.0f, 12.0f, 0.0f, 6);
-    cabVol->BindPotentiometer(KNOB_5_IDX, PotCurve::LIN);
-    settingsParameters_.push_back(cabVol);
-#endif
-
-    // Stable IDs, saved with the values (settings::kId...): the menu's
-    // settings above are their kSettingsParam indices. Never renumber one; a
-    // new setting takes the next.
-    for (size_t i = 0; i < settingsParameters_.size(); i++) settingsParameters_[i]->SetId(static_cast<uint8_t>(i));
-
-    // Start on the first sound or the last one used (encoder 1's push)
-    static const char* kStartOnLabels[] = {"First", "Last"};
-    startOnParam_ = new EnumParameter("E1 Btn Start", kStartOnLabels, 2, 0,
-                                      static_cast<int>(settingsParameters_.size()));
-    startOnParam_->BindButton(ENCODER_1_BUTTON_IDX);
-    startOnParam_->SetId(settings::kIdStartOn);
-    settingsParameters_.push_back(startOnParam_);
-
-    // The sound to start on: kept with the settings, not shown or set
-    lastSoundParam_ = new IntegerParameter("Last Sound", 0, static_cast<int>(config::kMaxSounds) - 1, 0, -1);
-    lastSoundParam_->SetInternal(true);
-    lastSoundParam_->SetId(settings::kIdLastSound);
-    settingsParameters_.push_back(lastSoundParam_);
-
-    // Expression pedal calibration: set by a sweep in the menu or by the app
-    expHeelParam_ = new ValueParameter("Exp Heel", 0.0f, 1.0f, settings::kDefaultExpHeel, -1);
-    expHeelParam_->SetId(settings::kIdExpHeel);
-    settingsParameters_.push_back(expHeelParam_);
-    expToeParam_ = new ValueParameter("Exp Toe", 0.0f, 1.0f, settings::kDefaultExpToe, -1);
-    expToeParam_->SetId(settings::kIdExpToe);
-    settingsParameters_.push_back(expToeParam_);
 }
 
 Perspective::~Perspective() {
@@ -137,11 +69,8 @@ void Perspective::Init() {
     // The first sound, or the last one used if the settings say so and it
     // is still in the list
     size_t first = 0;
-    if (StartOnLast()) {
-        size_t last = static_cast<size_t>(lastSoundParam_->GetValue());
-        if (last < sounds_.size()) first = last;
-    }
-    trackedSound_ = first;
+    if (settings_.StartOnLast() && settings_.LastSound() < sounds_.size()) first = settings_.LastSound();
+    settings_.NoteStartSound(first);
     SelectSound(first);
 
     // Effect messages from the control app, handled in Exec() via ServiceLink()
@@ -191,7 +120,7 @@ void Perspective::Exec() {
         if (volumeMode_) {
             UpdateVolumeLevel();
         }
-        ServiceCalibration();
+        if (mode_ == PerspectiveMode::SETTINGS) settings_.ServiceCalibration(System::GetNow());
         ServiceSettingsWrite();
 
         // Control link: runs in every mode, including the tuner.
@@ -277,10 +206,7 @@ void Perspective::ServiceAppSync() {
     lastSyncMs_ = now;
 
     // Settings changed on the pedal (the menu, a sweep)
-    if (settingsChanged_) {
-        settingsChanged_ = false;
-        SendSettings(link, 0);
-    }
+    if (settings_.TakeChanged()) SendSettings(link, 0);
 
     uint8_t state[kStateSize];
     WriteState(state);
@@ -681,33 +607,14 @@ void Perspective::RegisterEventListeners() {
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::SETTINGS) return;
-            for (size_t i = 0; i < settingsParameters_.size(); i++) {
-                EffectParameter* param = settingsParameters_[i];
-                if (param && param->GetIndex() == event.controlIndex && param->GetControlBinding() == ControlBinding::ENCODER) {
-                    if (event.value > 0) {
-                        param->Increment(event.value);
-                    } else if (event.value < 0) {
-                        param->Decrement(-event.value);
-                    }
-                    UpdateParameterDisplay(param, param->GetDisplayIndex() + 1);
-                    break;
-                }
-            }
+            settings_.OnEncoder(event.controlIndex, static_cast<int>(event.value));
         },
         UIEventType::ENCODER_CHANGED
     );
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::SETTINGS) return;
-            for (size_t i = 0; i < settingsParameters_.size(); i++) {
-                EffectParameter* param = settingsParameters_[i];
-                if (param && param->GetIndex() == event.controlIndex && param->GetControlBinding() == ControlBinding::POTENTIOMETER) {
-                    Knob* knob = static_cast<Knob*>(event.source);
-                    float normalizedValue = knob->Value();
-                    param->SetNormalizedValueWithCurve(normalizedValue);
-                    UpdateParameterDisplay(param, param->GetDisplayIndex() + 1);
-                }
-            }
+            settings_.OnKnob(event.controlIndex, static_cast<Knob*>(event.source)->Value());
         },
         UIEventType::KNOB_CHANGED
     );
@@ -717,12 +624,7 @@ void Perspective::RegisterEventListeners() {
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::SETTINGS) return;
-            if (event.controlIndex == ENCODER_1_BUTTON_IDX && startOnParam_) {
-                startOnParam_->OnButtonPress();
-                UpdateParameterDisplay(startOnParam_, startOnParam_->GetDisplayIndex() + 1);
-            } else if (event.controlIndex == ENCODER_2_BUTTON_IDX) {
-                ToggleCalibration();
-            }
+            settings_.OnButton(event.controlIndex);
         },
         UIEventType::BUTTON_RELEASED
     );
@@ -1533,12 +1435,7 @@ void Perspective::EnterTunerMode() {
 
     // A settings write waiting for a quiet moment goes now: the tuner mutes
     // the output, so the audio is not passed through dry for it
-    if (settingsWrite_.Wanted() || (StartOnLast() && currentSound_ != static_cast<size_t>(lastSoundParam_->GetValue()))) {
-        settingsWrite_.Cancel();
-        if (StartOnLast()) lastSoundParam_->SetValue(static_cast<float>(currentSound_));
-        trackedSound_ = currentSound_;
-        WriteSettings(false);
-    }
+    settings_.WriteBeforeTuner(currentSound_);
 
     // Init direct-poll state for exit detection
     tunerSw1ReleasedOnce_ = false;
@@ -1559,197 +1456,46 @@ void Perspective::ExitTunerMode() {
 
 void Perspective::EnterSettingsMode() {
     mode_ = PerspectiveMode::SETTINGS;
-
-    // Sync bypass type parameter to current runtime state before showing it
-    if (settingsParameters_.size() > kSettingsParamBypassType) {
-        settingsParameters_[kSettingsParamBypassType]->SetValue(
-            bypassType_ == BypassType::TRUE_BYPASS ? 1.0f : 0.0f);
-    }
-
-    settingsAtEntry_.clear();
-    for (EffectParameter* param : settingsParameters_) settingsAtEntry_.push_back(param->GetValue());
-
-    calibrating_ = false;
-    hardware.ClearDisplay();
-    ShowSettingsTitle();
-    // Show all settings parameters
-    for (size_t i = 0; i < settingsParameters_.size(); i++) {
-        EffectParameter* param = settingsParameters_[i];
-        if (param && param->GetDisplayIndex() >= 0) {
-            UpdateParameterDisplay(param, param->GetDisplayIndex() + 1);
-        }
-    }
+    // Show the bypass type the pedal is using
+    settings_.SetTrueBypass(bypassType_ == BypassType::TRUE_BYPASS);
+    settings_.OpenMenu();
 }
 
 void Perspective::ExitSettingsMode() {
-    calibrating_ = false;  // A sweep not ended keeps the previous calibration
-    // Starting on the last sound: from the one playing now
-    if (StartOnLast()) lastSoundParam_->SetValue(static_cast<float>(currentSound_));
+    settings_.CloseMenu(currentSound_);
     ApplySettings();
-    if (SaveSettings()) {
-        settingsChanged_ = true;  // Tell a subscribed app
-        settingsWrite_.Cancel();  // Written now, with anything the app set
-    }
-    trackedSound_ = currentSound_;
+    settings_.SaveMenuChanges(currentSound_);
     mode_ = PerspectiveMode::PLAY;
     ShowSound();
 }
 
-bool Perspective::StartOnLast() const {
-    return startOnParam_ && lastSoundParam_ && startOnParam_->GetValue() >= 0.5f;
-}
-
-void Perspective::ShowSettingsTitle(const char* note) {
-    char text[24];
-    if (note) {
-        std::snprintf(text, sizeof(text), "%s", note);
-    } else {
-        std::snprintf(text, sizeof(text), "Exp %d-%d%%",
-                      static_cast<int>(expHeelParam_->GetValue() * 100.0f + 0.5f),
-                      static_cast<int>(expToeParam_->GetValue() * 100.0f + 0.5f));
-    }
-    hardware.SetParameterDisplay(0, "Settings", text);
-}
-
-void Perspective::ToggleCalibration() {
-    if (!calibrating_) {
-        calibrating_ = true;
-        expSweep_.Reset();
-        lastCalibrationDisplayMs_ = 0;
-        hardware.SetParameterDisplay(0, "Sweep pedal", "");
-        return;
-    }
-    calibrating_ = false;
-    float heel = 0.0f;
-    float toe = 1.0f;
-    if (!expSweep_.Result(heel, toe)) {
-        logging::Warn("Settings: expression sweep %.2f-%.2f too short; calibration kept",
-                      static_cast<double>(expSweep_.Low()), static_cast<double>(expSweep_.High()));
-        ShowSettingsTitle("Sweep too short");
-        return;
-    }
-    expHeelParam_->SetValue(heel);
-    expToeParam_->SetValue(toe);
-    ApplyExpressionCalibration();
-    logging::Info("Settings: expression pedal %.2f-%.2f", static_cast<double>(heel), static_cast<double>(toe));
-    ShowSettingsTitle();
-}
-
-void Perspective::ServiceCalibration() {
-    if (!calibrating_ || mode_ != PerspectiveMode::SETTINGS) return;
-    Knob* exp = hardware.GetKnob(KNOB_EXP_IDX);
-    if (!exp) return;
-    expSweep_.Add(exp->RawValue());  // Smoothed, before calibration
-    uint32_t now = System::GetNow();
-    if (now - lastCalibrationDisplayMs_ < 100) return;
-    lastCalibrationDisplayMs_ = now;
-    char text[16];
-    std::snprintf(text, sizeof(text), "%d-%d%%", static_cast<int>(expSweep_.Low() * 100.0f + 0.5f),
-                  static_cast<int>(expSweep_.High() * 100.0f + 0.5f));
-    hardware.SetParameterDisplay(0, "Sweep pedal", text);
-}
-
-void Perspective::ApplyExpressionCalibration() {
-    float heel = expHeelParam_->GetValue();
-    float toe = expToeParam_->GetValue();
-    if (!settings::ExpRangeUsable(heel, toe)) {
-        heel = settings::kDefaultExpHeel;
-        toe = settings::kDefaultExpToe;
-    }
-    Knob* exp = hardware.GetKnob(KNOB_EXP_IDX);
-    if (!exp) return;
-    exp->SetOffset(heel);
-    exp->SetScale(1.0f / (toe - heel));
-}
-
 void Perspective::ServiceSettingsWrite() {
-    uint32_t now = System::GetNow();
+    // The loudest sample since the last call: the callback keeps it
     float peak = audioPeak_;
     audioPeak_ = 0.0f;
-    settingsWrite_.Listen(now, peak);
-    if (mode_ != PerspectiveMode::PLAY) return;  // The menu writes on leaving; the tuner on entering
-    // Starting on the last sound: write it once the pedal stays on another
-    if (StartOnLast() && currentSound_ != static_cast<size_t>(lastSoundParam_->GetValue()) &&
-        trackedSound_ != currentSound_) {
-        trackedSound_ = currentSound_;
-        settingsWrite_.Want(now + kLastSoundDelayMs);
-    }
-    if (!settingsWrite_.Ready(now)) return;
-    if (StartOnLast()) lastSoundParam_->SetValue(static_cast<float>(currentSound_));
-    WriteSettings(true);
+    settings_.ServiceWrite(System::GetNow(), peak, mode_ == PerspectiveMode::PLAY, currentSound_);
 }
 
 void Perspective::ApplySettings() {
-    // Tuning reference
-    if (settingsParameters_.size() > kSettingsParamTuningReference) {
-        float ref = settingsParameters_[kSettingsParamTuningReference]->GetValue();
-        if (tunerEffect_ && tunerEffect_->GetParameterCount() > 0) {
-            tunerEffect_->GetParameter(0)->SetValue(ref);
-            tunerEffect_->Update();
-        }
+    if (tunerEffect_ && tunerEffect_->GetParameterCount() > 0) {
+        tunerEffect_->GetParameter(0)->SetValue(settings_.TuningReference());
+        tunerEffect_->Update();
     }
-    // Metronome level
-    if (settingsParameters_.size() > kSettingsParamMetronomeLevel) {
-        metronomeLevel_ = settingsParameters_[kSettingsParamMetronomeLevel]->GetValue();
-        if (currentEffect_) {
-            currentEffect_->SetMetronomeLevel(metronomeLevel_);
-        }
-    }
-    // Metronome mode
-    if (settingsParameters_.size() > kSettingsParamMetronomeMode) {
-        auto* modeParam = static_cast<EnumParameter*>(settingsParameters_[kSettingsParamMetronomeMode]);
-        metronomeMode_ = modeParam->GetSelectedIndex();
-    }
-    // Bypass type
-    if (settingsParameters_.size() > kSettingsParamBypassType) {
-        auto* bypassParam = static_cast<EnumParameter*>(settingsParameters_[kSettingsParamBypassType]);
-        int val = bypassParam->GetSelectedIndex();
-        bypassType_ = (val == 1) ? BypassType::TRUE_BYPASS : BypassType::PASSTHROUGH;
-        // Re-apply relay state with new bypass type
-        if (bypassMode_ && bypassType_ == BypassType::TRUE_BYPASS) {
-            hardware.SetTrueBypass(true);
-        } else {
-            hardware.SetTrueBypass(false);
-        }
-    }
+    metronomeLevel_ = settings_.MetronomeLevel();
+    if (currentEffect_) currentEffect_->SetMetronomeLevel(metronomeLevel_);
+    metronomeMode_ = settings_.MetronomeMode();
+    bypassType_ = settings_.TrueBypass() ? BypassType::TRUE_BYPASS : BypassType::PASSTHROUGH;
+    // Re-apply the relay with the new bypass type
+    hardware.SetTrueBypass(bypassMode_ && bypassType_ == BypassType::TRUE_BYPASS);
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     ApplyCabSettings();
 #endif
-    ApplyExpressionCalibration();
+    settings_.ApplyExpressionCalibration();
 }
 
 void Perspective::LoadSettings() {
-    switch (store_.LoadSettings(settingsParameters_)) {
-        case PedalStore::LoadResult::Loaded:
-            logging::Info("Settings: loaded");
-            break;
-        case PedalStore::LoadResult::Unreadable:
-            logging::Warn("Settings: the stored record is not one this firmware reads; using the defaults");
-            break;
-        case PedalStore::LoadResult::Absent:
-            break;
-    }
-    ApplySettings();  // The defaults if none are stored, as before
-}
-
-bool Perspective::SaveSettings() {
-    bool changed = settingsAtEntry_.size() != settingsParameters_.size();
-    for (size_t i = 0; !changed && i < settingsParameters_.size(); i++) {
-        changed = settingsParameters_[i]->GetValue() != settingsAtEntry_[i];
-    }
-    if (!changed) return false;
-    WriteSettings(true);
-    return true;
-}
-
-bool Perspective::WriteSettings(bool dry) {
-    bool saved = store_.SaveSettings(settingsParameters_, dry);
-    if (saved) {
-        logging::Info("Settings: saved");
-    } else {
-        logging::Error("Settings: saving failed; they apply until the pedal restarts");
-    }
-    return saved;
+    settings_.Load();
+    ApplySettings();  // The defaults if none are stored
 }
 
 #if defined(PERSPECTIVE_PLATFORM_AMP)
@@ -1757,12 +1503,11 @@ bool Perspective::WriteSettings(bool dry) {
 // leaving settings mode.
 void Perspective::ApplyCabSettings() {
     if (!cabSimEffect_ || cabSimEffect_->GetParameterCount() < 5) return;
-    if (settingsParameters_.size() <= static_cast<size_t>(kSettingsParamCabLevel)) return;
 
     // CabSimEffect params: [0]=Low Cut, [1]=Reso, [2]=Presence, [3]=Rolloff, [4]=Level
-    cabSimEffect_->GetParameter(3)->SetValue(settingsParameters_[kSettingsParamCabRolloff]->GetValue());
-    cabSimEffect_->GetParameter(2)->SetValue(settingsParameters_[kSettingsParamCabPresence]->GetValue());
-    cabSimEffect_->GetParameter(4)->SetValue(settingsParameters_[kSettingsParamCabLevel]->GetValue());
+    cabSimEffect_->GetParameter(3)->SetValue(settings_.CabRolloff());
+    cabSimEffect_->GetParameter(2)->SetValue(settings_.CabPresence());
+    cabSimEffect_->GetParameter(4)->SetValue(settings_.CabLevel());
     // The cab sim always runs on channel 2: hold the audio callback off while
     // it updates, as UpdateCurrentEffect() does
     ScopedIrqBlocker holdAudio;
@@ -2336,14 +2081,14 @@ void Perspective::HandleGetLimits(link::Link& link, uint8_t seq, size_t len) {
 
 void Perspective::SendSettings(link::Link& link, uint8_t seq) {
     static uint8_t reply[link::kMaxPayload];
-    size_t n = describe::WriteSettings(settingsParameters_, 0, reply, sizeof(reply));
+    size_t n = describe::WriteSettings(settings_.List(), 0, reply, sizeof(reply));
     if (n > 0) link.Send(link::MessageType::Settings, seq, reply, n);
 }
 
 void Perspective::HandleGetSettings(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
     constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetSettings);
     static uint8_t reply[link::kMaxPayload];
-    size_t n = len == 1 ? describe::WriteSettings(settingsParameters_, payload[0], reply, sizeof(reply)) : 0;
+    size_t n = len == 1 ? describe::WriteSettings(settings_.List(), payload[0], reply, sizeof(reply)) : 0;
     if (n == 0) {
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
@@ -2357,7 +2102,7 @@ void Perspective::HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t*
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
     }
-    EffectParameter* param = settings::Find(settingsParameters_, payload[0]);
+    EffectParameter* param = settings_.Find(payload[0]);
     float value;
     std::memcpy(&value, payload + 1, sizeof(value));
     if (!param || param->IsInternal() || !std::isfinite(value)) {
@@ -2369,25 +2114,13 @@ void Perspective::HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t*
         link.SendError(link::ErrorCode::BadState, type, seq);
         return;
     }
-    if (param->GetKind() == ParameterKind::ENUM || param->GetKind() == ParameterKind::INTEGER) {
-        value = std::round(value);
+    // Heel and toe too close are refused
+    if (!settings_.SetFromApp(param, value, System::GetNow())) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
     }
-    if (value < param->GetMin()) value = param->GetMin();
-    if (value > param->GetMax()) value = param->GetMax();
-    // Heel and toe must leave a usable sweep between them
-    if (param == expHeelParam_ || param == expToeParam_) {
-        float heel = param == expHeelParam_ ? value : expHeelParam_->GetValue();
-        float toe = param == expToeParam_ ? value : expToeParam_->GetValue();
-        if (!settings::ExpRangeUsable(heel, toe)) {
-            link.SendError(link::ErrorCode::BadPayload, type, seq);
-            return;
-        }
-    }
-    param->SetValue(value);
     ApplySettings();
-    // Written once the app has stopped changing settings, at a quiet moment
-    settingsWrite_.Want(System::GetNow() + kAppSettingsDelayMs);
-    settingsChanged_ = false;  // The reply tells the app
+    settings_.ClearChanged();  // The reply tells the app
     SendSettings(link, seq);
 }
 
