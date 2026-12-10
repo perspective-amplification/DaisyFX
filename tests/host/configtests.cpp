@@ -23,6 +23,9 @@
 #include "effects/effectfactory.h"
 #include "effects/instancepool.h"
 #include "effects/primitivefactory.h"
+#include "effects/blockeffect.h"
+#include "core/chain/chain.h"
+#include <algorithm>
 #include "configlimits.h"
 #include "effects/tempoeffect.h"
 #include "preset.h"
@@ -562,6 +565,110 @@ void TestLimits() {
     CHECK(buf[2] == 42 && buf[3] == 6 && n == 4 + 6 * 12);
 }
 
+// The same effect more than once in a chain: three delays in parallel, each
+// with its own buffers, its own parameters and its own echo, built from a
+// record as the pedal builds a configuration's chains
+void TestThreeDelays() {
+    chain::Spec s;
+    std::snprintf(s.key, sizeof(s.key), "three_delays");
+    std::snprintf(s.name, sizeof(s.name), "Three Delays");
+    s.nodes.resize(4);
+    s.nodes[0].kind = chain::NodeKind::Parallel;
+    for (uint8_t n = 1; n <= 3; n++) {
+        s.nodes[n].kind = chain::NodeKind::Effect;
+        s.nodes[n].parent = 0;
+        std::snprintf(s.nodes[n].key, sizeof(s.nodes[n].key), "delay");
+        s.fixed.push_back({n, 0, 1.0f});  // Mix: all wet
+        s.fixed.push_back({n, 1, 0.0f});  // Feedback: one echo each
+        s.fixed.push_back({0, static_cast<uint8_t>(BlockEffect::kBranchWetOnlyId + n - 1), 1.0f});
+        chain::Control time;
+        time.id = static_cast<uint8_t>(n - 1);
+        time.min = 10.0f;
+        time.max = 2000.0f;
+        time.def = 500.0f;
+        std::snprintf(time.name, sizeof(time.name), "Time %u", static_cast<unsigned>(n));
+        s.controls.push_back(time);
+        chain::Mapping m;
+        m.control = time.id;
+        m.node = n;
+        m.id = 3;  // The delay's Time
+        s.mappings.push_back(m);
+    }
+    s.fixed.push_back({0, BlockEffect::kDryLevelId, 0.0f});
+    std::vector<uint8_t> record(4096);
+    record.resize(chain::Encode(s, record.data(), record.size()));
+    CHECK(!record.empty());
+
+    size_t perDelay = 0;
+    {
+        size_t before = ExternalBytesClaimed();
+        Effect* one = CreatePrimitiveEffect("delay");
+        one->Init(48000.0f);
+        perDelay = ExternalBytesClaimed() - before;
+        delete one;
+    }
+    size_t before = ExternalBytesClaimed();
+    ChainEffect* chain = CreateChain(record.data(), record.size());
+    CHECK(chain != nullptr);
+    if (!chain) return;
+    chain->Init(48000.0f);
+    CHECK(chain->IsValid());
+    CHECK(perDelay > 0 && ExternalBytesClaimed() - before == 3 * perDelay);  // Three sets of buffers
+
+    // Each time control sets its own delay
+    const float times[] = {10.0f, 20.0f, 30.0f};
+    for (uint8_t n = 0; n < 3; n++) chain->FindParameterById(n)->SetValue(times[n]);
+    chain->Update();
+    for (uint8_t n = 1; n <= 3; n++) {
+        Effect* d = chain->GetNode(n);
+        CHECK(d && std::strcmp(d->GetTypeKey(), "delay") == 0);
+        CHECK(d->FindParameterById(3)->GetValue() == times[n - 1]);
+        CHECK(d->FindParameterById(0)->GetValue() == 1.0f && d->FindParameterById(1)->GetValue() == 0.0f);
+    }
+    CHECK(chain->GetNode(1) != chain->GetNode(2) && chain->GetNode(2) != chain->GetNode(3));
+
+    // An impulse comes out three times, at 10, 20 and 30 ms. A second of
+    // silence first lets any smoothing of the delay times settle.
+    chain->OnSelected();
+    std::vector<float> in(48), out(48), heard;
+    for (int b = 0; b < 1000; b++) chain->Process(in.data(), out.data(), in.size());
+    for (int b = 0; b < 40; b++) {
+        std::fill(in.begin(), in.end(), 0.0f);
+        if (b == 0) in[0] = 1.0f;
+        chain->Process(in.data(), out.data(), in.size());
+        heard.insert(heard.end(), out.begin(), out.end());
+    }
+    float loudest = 0.0f;
+    for (float v : heard) loudest = std::fmax(loudest, std::fabs(v));
+    std::vector<size_t> echoes;
+    for (size_t i = 1; i + 1 < heard.size(); i++) {
+        float v = std::fabs(heard[i]);
+        if (v > 0.3f * loudest && v >= std::fabs(heard[i - 1]) && v > std::fabs(heard[i + 1])) echoes.push_back(i);
+    }
+    CHECK(loudest > 0.1f);
+    CHECK(echoes.size() == 3);
+    const size_t expected[] = {480, 960, 1440};
+    for (size_t e = 0; e < echoes.size() && e < 3; e++) {
+        CHECK(echoes[e] + 2 >= expected[e] && echoes[e] <= expected[e] + 2);
+    }
+    if (echoes.size() != 3) {
+        std::printf("  echoes at");
+        for (size_t e : echoes) std::printf(" %u", static_cast<unsigned>(e));
+        std::printf(" (loudest %.3f)\n", static_cast<double>(loudest));
+    }
+
+    // A sound keeps each delay's time apart
+    config::Sound sound;
+    CaptureSound(chain, sound);
+    for (uint8_t n = 0; n < 3; n++) chain->FindParameterById(n)->SetValue(500.0f);
+    ApplySound(sound, chain);
+    chain->Update();
+    for (uint8_t n = 1; n <= 3; n++) CHECK(chain->GetNode(n)->FindParameterById(3)->GetValue() == times[n - 1]);
+
+    delete chain;
+    CHECK(ExternalBytesClaimed() == before);
+}
+
 void TestDecodeRefuses() {
     config::Configuration base;
     config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), base);
@@ -639,6 +746,7 @@ int main() {
     TestConfigurationFits();
     TestWritePage();
     TestLimits();
+    TestThreeDelays();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
