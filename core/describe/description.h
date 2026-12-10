@@ -67,6 +67,12 @@ bool IsChain(const Effect* effect);
 size_t WriteValues(Effect* effect, uint8_t effectIndex, uint16_t start,
                    uint8_t* buf, size_t cap);
 
+// SETTINGS payload: the pedal's settings from start, as parameter records
+// of node 0 (internal ones left out): total u8, start u8, count u8, then the
+// records. 0 if start is past the end.
+size_t WriteSettings(const std::vector<EffectParameter*>& settings, uint8_t start,
+                     uint8_t* buf, size_t cap);
+
 // Finds a node's parameter by ID. Returns nullptr if the node or ID does not
 // exist.
 EffectParameter* FindParameter(Effect* effect, uint8_t node, uint8_t id);

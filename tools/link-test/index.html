@@ -148,6 +148,15 @@
   <div id="limitsOut"></div>
 </fieldset>
 
+<fieldset>
+  <legend>Settings</legend>
+  <div class="row">
+    <button id="settingsShow" disabled>Show settings</button>
+    <span id="settingsNote"></span>
+  </div>
+  <div id="settingsOut"></div>
+</fieldset>
+
 <div id="log"></div>
 
 <script>
@@ -155,16 +164,16 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 10;
+const PROTOCOL_VERSION = 11;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
-  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18,
-  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25,
+  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18, GET_SETTINGS: 0x19,
+  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25, SET_SETTING: 0x26,
   GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32, PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A,
   PRESET: 0xA0, ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -280,6 +289,10 @@ function handleFrame(frame) {
   // Notifications after SUBSCRIBE; requests never use sequence number 0
   if (frame.seq === 0 && (frame.type === T.STATE || frame.type === T.VALUES_CHANGED)) {
     onNotification(frame);
+    return;
+  }
+  if (frame.seq === 0 && frame.type === T.SETTINGS) {
+    onSettingsChanged();
     return;
   }
   const waiter = pending.get(frame.seq);
@@ -411,7 +424,7 @@ function setConnected(on) {
   document.getElementById("level").disabled = !on;
   for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("liveOn").disabled = !on;
-  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload", "limitsShow"]) {
+  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload", "limitsShow", "settingsShow"]) {
     document.getElementById(id).disabled = !on;
   }
   if (!on) stopLive();
@@ -666,6 +679,16 @@ async function listEffects() {
   return effects;
 }
 
+// A parameter record's fields, after its tag and length
+function readParamRecord(r) {
+  const p = { node: r.u8(), id: r.u8(), kind: r.u8(), flags: r.u8(), display: r.u8(), binding: r.u8(),
+              control: r.u8(), macro: r.u8(), min: r.f32(), max: r.f32(), def: r.f32(), value: r.f32(),
+              step: r.f32(), plain: r.str(), name: r.str() };
+  if (p.kind === 1) { p.options = []; for (let n = r.u8(); n > 0; n--) p.options.push(r.str()); }
+  if (p.kind === 2) p.toggle = r.u8();
+  return p;
+}
+
 // Pages through a description; returns its node and parameter records
 async function describeEffect(index) {
   const nodes = [], params = [];
@@ -682,12 +705,7 @@ async function describeEffect(index) {
       if (tag === 1) {
         nodes.push({ index: r.u8(), parent: r.u8(), routing: r.u8(), schema: r.u16(), key: r.str(), name: r.str() });
       } else if (tag === 2) {
-        const p = { node: r.u8(), id: r.u8(), kind: r.u8(), flags: r.u8(), display: r.u8(), binding: r.u8(),
-                    control: r.u8(), macro: r.u8(), min: r.f32(), max: r.f32(), def: r.f32(), value: r.f32(),
-                    step: r.f32(), plain: r.str(), name: r.str() };
-        if (p.kind === 1) { p.options = []; for (let n = r.u8(); n > 0; n--) p.options.push(r.str()); }
-        if (p.kind === 2) p.toggle = r.u8();
-        params.push(p);
+        params.push(readParamRecord(r));
       }
       // An unknown tag is skipped whole
       if (r.pos > end) throw new Error(`record ${start + i} is longer than its length`);
@@ -1233,6 +1251,100 @@ $("limitsShow").onclick = async () => {
     ];
     limitsOut.textContent = lines.join("\n");
   } catch (err) { limitsOut.textContent = `Failed: ${err.message}`; }
+};
+
+// ---- Settings (protocol version 11) ----------------------------------------
+//
+// GET_SETTINGS reads the pedal's settings, in pages, as parameter records;
+// SET_SETTING sets one by its stable ID, applies it at once and stores it a
+// couple of seconds later at a quiet moment. The pedal sends SETTINGS
+// unprompted (sequence number 0, while subscribed) when they change on it.
+
+const settingsOut = document.getElementById("settingsOut");
+const settingsNote = document.getElementById("settingsNote");
+
+function readSettingsPage(payload, settings) {
+  const r = new PayloadReader(payload);
+  const total = r.u8(); r.u8();
+  for (let n = r.u8(); n > 0; n--) {
+    const tag = r.u8();
+    const end = r.pos + 1 + r.u8();
+    if (tag === 2) settings.push(readParamRecord(r));
+    r.pos = end;
+  }
+  return total;
+}
+
+async function readSettings() {
+  const settings = [];
+  let total = 0;
+  do {
+    const before = settings.length;
+    total = readSettingsPage((await request(T.GET_SETTINGS, Uint8Array.of(settings.length))).payload, settings);
+    if (settings.length === before) break;
+  } while (settings.length < total);
+  return settings;
+}
+
+function settingValueText(p) {
+  if (p.kind === 1) return p.options[Math.round(p.value)] ?? String(p.value);
+  return Number(p.value.toPrecision(4)).toString();
+}
+
+function showSettings(settings) {
+  settingsOut.textContent = "";
+  const table = document.createElement("table");
+  for (const p of settings) {
+    const row = table.insertRow();
+    row.insertCell().textContent = `#${p.id}`;
+    row.insertCell().textContent = p.plain || p.name;
+    const cell = row.insertCell();
+    let input;
+    if (p.kind === 1) {
+      input = document.createElement("select");
+      p.options.forEach((o, i) => input.add(new Option(o, i)));
+      input.value = String(Math.round(p.value));
+    } else {
+      input = document.createElement("input");
+      input.type = "number";
+      input.min = p.min; input.max = p.max;
+      input.step = p.kind === 3 ? 1 : "any";
+      input.value = Number(p.value.toPrecision(6));
+    }
+    cell.append(input);
+    row.insertCell().textContent = `${Number(p.min.toPrecision(4))}..${Number(p.max.toPrecision(4))}, default ${Number(p.def.toPrecision(4))}`;
+    input.onchange = async () => {
+      const payload = new Uint8Array(5);
+      payload[0] = p.id;
+      new DataView(payload.buffer).setFloat32(1, Number(input.value), true);
+      try {
+        const settings = [];
+        readSettingsPage((await request(T.SET_SETTING, payload)).payload, settings);
+        const now = await readSettings();
+        showSettings(now);
+        const set = now.find((q) => q.id === p.id);
+        settingsNote.textContent = `Set ${p.plain || p.name} to ${set ? settingValueText(set) : "?"}; stored at the next quiet moment`;
+      } catch (err) {
+        settingsNote.textContent = `Refused: ${err.message}`;
+        input.value = p.kind === 1 ? String(Math.round(p.value)) : Number(p.value.toPrecision(6));
+      }
+    };
+  }
+  settingsOut.append(table);
+}
+
+async function onSettingsChanged() {
+  try {
+    showSettings(await readSettings());
+    settingsNote.textContent = `Changed on the pedal at ${new Date().toLocaleTimeString()}`;
+  } catch (err) { settingsNote.textContent = `Failed: ${err.message}`; }
+}
+
+$("settingsShow").onclick = async () => {
+  try {
+    showSettings(await readSettings());
+    settingsNote.textContent = "";
+  } catch (err) { settingsOut.textContent = `Failed: ${err.message}`; }
 };
 
 // ---- Configuration: download and upload (protocol version 7) --------------

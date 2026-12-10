@@ -278,6 +278,35 @@ done:
     return w.pos;
 }
 
+size_t WriteSettings(const std::vector<EffectParameter*>& settings, uint8_t start,
+                     uint8_t* buf, size_t cap) {
+    size_t total = 0;
+    for (EffectParameter* p : settings) total += Listed(p) ? 1 : 0;
+    if (total > 0xFF || start > total) return 0;
+
+    Writer w{buf, cap};
+    w.U8(static_cast<uint8_t>(total));
+    w.U8(start);
+    size_t countPos = w.pos;
+    w.U8(0);
+    if (!w.ok) return 0;
+    uint8_t count = 0;
+    size_t record = 0;
+    for (EffectParameter* p : settings) {
+        if (!Listed(p) || record++ < start) continue;
+        size_t mark = w.pos;
+        WriteParameterRecord(w, 0, p);
+        if (!w.ok) {
+            if (count == 0) return 0;
+            w.pos = mark;
+            break;
+        }
+        ++count;
+    }
+    buf[countPos] = count;
+    return w.pos;
+}
+
 bool IsChain(const Effect* effect) {
     size_t size = 0;
     return effect && effect->GetChainRecord(size) && size > 0;

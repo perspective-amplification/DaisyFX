@@ -50,5 +50,53 @@ bool Apply(const uint8_t* buf, size_t len, const std::vector<EffectParameter*>& 
     return true;
 }
 
+EffectParameter* Find(const std::vector<EffectParameter*>& settings, uint8_t id) {
+    for (EffectParameter* p : settings) {
+        if (p && p->GetId() == id) return p;
+    }
+    return nullptr;
+}
+
+bool ExpRangeUsable(float heel, float toe) {
+    return std::isfinite(heel) && std::isfinite(toe) && heel >= 0.0f && toe <= 1.0f &&
+           toe - heel >= kMinExpSpan;
+}
+
+void ExpSweep::Add(float reading) {
+    if (!std::isfinite(reading)) return;
+    if (reading < lo_) lo_ = reading;
+    if (reading > hi_) hi_ = reading;
+}
+
+bool ExpSweep::Result(float& heel, float& toe) const {
+    float h = lo_ + kExpMargin;
+    float t = hi_ - kExpMargin;
+    if (hi_ < lo_ || !ExpRangeUsable(h, t)) return false;
+    heel = h;
+    toe = t;
+    return true;
+}
+
+void QuietWrite::Listen(uint32_t nowMs, float peak) {
+    if (peak >= kQuietLevel) {
+        quiet_ = false;
+    } else if (!quiet_) {
+        quiet_ = true;
+        quietSince_ = nowMs;
+    }
+}
+
+void QuietWrite::Want(uint32_t notBeforeMs) {
+    wanted_ = true;
+    notBefore_ = notBeforeMs;
+}
+
+bool QuietWrite::Ready(uint32_t nowMs) {
+    if (!wanted_ || static_cast<int32_t>(nowMs - notBefore_) < 0) return false;
+    if (!quiet_ || nowMs - quietSince_ < kQuietMs) return false;
+    wanted_ = false;
+    return true;
+}
+
 }  // namespace settings
 }  // namespace perspective

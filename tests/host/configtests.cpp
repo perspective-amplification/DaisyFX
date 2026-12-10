@@ -36,6 +36,8 @@
 #include <limits>
 #include "sounds.h"
 #include "core/link/pages.h"
+#include "core/describe/description.h"
+#include "core/link/protocol.h"
 
 using namespace perspective;
 
@@ -1129,6 +1131,117 @@ void TestDecodeRefuses() {
 
 } // namespace
 
+// Protocol version 11: settings by ID for the app, expression pedal
+// calibration and writes held for a quiet moment
+void TestSettingsLink() {
+    // The settings as the pedal makes them, with the four added in version 11
+    std::vector<EffectParameter*> list = MakeSettings(true);
+    auto* startOn = new EnumParameter("E1 Btn Start", {"First", "Last"}, 0, 7);
+    startOn->SetId(settings::kIdStartOn);
+    auto* last = new IntegerParameter("Last Sound", 0, 63, 0, -1);
+    last->SetInternal(true);
+    last->SetId(settings::kIdLastSound);
+    auto* heel = new ValueParameter("Exp Heel", 0.0f, 1.0f, settings::kDefaultExpHeel, -1);
+    heel->SetId(settings::kIdExpHeel);
+    auto* toe = new ValueParameter("Exp Toe", 0.0f, 1.0f, settings::kDefaultExpToe, -1);
+    toe->SetId(settings::kIdExpToe);
+    for (EffectParameter* p : {static_cast<EffectParameter*>(startOn), static_cast<EffectParameter*>(last),
+                               static_cast<EffectParameter*>(heel), static_cast<EffectParameter*>(toe)}) {
+        list.push_back(p);
+    }
+    CHECK(settings::Find(list, settings::kIdExpToe) == toe);
+    CHECK(settings::Find(list, settings::kIdCabLevel) == list[6]);
+    CHECK(settings::Find(list, 99) == nullptr);
+
+    // The record keeps them all, the internal one too; an older record
+    // leaves the new ones at their defaults
+    startOn->SetValue(1.0f);
+    last->SetValue(12.0f);
+    heel->SetValue(0.12f);
+    toe->SetValue(0.88f);
+    uint8_t record[128];
+    size_t len = settings::Encode(list, record, sizeof(record));
+    CHECK(len == 2 + 11 * 5);
+    std::vector<EffectParameter*> back = MakeSettings(true);
+    auto* last2 = new IntegerParameter("Last Sound", 0, 63, 0, -1);
+    last2->SetId(settings::kIdLastSound);
+    back.push_back(last2);
+    CHECK(settings::Apply(record, len, back));
+    CHECK(last2->GetValue() == 12.0f);
+
+    // SETTINGS pages: internal settings are left out
+    uint8_t page[link::kMaxPayload];
+    size_t n = describe::WriteSettings(list, 0, page, sizeof(page));
+    CHECK(n > 3 && page[0] == 10 && page[1] == 0 && page[2] >= 1);
+    size_t got = 0, start = 0;
+    bool sawLast = false, sawToe = false;
+    while (start < 10) {
+        n = describe::WriteSettings(list, static_cast<uint8_t>(start), page, sizeof(page));
+        CHECK(n > 0);
+        if (n == 0) break;
+        uint8_t count = page[2];
+        size_t pos = 3;
+        for (uint8_t i = 0; i < count; i++) {
+            CHECK(page[pos] == 2);  // Parameter record
+            uint8_t id = page[pos + 3];
+            sawLast = sawLast || id == settings::kIdLastSound;
+            sawToe = sawToe || id == settings::kIdExpToe;
+            pos += 2 + page[pos + 1];
+        }
+        CHECK(pos == n);
+        got += count;
+        start += count;
+    }
+    CHECK(got == 10 && !sawLast && sawToe);
+    CHECK(describe::WriteSettings(list, 11, page, sizeof(page)) == 0);  // Past the end
+
+    // Expression pedal ranges and sweeps
+    CHECK(settings::ExpRangeUsable(settings::kDefaultExpHeel, settings::kDefaultExpToe));
+    CHECK(settings::ExpRangeUsable(0.1f, 0.3f));
+    CHECK(!settings::ExpRangeUsable(0.1f, 0.29f));   // Under the minimum span
+    CHECK(!settings::ExpRangeUsable(0.8f, 0.2f));    // Reversed
+    CHECK(!settings::ExpRangeUsable(-0.1f, 0.5f));
+    CHECK(!settings::ExpRangeUsable(0.2f, std::nanf("")));
+    settings::ExpSweep sweep;
+    float h = -1.0f, t = -1.0f;
+    CHECK(!sweep.Result(h, t) && h == -1.0f);  // Nothing yet
+    for (float r : {0.5f, 0.31f, 0.27f, 0.6f, 0.93f, 0.91f, std::nanf("")}) sweep.Add(r);
+    CHECK(sweep.Low() == 0.27f && sweep.High() == 0.93f);
+    CHECK(sweep.Result(h, t));
+    CHECK(std::fabs(h - 0.29f) < 1e-6f && std::fabs(t - 0.91f) < 1e-6f);
+    sweep.Reset();
+    for (float r : {0.40f, 0.55f, 0.62f}) sweep.Add(r);  // Too short once trimmed
+    CHECK(!sweep.Result(h, t) && std::fabs(h - 0.29f) < 1e-6f);
+
+    // A write waits until it is due and the pedal has been quiet for a second
+    settings::QuietWrite w;
+    CHECK(!w.Ready(0));
+    w.Want(5000);
+    CHECK(w.Wanted());
+    w.Listen(100, 0.5f);            // Playing
+    w.Listen(4500, 0.0005f);        // Quiet from 4.5 s
+    CHECK(!w.Ready(4900));          // Not due
+    CHECK(!w.Ready(5200));          // Due, but quiet for only 0.7 s
+    w.Listen(5300, 0.0f);
+    CHECK(w.Ready(5500));           // Quiet for a second
+    CHECK(!w.Wanted() && !w.Ready(5600));  // Once
+    w.Want(6000);
+    w.Listen(6500, 0.002f);         // A note
+    w.Listen(6600, 0.0f);
+    CHECK(!w.Ready(7000));
+    CHECK(w.Ready(7600));
+    w.Want(8000);
+    w.Want(9000);                   // A later want moves it
+    CHECK(!w.Ready(8800));
+    CHECK(w.Ready(9000));
+    w.Want(10000);
+    w.Cancel();
+    CHECK(!w.Ready(20000));
+
+    for (EffectParameter* p : list) delete p;
+    for (EffectParameter* p : back) delete p;
+}
+
 int main() {
     TestDefaultDecodes();
     TestDefaultBuilds();
@@ -1145,6 +1258,7 @@ int main() {
     TestInnerParameters();
     TestStartValues();
     TestGlobalSettings();
+    TestSettingsLink();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
