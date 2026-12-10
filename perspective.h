@@ -19,6 +19,7 @@
 #include "pedal/pedalstore.h"
 #include "pedal/pedalsettings.h"
 #include "pedal/effectbuilder.h"
+#include "pedal/soundlist.h"
 #include "effects/effectcost.h"
 #include "core/config/config.h"
 #include "globalsettings.h"
@@ -82,9 +83,6 @@ protected:
     void ServiceSettingsWrite();
 
     // Sounds (docs/design/sounds.md)
-    // Loads the stored list, or makes one from the configuration's sounds
-    // and stores it
-    void LoadSounds();
     // Selects a sound: its chain if that differs from the current one, then
     // its values, the tempo carrying over unless it is marked to use its own
     void SelectSound(size_t index);
@@ -92,19 +90,10 @@ protected:
     void SwitchToEffect(size_t index);
     // Redraws the title, the parameter rows, the menu row and the status
     void ShowSound();
-    void ShowSoundTitle();
-    // After an edit: whether the values now differ from the saved sound
-    void NoteSoundEdited();
-    // After any change to sounds_: GET_SOUNDS readers see a new list version
-    void NoteSoundListChanged() { soundListVersion_++; }
-    // Writes the list; dry passes audio through dry during the write
-    bool SaveSoundsToFlash(bool dry);
     void OpenSoundMenu();
     // Leaves the menu; cancel puts a sound being moved back where it was
     void CloseSoundMenu(bool cancel);
-    void TurnSoundMenu(int steps);
     void PushSoundMenu();
-    void ShowSoundMenuRow();
     void UpdateParameterDisplay(EffectParameter* param, size_t displayIndex);
     void UpdateParameterDisplayHighlighted(EffectParameter* param, size_t displayIndex);
     void UpdateParameterDisplayEditing(EffectParameter* param, size_t displayIndex);
@@ -177,6 +166,8 @@ protected:
     // The configuration's effects and what they cost; the builder owns them
     EffectBuilder builder_{hardware, store_};
     std::vector<Effect*>& effects_ = builder_.Effects();
+    // The sound list, which sound plays, the sound menu
+    SoundList soundList_{hardware, store_, builder_.Effects()};
 
     // Metronome mode (0 = Bass, 1 = Snare, 2 = High, 3 = Click)
     int metronomeMode_ = 0;
@@ -205,24 +196,10 @@ protected:
     static constexpr uint32_t TAP_TIMEOUT_MS = 2000;  // Reset if no tap within 2 seconds
 
     // The sound list (docs/design/sounds.md)
-    std::vector<config::Sound> sounds_;
-    size_t currentSound_ = 0;
-    bool soundEdited_ = false;       // Values differ from the saved sound: the title shows *
-    bool pendingSoundSave_ = false;  // Write the list from Exec()
     float lastTempoBpm_ = 0.0f;      // The tempo that carries over; 0 until one is known
-    uint16_t soundListVersion_ = 1;  // Changes with the list, so a paged read can tell
     uint16_t soundReadVersion_ = 0;  // The version encoded for GET_SOUNDS; 0 for none
     size_t soundReadSize_ = 0;
 
-    // The sound menu: holding switch 1 opens it, encoder 2 turns and pushes
-    enum class SoundMenuItem { SAVE, SAVE_AS_NEW, NEW_SOUND, MOVE, REVERT, DELETE, COUNT };
-    enum class SoundMenuStep { CHOOSE, PICK_CHAIN, MOVING, CONFIRM_DELETE };
-    bool soundMenuOpen_ = false;
-    int soundMenuItem_ = 0;
-    SoundMenuStep soundMenuStep_ = SoundMenuStep::CHOOSE;
-    size_t soundMenuChain_ = 0;      // PICK_CHAIN: the chain shown
-    size_t soundMoveFrom_ = 0;       // MOVING: where the sound was
-    const char* soundMenuNote_ = nullptr;  // Shown once in place of the item, for example "List full"
 
     // Parameter select/edit state (PLAY mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none

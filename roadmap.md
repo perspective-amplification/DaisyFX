@@ -198,7 +198,7 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 - [ ] Document SDRAM pool capacity versus all startup instances, and make resource exhaustion visible.
 - [ ] Introduce focused host tests for parameter curves/quantization, sound list serialization and mode logic, plus dual-platform build automation.
 - [ ] Check the README and VS Code dependency tasks with current implementation and deployment rules.
-- [ ] Extract storage and control/mode coordination from `Perspective` incrementally if ongoing work makes the class difficult to change safely. Planned in December 2026 as five moves that change no behaviour, each tried on the pedal before the next: storage (`PedalStore`, done), settings and the settings menu (`PedalSettings`, done), building the configuration and its costs (`EffectBuilder`, done), the sound list and its menu, and the control-link messages.
+- [ ] Extract storage and control/mode coordination from `Perspective` incrementally if ongoing work makes the class difficult to change safely. Planned in December 2026 as five moves that change no behaviour, each tried on the pedal before the next: storage (`PedalStore`, done), settings and the settings menu (`PedalSettings`, done), building the configuration and its costs (`EffectBuilder`, done), the sound list and its menu (`SoundList`, done), and the control-link messages.
 
 ## Possible musical features
 

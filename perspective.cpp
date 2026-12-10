@@ -64,12 +64,12 @@ void Perspective::Init() {
 
     LoadEffects(); // Load effects before registering listeners so we can populate effect selection menu
 
-    LoadSounds();
+    soundList_.Load(builder_.Configuration());
     LoadSettings();  // After the tuner and cab sim are built, before the first sound
     // The first sound, or the last one used if the settings say so and it
     // is still in the list
     size_t first = 0;
-    if (settings_.StartOnLast() && settings_.LastSound() < sounds_.size()) first = settings_.LastSound();
+    if (settings_.StartOnLast() && settings_.LastSound() < soundList_.Count()) first = settings_.LastSound();
     settings_.NoteStartSound(first);
     SelectSound(first);
 
@@ -112,10 +112,7 @@ void Perspective::Exec() {
 
         // Write the sound list outside event handling, after a menu action.
         // switchingEffect_ passes audio through dry during the write.
-        if (pendingSoundSave_) {
-            pendingSoundSave_ = false;
-            SaveSoundsToFlash(true);
-        }
+        soundList_.ServicePendingSave();
 
         if (volumeMode_) {
             UpdateVolumeLevel();
@@ -171,13 +168,13 @@ void Perspective::WriteState(uint8_t* out) const {
     if (!currentEffect_) flags |= 0x02;  // An invalid sound: audio passes through
     if (metronomeEnabled_) flags |= 0x04;
     if (volumeMode_) flags |= 0x08;
-    if (soundEdited_) flags |= 0x10;  // Differs from the saved sound: the title shows *
+    if (soundList_.Edited()) flags |= 0x10;  // Differs from the saved sound: the title shows *
     out[0] = ModeCode(mode_);
     out[1] = currentEffect_ && currentEffectIndex_ < 0xFF
         ? static_cast<uint8_t>(currentEffectIndex_) : describe::kNoIndex;
-    out[2] = static_cast<uint8_t>(currentSound_);
+    out[2] = static_cast<uint8_t>(soundList_.Current());
     out[3] = flags;
-    out[4] = static_cast<uint8_t>(sounds_.size());
+    out[4] = static_cast<uint8_t>(soundList_.Count());
 }
 
 // Replies STATE, which also counts as notifying the change
@@ -229,7 +226,7 @@ bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_
         return link.SendError(link::ErrorCode::BadPayload, type, seq);
     }
     // Only the current effect, while the pedal is showing it
-    if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_ || !currentEffect_ || payload[0] != currentEffectIndex_) {
+    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen() || !currentEffect_ || payload[0] != currentEffectIndex_) {
         return link.SendError(link::ErrorCode::BadState, type, seq);
     }
     EffectParameter* param = describe::FindParameter(currentEffect_, payload[1], payload[2]);
@@ -260,7 +257,7 @@ bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_
         // Not on the pedal's display or knobs: its own row and knob binding
         // are the inner effect's, not the chain's
         UpdateCurrentEffect();
-        NoteSoundEdited();
+        soundList_.NoteEdited(currentEffect_);
     } else {
         OnParameterEdited(param);
         ArmKnobPickupFor(param);
@@ -351,8 +348,8 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             HandlePutConfiguration(link, seq, payload, len);
             return true;
         case MessageType::SelectSound: {
-            if (len != 1 || payload[0] >= sounds_.size()) break;
-            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) {
+            if (len != 1 || payload[0] >= soundList_.Count()) break;
+            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) {
                 link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
                 return true;
             }
@@ -364,12 +361,13 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             // Kept from before sounds: the first valid sound on that chain
             if (len != 1 || payload[0] >= effects_.size()) break;
             int found = -1;
-            for (size_t i = 0; i < sounds_.size() && found < 0; i++) {
-                if (FindChainForSound(sounds_[i], effects_) == payload[0] && SoundIsPlayable(sounds_[i], effects_)) {
+            const std::vector<config::Sound>& sounds = soundList_.Sounds();
+            for (size_t i = 0; i < sounds.size() && found < 0; i++) {
+                if (FindChainForSound(sounds[i], effects_) == payload[0] && SoundIsPlayable(sounds[i], effects_)) {
                     found = static_cast<int>(i);
                 }
             }
-            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_ || found < 0) {
+            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen() || found < 0) {
                 link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
                 return true;
             }
@@ -535,7 +533,7 @@ void Perspective::RegisterEventListeners() {
     // Generic listener for knob changes - updates effect parameters
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
+            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
             if (!currentEffect_) return;
             
             // Find parameter with matching index
@@ -572,7 +570,7 @@ void Perspective::RegisterEventListeners() {
     // of selected parameter (while editing), or turn through the sound menu
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
+            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
             if (!currentEffect_) return;
             if (paramEditMode_) return; // Selection locked while editing
             if (event.value > 0) {
@@ -587,8 +585,8 @@ void Perspective::RegisterEventListeners() {
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::PLAY) return;
-            if (soundMenuOpen_) {
-                TurnSoundMenu(event.value);
+            if (soundList_.MenuOpen()) {
+                soundList_.TurnMenu(event.value);
                 return;
             }
             if (!currentEffect_) return;
@@ -628,7 +626,7 @@ void Perspective::RegisterEventListeners() {
     // Generic listener for button presses - updates toggle parameters
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
+            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
             if (!currentEffect_) return;
             
             // Find parameter with matching index
@@ -664,9 +662,9 @@ void Perspective::RegisterEventListeners() {
                 ExitSettingsMode();
                 return;
             }
-            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
-            if (sounds_.empty()) return;
-            SelectSound((currentSound_ + 1) % sounds_.size());  // Wraps to the first
+            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
+            if (soundList_.Count() == 0) return;
+            SelectSound((soundList_.Current() + 1) % soundList_.Count());  // Wraps to the first
         },
         UIEventType::BUTTON_RELEASED,
         0  // Index 0 = Switch_1
@@ -677,7 +675,7 @@ void Perspective::RegisterEventListeners() {
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::PLAY) return;
-            if (soundMenuOpen_) {
+            if (soundList_.MenuOpen()) {
                 PushSoundMenu();
             } else {
                 ToggleParameterEditMode();
@@ -692,7 +690,7 @@ void Perspective::RegisterEventListeners() {
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::PLAY) return;
-            if (soundMenuOpen_) {
+            if (soundList_.MenuOpen()) {
                 CloseSoundMenu(true);
             } else {
                 OpenSoundMenu();
@@ -705,7 +703,7 @@ void Perspective::RegisterEventListeners() {
     // Register listener for Switch_1 + Switch_2 held together (enter settings mode)
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
+            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
             bool isSwitch1And2 = (event.controlIndex == 0 && event.previousValue == 1)
                               || (event.controlIndex == 1 && event.previousValue == 0);
             if (isSwitch1And2) {
@@ -718,9 +716,9 @@ void Perspective::RegisterEventListeners() {
     // Register listener for Switch_2 being pressed (previous sound)
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
-            if (sounds_.empty()) return;
-            SelectSound((currentSound_ + sounds_.size() - 1) % sounds_.size());  // Wraps to the last
+            if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
+            if (soundList_.Count() == 0) return;
+            SelectSound((soundList_.Current() + soundList_.Count() - 1) % soundList_.Count());  // Wraps to the last
         },
         UIEventType::BUTTON_RELEASED,
         1  // Index 1 = Switch_2
@@ -729,7 +727,7 @@ void Perspective::RegisterEventListeners() {
     // Register listener for Switch_2 being held (enter tuner mode)
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ == PerspectiveMode::PLAY && !soundMenuOpen_) {
+            if (mode_ == PerspectiveMode::PLAY && !soundList_.MenuOpen()) {
                 EnterTunerMode();
             }
         },
@@ -997,7 +995,7 @@ void Perspective::OnParameterEdited(EffectParameter* param) {
     deferredRows_[0] = param;
     deferredRowCount_ = 1;
     UpdateCurrentEffect();
-    NoteSoundEdited();
+    soundList_.NoteEdited(currentEffect_);
 }
 
 // Applies parameter changes to the current effect's DSP state. Interrupts,
@@ -1184,7 +1182,7 @@ void Perspective::EnterTunerMode() {
 
     // A settings write waiting for a quiet moment goes now: the tuner mutes
     // the output, so the audio is not passed through dry for it
-    settings_.WriteBeforeTuner(currentSound_);
+    settings_.WriteBeforeTuner(soundList_.Current());
 
     // Init direct-poll state for exit detection
     tunerSw1ReleasedOnce_ = false;
@@ -1211,9 +1209,9 @@ void Perspective::EnterSettingsMode() {
 }
 
 void Perspective::ExitSettingsMode() {
-    settings_.CloseMenu(currentSound_);
+    settings_.CloseMenu(soundList_.Current());
     ApplySettings();
-    settings_.SaveMenuChanges(currentSound_);
+    settings_.SaveMenuChanges(soundList_.Current());
     mode_ = PerspectiveMode::PLAY;
     ShowSound();
 }
@@ -1222,7 +1220,7 @@ void Perspective::ServiceSettingsWrite() {
     // The loudest sample since the last call: the callback keeps it
     float peak = audioPeak_;
     audioPeak_ = 0.0f;
-    settings_.ServiceWrite(System::GetNow(), peak, mode_ == PerspectiveMode::PLAY, currentSound_);
+    settings_.ServiceWrite(System::GetNow(), peak, mode_ == PerspectiveMode::PLAY, soundList_.Current());
 }
 
 void Perspective::ApplySettings() {
@@ -1285,55 +1283,15 @@ link::PagedUpload g_soundUpload(g_soundUploadBuffer, config::kMaxSoundListBytes)
 
 } // namespace
 
-void Perspective::LoadSounds() {
-    config::Error error = config::Error::None;
-    PedalStore::LoadResult result = store_.LoadSounds(sounds_, error);
-    if (result == PedalStore::LoadResult::Loaded) {
-        unsigned invalid = 0;
-        for (const config::Sound& sound : sounds_) invalid += SoundIsPlayable(sound, effects_) ? 0 : 1;
-        logging::Info("Sounds: %u loaded", static_cast<unsigned>(sounds_.size()));
-        if (invalid > 0) logging::Warn("Sounds: %u cannot be played with this configuration", invalid);
-        return;
-    }
-    if (result == PedalStore::LoadResult::Unreadable) {
-        logging::Error("Sounds: the stored list does not decode (%s); making one again",
-                       config::ErrorName(error));
-    }
-
-    // None stored: the configuration's sounds, at most a list's worth
-    sounds_ = builder_.Configuration().sounds;
-    if (sounds_.size() > config::kMaxSounds) sounds_.resize(config::kMaxSounds);
-    if (sounds_.empty() && !effects_.empty()) {
-        config::Sound sound;
-        std::strncpy(sound.chain, effects_[0]->GetTypeKey(), config::kKeyLen - 1);
-        sounds_.push_back(sound);
-    }
-    logging::Info("Sounds: made %u from the configuration", static_cast<unsigned>(sounds_.size()));
-    SaveSoundsToFlash(false);  // At startup, as before: not passed dry
-}
-
-bool Perspective::SaveSoundsToFlash(bool dry) {
-    bool ok = store_.SaveSounds(sounds_, dry);
-    if (ok) {
-        logging::Info("Sounds: saved (%u sounds)", static_cast<unsigned>(sounds_.size()));
-    } else {
-        logging::Error("Sounds: saving the list failed");
-    }
-    return ok;
-}
-
 void Perspective::SelectSound(size_t index) {
-    if (sounds_.empty()) return;
-    if (index >= sounds_.size()) index = 0;
+    if (soundList_.Count() == 0) return;
 
     // The tempo carries over: note the one playing now
     if (currentEffect_) {
         if (EffectParameter* tempo = currentEffect_->GetTempoParameter()) lastTempoBpm_ = tempo->GetValue();
     }
 
-    currentSound_ = index;
-    soundEdited_ = false;
-    const config::Sound& sound = sounds_[index];
+    const config::Sound& sound = soundList_.Select(index);
     int chain = FindChainForSound(sound, effects_);
     if (!SoundIsPlayable(sound, effects_)) {
         // No current effect: the audio passes through and the controls do nothing
@@ -1381,211 +1339,40 @@ void Perspective::SelectSound(size_t index) {
 void Perspective::ShowSound() {
     if (mode_ != PerspectiveMode::PLAY) return;
     hardware.ClearDisplay();
-    ShowSoundTitle();
+    soundList_.ShowTitle();
     if (currentEffect_) {
         RefreshParameterDisplays();
     } else {
         hardware.SetParameterDisplay(1, "?? Invalid ??", "");
     }
-    if (soundMenuOpen_) ShowSoundMenuRow();
+    if (soundList_.MenuOpen()) soundList_.ShowMenuRow();
     UpdateStatusDisplay();
-}
-
-void Perspective::ShowSoundTitle() {
-    if (sounds_.empty()) return;
-    char title[32];
-    snprintf(title, sizeof(title), "%u/%u %s%s", static_cast<unsigned>(currentSound_ + 1),
-             static_cast<unsigned>(sounds_.size()), SoundDisplayName(sounds_[currentSound_], effects_),
-             soundEdited_ ? "*" : "");
-    hardware.SetParameterDisplay(0, title, "");
-}
-
-void Perspective::NoteSoundEdited() {
-    if (!currentEffect_ || currentSound_ >= sounds_.size()) return;
-    const config::Sound& sound = sounds_[currentSound_];
-    // The tempo carries over, so it is not an edit unless the sound uses its own
-    const EffectParameter* ignore =
-        (sound.flags & config::kSoundUseTempo) ? nullptr : currentEffect_->GetTempoParameter();
-    bool edited = SoundDiffers(sound, currentEffect_, ignore);
-    if (edited != soundEdited_) {
-        soundEdited_ = edited;
-        ShowSoundTitle();
-    }
 }
 
 void Perspective::OpenSoundMenu() {
     paramEditMode_ = false;
-    soundMenuOpen_ = true;
-    soundMenuItem_ = 0;
-    soundMenuStep_ = SoundMenuStep::CHOOSE;
-    soundMenuNote_ = nullptr;
+    soundList_.OpenMenu();
     ShowSound();
 }
 
 void Perspective::CloseSoundMenu(bool cancel) {
-    if (cancel && soundMenuStep_ == SoundMenuStep::MOVING && soundMoveFrom_ < sounds_.size()) {
-        config::Sound moved = sounds_[currentSound_];
-        sounds_.erase(sounds_.begin() + static_cast<long>(currentSound_));
-        sounds_.insert(sounds_.begin() + static_cast<long>(soundMoveFrom_), moved);
-        currentSound_ = soundMoveFrom_;
-        NoteSoundListChanged();
-    }
-    soundMenuOpen_ = false;
-    soundMenuStep_ = SoundMenuStep::CHOOSE;
+    soundList_.CloseMenu(cancel);
     ShowSound();
 }
 
-void Perspective::TurnSoundMenu(int steps) {
-    if (steps == 0) return;
-    soundMenuNote_ = nullptr;
-    switch (soundMenuStep_) {
-        case SoundMenuStep::CHOOSE: {
-            int count = static_cast<int>(SoundMenuItem::COUNT);
-            soundMenuItem_ = ((soundMenuItem_ + steps) % count + count) % count;
-            break;
-        }
-        case SoundMenuStep::PICK_CHAIN: {
-            int count = static_cast<int>(effects_.size());
-            if (count == 0) break;
-            soundMenuChain_ = static_cast<size_t>(((static_cast<int>(soundMenuChain_) + steps) % count + count) % count);
-            break;
-        }
-        case SoundMenuStep::MOVING: {
-            // Moves the sound up or down the list, shown live
-            int to = static_cast<int>(currentSound_) + (steps > 0 ? 1 : -1);
-            if (to < 0 || to >= static_cast<int>(sounds_.size())) break;
-            std::swap(sounds_[currentSound_], sounds_[static_cast<size_t>(to)]);
-            NoteSoundListChanged();
-            currentSound_ = static_cast<size_t>(to);
-            ShowSoundTitle();
-            break;
-        }
-        case SoundMenuStep::CONFIRM_DELETE:
-            soundMenuStep_ = SoundMenuStep::CHOOSE;  // Turning away cancels
-            break;
-    }
-    ShowSoundMenuRow();
-}
-
 void Perspective::PushSoundMenu() {
-    switch (soundMenuStep_) {
-        case SoundMenuStep::CHOOSE:
+    SoundList::MenuResult result =
+        soundList_.PushMenu(currentEffect_, currentEffect_ ? currentEffectIndex_ : 0);
+    switch (result.action) {
+        case SoundList::MenuResult::Action::None:
             break;
-        case SoundMenuStep::PICK_CHAIN: {
-            // A new sound on the chosen chain, at its defaults, after this one
-            if (soundMenuChain_ >= effects_.size()) return;
-            config::Sound sound;
-            std::strncpy(sound.chain, effects_[soundMenuChain_]->GetTypeKey(), config::kKeyLen - 1);
-            sound.schemaVersion = effects_[soundMenuChain_]->GetSchemaVersion();
-            sounds_.insert(sounds_.begin() + static_cast<long>(currentSound_ + 1), sound);
-            pendingSoundSave_ = true;
-            NoteSoundListChanged();
-            soundMenuOpen_ = false;
-            soundMenuStep_ = SoundMenuStep::CHOOSE;
-            SelectSound(currentSound_ + 1);
-            return;
-        }
-        case SoundMenuStep::MOVING:
-            pendingSoundSave_ = soundMoveFrom_ != currentSound_;
-            NoteSoundListChanged();
-            CloseSoundMenu(false);
-            return;
-        case SoundMenuStep::CONFIRM_DELETE: {
-            sounds_.erase(sounds_.begin() + static_cast<long>(currentSound_));
-            pendingSoundSave_ = true;
-            NoteSoundListChanged();
-            soundMenuOpen_ = false;
-            soundMenuStep_ = SoundMenuStep::CHOOSE;
-            SelectSound(currentSound_ < sounds_.size() ? currentSound_ : sounds_.size() - 1);
-            return;
-        }
-    }
-
-    bool full = sounds_.size() >= config::kMaxSounds;
-    switch (static_cast<SoundMenuItem>(soundMenuItem_)) {
-        case SoundMenuItem::SAVE:
-            if (!currentEffect_) {
-                soundMenuNote_ = "Invalid";
-                break;
-            }
-            CaptureSound(currentEffect_, sounds_[currentSound_]);
-            soundEdited_ = false;
-            pendingSoundSave_ = true;
-            NoteSoundListChanged();
-            CloseSoundMenu(false);
-            return;
-        case SoundMenuItem::SAVE_AS_NEW: {
-            if (!currentEffect_ || full) {
-                soundMenuNote_ = full ? "List full" : "Invalid";
-                break;
-            }
-            // A copy after this one with the current values; this one keeps its saved values
-            config::Sound copy = sounds_[currentSound_];
-            CaptureSound(currentEffect_, copy);
-            NameForCopy(SoundDisplayName(sounds_[currentSound_], effects_), sounds_, copy.name, sizeof(copy.name));
-            sounds_.insert(sounds_.begin() + static_cast<long>(currentSound_ + 1), copy);
-            currentSound_++;
-            soundEdited_ = false;
-            pendingSoundSave_ = true;
-            NoteSoundListChanged();
-            CloseSoundMenu(false);
-            return;
-        }
-        case SoundMenuItem::NEW_SOUND:
-            if (full || effects_.empty()) {
-                soundMenuNote_ = "List full";
-                break;
-            }
-            soundMenuStep_ = SoundMenuStep::PICK_CHAIN;
-            soundMenuChain_ = currentEffect_ ? currentEffectIndex_ : 0;
+        case SoundList::MenuResult::Action::Show:
+            ShowSound();
             break;
-        case SoundMenuItem::MOVE:
-            soundMenuStep_ = SoundMenuStep::MOVING;
-            soundMoveFrom_ = currentSound_;
-            break;
-        case SoundMenuItem::REVERT:
-            soundMenuOpen_ = false;
-            SelectSound(currentSound_);
-            return;
-        case SoundMenuItem::DELETE:
-            if (sounds_.size() <= 1) {
-                soundMenuNote_ = "Last sound";
-                break;
-            }
-            soundMenuStep_ = SoundMenuStep::CONFIRM_DELETE;
-            break;
-        case SoundMenuItem::COUNT:
+        case SoundList::MenuResult::Action::Select:
+            SelectSound(result.index);
             break;
     }
-    ShowSoundMenuRow();
-}
-
-void Perspective::ShowSoundMenuRow() {
-    static const char* const kItems[] = {"Save", "Save as new", "New sound", "Move", "Revert", "Delete"};
-    static_assert(sizeof(kItems) / sizeof(kItems[0]) == static_cast<size_t>(SoundMenuItem::COUNT),
-                  "a name for each item");
-    char value[24];
-    const char* label = "Sound:";
-    switch (soundMenuStep_) {
-        case SoundMenuStep::CHOOSE:
-            snprintf(value, sizeof(value), "%s", soundMenuNote_ ? soundMenuNote_ : kItems[soundMenuItem_]);
-            break;
-        case SoundMenuStep::PICK_CHAIN:
-            label = "New:";
-            snprintf(value, sizeof(value), "%s",
-                     soundMenuChain_ < effects_.size() ? effects_[soundMenuChain_]->GetName() : "");
-            break;
-        case SoundMenuStep::MOVING:
-            label = "Move:";
-            snprintf(value, sizeof(value), "%u/%u", static_cast<unsigned>(currentSound_ + 1),
-                     static_cast<unsigned>(sounds_.size()));
-            break;
-        case SoundMenuStep::CONFIRM_DELETE:
-            label = "Delete?";
-            snprintf(value, sizeof(value), "Push again");
-            break;
-    }
-    hardware.SetParameterDisplay(8, label, value);
 }
 
 void Perspective::UpdateTunerDisplay() {
@@ -1610,12 +1397,12 @@ void Perspective::HandleGetSounds(link::Link& link, uint8_t seq, const uint8_t* 
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
     }
-    if (soundReadVersion_ != soundListVersion_) {
-        soundReadSize_ = config::EncodeSoundList(sounds_, g_soundReadBuffer, sizeof(g_soundReadBuffer));
-        soundReadVersion_ = soundListVersion_;
+    if (soundReadVersion_ != soundList_.Version()) {
+        soundReadSize_ = config::EncodeSoundList(soundList_.Sounds(), g_soundReadBuffer, sizeof(g_soundReadBuffer));
+        soundReadVersion_ = soundList_.Version();
     }
     static uint8_t reply[link::kMaxPayload];
-    size_t n = WriteSoundsPage(g_soundReadBuffer, soundReadSize_, soundListVersion_, ReadU16(payload),
+    size_t n = WriteSoundsPage(g_soundReadBuffer, soundReadSize_, soundList_.Version(), ReadU16(payload),
                                reply, sizeof(reply));
     if (n == 0) {
         link.SendError(link::ErrorCode::BadPayload, type, seq);
@@ -1651,20 +1438,16 @@ void Perspective::HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* 
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
     }
-    if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) {
+    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) {
         link.SendError(link::ErrorCode::BadState, type, seq);
         return;
     }
-    std::swap(sounds_, incoming);
-    bool saved = SaveSoundsToFlash(true);
-    if (!saved) {
-        std::swap(sounds_, incoming);  // Back to the list that is stored
+    if (!soundList_.Replace(incoming)) {
         link.SendError(link::ErrorCode::StorageFailed, type, seq);
         return;
     }
-    pendingSoundSave_ = false;  // Anything the menu had queued is replaced
-    NoteSoundListChanged();
-    SelectSound(currentSound_ < sounds_.size() ? currentSound_ : sounds_.size() - 1);
+    size_t count = soundList_.Count();
+    SelectSound(soundList_.Current() < count ? soundList_.Current() : count - 1);
     link.Send(link::MessageType::Ack, seq, nullptr, 0);
 }
 
@@ -1674,25 +1457,17 @@ void Perspective::HandleSaveSound(link::Link& link, uint8_t seq, size_t len) {
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
     }
-    if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_ || !currentEffect_ || currentSound_ >= sounds_.size()) {
+    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen() || !currentEffect_ || soundList_.Current() >= soundList_.Count()) {
         link.SendError(link::ErrorCode::BadState, type, seq);
         return;
     }
     // As the menu's Save, but written before replying
-    static config::Sound previous;
-    previous = sounds_[currentSound_];
-    CaptureSound(currentEffect_, sounds_[currentSound_]);
-    bool saved = SaveSoundsToFlash(true);
-    if (!saved) {
-        sounds_[currentSound_] = previous;
+    bool wasEdited = false;
+    if (!soundList_.SaveCurrent(currentEffect_, wasEdited)) {
         link.SendError(link::ErrorCode::StorageFailed, type, seq);
         return;
     }
-    NoteSoundListChanged();
-    if (soundEdited_) {
-        soundEdited_ = false;
-        if (mode_ == PerspectiveMode::PLAY) ShowSoundTitle();
-    }
+    if (wasEdited && mode_ == PerspectiveMode::PLAY) soundList_.ShowTitle();
     link.Send(link::MessageType::Ack, seq, nullptr, 0);
 }
 
@@ -1708,19 +1483,20 @@ void Perspective::HandleGetConfiguration(link::Link& link, uint8_t seq, const ui
     // The running configuration with the pedal's sounds, encoded once for
     // each version of the sound list. A sound on a chain not in the
     // configuration cannot be part of one, so it is left out.
-    if (configReadSize_ == 0 || configReadVersion_ != soundListVersion_) {
+    const std::vector<config::Sound>& sounds = soundList_.Sounds();
+    if (configReadSize_ == 0 || configReadVersion_ != soundList_.Version()) {
         static config::Configuration copy;
         const config::Configuration& running = builder_.Configuration();
         copy = running;
         copy.sounds.clear();
-        for (const config::Sound& sound : sounds_) {
+        for (const config::Sound& sound : sounds) {
             if (running.FindChain(sound.chain) >= 0) copy.sounds.push_back(sound);
         }
         configReadSize_ = config::Encode(copy, g_configReadBuffer, sizeof(g_configReadBuffer));
-        configReadVersion_ = soundListVersion_;
-        if (copy.sounds.size() != sounds_.size()) {
+        configReadVersion_ = soundList_.Version();
+        if (copy.sounds.size() != sounds.size()) {
             logging::Warn("Configuration: %u sounds on chains it does not have are left out",
-                          static_cast<unsigned>(sounds_.size() - copy.sounds.size()));
+                          static_cast<unsigned>(sounds.size() - copy.sounds.size()));
         }
     }
     if (configReadSize_ == 0) {
@@ -1772,7 +1548,7 @@ void Perspective::HandlePutConfiguration(link::Link& link, uint8_t seq, const ui
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
     }
-    if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_ || restartPending_) {
+    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen() || restartPending_) {
         link.SendError(link::ErrorCode::BadState, type, seq);
         return;
     }
@@ -1793,7 +1569,7 @@ void Perspective::HandlePutConfiguration(link::Link& link, uint8_t seq, const ui
             logging::Error("Configuration %s: storing its sounds failed; the previous sounds stay", incoming.name);
         }
     }
-    pendingSoundSave_ = false;  // Whatever the menu had queued is replaced
+    soundList_.CancelPendingSave();  // Whatever the menu had queued is replaced
     logging::Info("Configuration %s: stored (%u bytes, %u chains, %u sounds); restarting", incoming.name,
                   static_cast<unsigned>(size), static_cast<unsigned>(incoming.chains.size()),
                   static_cast<unsigned>(incoming.sounds.size()));

@@ -7,8 +7,9 @@ Perspective runs on Daisy Seed using libDaisy, DaisySP (including LGPL component
 | Module | Responsibility |
 | --- | --- |
 | `application.cpp` | Creates a stack-resident `Perspective`, then calls `Init()` and the non-returning `Exec()` |
-| `Perspective : UI` | Owns hardware and the sound list; coordinates sound selection, audio routing, settings, mode transitions and when to write to flash |
+| `Perspective : UI` | Owns hardware and the pieces below; coordinates sound selection, audio routing, settings, mode transitions and when to write to flash |
 | `EffectBuilder` (`pedal/`) | Builds and owns the effects from the stored configuration, the one stored before or the built-in one; measures what they cost, leaves out a chain over the CPU limit and logs the costs |
+| `SoundList` (`pedal/`) | The sound list, which sound plays and whether it was edited, storing the list, its version for paged reads, and the sound menu, which tells `Perspective` what to redraw or select |
 | `PedalSettings` (`pedal/`) | The settings with their stable IDs, the settings menu's controls and display, expression pedal calibration, and writing settings at a quiet moment; `Perspective` applies them to the tuner, metronome, bypass relay and cab sim |
 | `PedalStore` (`pedal/`) | Reads and writes the configuration, the sound list and the settings at their fixed QSPI addresses, passing audio dry during a write when asked ([storage](presets-and-storage.md)) |
 | `Hardware : DaisySeed` | Initializes board, ADC, GPIO and graphics; polls controls and jack sense; exposes display and relay operations |
@@ -19,7 +20,7 @@ Perspective runs on Daisy Seed using libDaisy, DaisySP (including LGPL component
 
 ## Startup
 
-`Perspective` construction creates the settings (its `PedalSettings` member) and assigns the global callback bridge `g_perspective`. `Init()` initializes hardware, has `EffectBuilder` build and initialize the effect vector from the stored configuration, falling back to the previous stored copy and then the built-in one ([configurations](configurations.md)), measures and checks each effect's cost, creates the separate tuner and optional amp cab simulator, and installs effect display callbacks. It then loads the sound list, making it from the presets and the configuration's sounds if none is stored ([sounds](sounds.md)), selects sound 1, registers UI listeners and starts audio.
+`Perspective` construction creates the settings (its `PedalSettings` member) and assigns the global callback bridge `g_perspective`. `Init()` initializes hardware, has `EffectBuilder` build and initialize the effect vector from the stored configuration, falling back to the previous stored copy and then the built-in one ([configurations](configurations.md)), measures and checks each effect's cost, creates the separate tuner and optional amp cab simulator, and installs effect display callbacks. It then loads the sound list (`SoundList::Load()`), making it from the configuration's sounds if none is stored ([sounds](sounds.md)), selects sound 1, registers UI listeners and starts audio.
 
 `Hardware::Init()` initializes Daisy Seed with boost enabled, the control link (USB serial and logging), graphics and controls, then waits one second. ADC starts during control initialization. The application does not explicitly set sample rate or block size: the vendored Daisy Seed configuration supplies 48 kHz and 48 samples per block (a nominal 1 ms audio callback interval).
 

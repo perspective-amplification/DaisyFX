@@ -1,6 +1,6 @@
 # QSPI storage
 
-Sources: `core/storage/`, `pedal/pedalstore.h/.cpp`, `EffectBuilder::Build()` (the configuration), and `LoadSounds()` and `LoadSettings()` in `perspective.cpp`.
+Sources: `core/storage/`, `pedal/pedalstore.h/.cpp`, `EffectBuilder::Build()` (the configuration), `SoundList::Load()` (the sound list) and `PedalSettings::Load()` (the settings).
 
 The pedal stores three things in QSPI flash: the configuration, the sound list and the settings menu's values. Each is one slot of the slot store described here, at a fixed address. `PedalStore` holds the three stores and their addresses, encodes and decodes the sound list and the settings on the way, and, for a write made with `dry`, sets the flag the audio callback reads (`switchingEffect_`) so audio passes through dry while it takes, then puts the flag back as it was. `Perspective` decides when to write and what to do when a write fails. Earlier firmware also stored presets; since sounds ([sounds](sounds.md)) replaced them, and once no pedal had presets left to convert, the firmware stopped reading them.
 
