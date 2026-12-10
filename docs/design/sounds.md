@@ -72,4 +72,4 @@ The test page (`tools/link-test/index.html`) lists the sounds, backs them up to 
 
 ## Tests
 
-`tests/host/storagetests.cpp` covers multi-sector slots (a record larger than a sector, erasing only what it needs, a power cut during a long write). `tests/host/configtests.cpp` covers the sound list record, capturing, applying and comparing values, tempo parameters, names for copies, checking a sound's values, reading the list in pages, collecting an upload and what an uploaded list may hold. Switching, the menu and flash writes need checking on the pedal.
+`tests/host/storagetests.cpp` covers multi-sector slots (a record larger than a sector, erasing only what it needs, a power cut during a long write), and `tests/host/pedalstoretests.cpp` storing and loading the list at its address. `tests/host/configtests.cpp` covers the sound list record, capturing, applying and comparing values, tempo parameters, names for copies, checking a sound's values, reading the list in pages, collecting an upload and what an uploaded list may hold. Switching, the menu and flash writes need checking on the pedal.

@@ -7,7 +7,8 @@ Perspective runs on Daisy Seed using libDaisy, DaisySP (including LGPL component
 | Module | Responsibility |
 | --- | --- |
 | `application.cpp` | Creates a stack-resident `Perspective`, then calls `Init()` and the non-returning `Exec()` |
-| `Perspective : UI` | Owns hardware and the sound list; coordinates sound selection, audio routing, settings, mode transitions and flash persistence |
+| `Perspective : UI` | Owns hardware and the sound list; coordinates sound selection, audio routing, settings, mode transitions and when to write to flash |
+| `PedalStore` (`pedal/`) | Reads and writes the configuration, the sound list and the settings at their fixed QSPI addresses, passing audio dry during a write when asked ([storage](presets-and-storage.md)) |
 | `Hardware : DaisySeed` | Initializes board, ADC, GPIO and graphics; polls controls and jack sense; exposes display and relay operations |
 | `UI` / `UIEventHandler` | Owns listeners and event queue; dispatches callbacks filtered by type, source and/or index |
 | `Effect`, `TempoEffect`, `CompoundEffect` | DSP contracts, shared timing features and child effect composition |

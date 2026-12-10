@@ -1,8 +1,8 @@
 # QSPI storage
 
-Sources: `core/storage/`, and `LoadSounds()`, `LoadEffects()` and `LoadSettings()` in `perspective.cpp`.
+Sources: `core/storage/`, `pedal/pedalstore.h/.cpp`, and `LoadSounds()`, `LoadEffects()` and `LoadSettings()` in `perspective.cpp`.
 
-The pedal stores three things in QSPI flash: the configuration, the sound list and the settings menu's values. Each is one slot of the slot store described here. Earlier firmware also stored presets; since sounds ([sounds](sounds.md)) replaced them, and once no pedal had presets left to convert, the firmware stopped reading them.
+The pedal stores three things in QSPI flash: the configuration, the sound list and the settings menu's values. Each is one slot of the slot store described here, at a fixed address. `PedalStore` holds the three stores and their addresses, encodes and decodes the sound list and the settings on the way, and, for a write made with `dry`, sets the flag the audio callback reads (`switchingEffect_`) so audio passes through dry while it takes, then puts the flag back as it was. `Perspective` decides when to write and what to do when a write fails. Earlier firmware also stored presets; since sounds ([sounds](sounds.md)) replaced them, and once no pedal had presets left to convert, the firmware stopped reading them.
 
 ## Flash format
 
@@ -45,7 +45,7 @@ Writes switch QSPI from MEMORY_MAPPED to INDIRECT_POLLING mode and back (`storag
 
 ## Global settings
 
-The settings menu's values are stored as one slot of the slot store at `0x7AD000`, one sector a copy (`globalsettings.h/.cpp`, `Perspective::LoadSettings()` and `SaveSettings()`). The record is a format byte (1), a count, then (ID u8, value f32) pairs. Each setting has a stable ID (`settings::kId...` in `globalsettings.h`): tuner reference 0, metronome level 1, metronome sound 2, bypass type 3, on the amp build cab rolloff 4, presence 5 and level 6, then on both builds Start On 7 (first or last sound), the sound to start on 8 (internal: not shown or set by the app), and the expression pedal's heel 9 and toe 10 (fractions of the input's range). Never renumber one; a new setting takes the next ID. An unknown ID is ignored, a missing one keeps its default and a value is clamped to its range, so a setting can be added without a migration and a record from the other build loads.
+The settings menu's values are stored as one slot of the slot store at `0x7AD000`, one sector a copy (`globalsettings.h/.cpp`, `PedalStore`, `Perspective::LoadSettings()` and `WriteSettings()`). The record is a format byte (1), a count, then (ID u8, value f32) pairs. Each setting has a stable ID (`settings::kId...` in `globalsettings.h`): tuner reference 0, metronome level 1, metronome sound 2, bypass type 3, on the amp build cab rolloff 4, presence 5 and level 6, then on both builds Start On 7 (first or last sound), the sound to start on 8 (internal: not shown or set by the app), and the expression pedal's heel 9 and toe 10 (fractions of the input's range). Never renumber one; a new setting takes the next ID. An unknown ID is ignored, a missing one keeps its default and a value is clamped to its range, so a setting can be added without a migration and a record from the other build loads.
 
 Leaving the settings menu writes the record if any value changed since entering it, with the effect passing audio through dry during the write, as a sound save does. Startup reads it after building the tuner and the cab sim and applies it through `ApplySettings()`, the same code leaving the menu runs. A record that does not read is logged and the defaults apply; a failed write is logged and the values apply until the next restart. Settings belong to the pedal, so configurations do not carry them. The control app reads and sets them by ID (`GET_SETTINGS`, `SET_SETTING`, [protocol](../protocol.md#settings) version 11).
 

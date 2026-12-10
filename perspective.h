@@ -16,7 +16,7 @@
 #include "ui/knobpickup.h"
 #include "core/describe/description.h"
 #include "core/storage/qspiflash.h"
-#include "core/storage/slotstore.h"
+#include "pedal/pedalstore.h"
 #include "effects/effectcost.h"
 #include "core/config/config.h"
 #include "globalsettings.h"
@@ -110,7 +110,8 @@ protected:
     void NoteSoundEdited();
     // After any change to sounds_: GET_SOUNDS readers see a new list version
     void NoteSoundListChanged() { soundListVersion_++; }
-    bool SaveSoundsToFlash();
+    // Writes the list; dry passes audio through dry during the write
+    bool SaveSoundsToFlash(bool dry);
     void OpenSoundMenu();
     // Leaves the menu; cancel puts a sound being moved back where it was
     void CloseSoundMenu(bool cancel);
@@ -283,27 +284,11 @@ protected:
     size_t soundMoveFrom_ = 0;       // MOVING: where the sound was
     const char* soundMenuNote_ = nullptr;  // Shown once in place of the item, for example "List full"
 
-    // Storage (docs/design/presets-and-storage.md), in the reserved top
-    // 512 KiB of QSPI. Fixed addresses: stored data is found there. The
-    // sound list is one slot of up to 8 sectors a copy; above it,
-    // 0x7DF000-0x7FFFFF held presets before sounds and is left as it is.
-    static constexpr size_t kSoundStoreSectors = 8;
-    static constexpr uint32_t kSoundStoreOffset = 0x7CF000;
-    static_assert(kSoundStoreOffset + storage::SlotStore::RegionSize(1, kSoundStoreSectors) == 0x7DF000,
-                  "the sound list ends where the old presets began");
+    // Storage (docs/design/presets-and-storage.md): the configuration, the
+    // sound list and the settings at fixed addresses in QSPI. Writes pass
+    // audio dry through switchingEffect_ when asked to.
     storage::QspiFlash flash_{hardware.qspi, hardware.qspi_config};
-    storage::SlotStore soundStore_{flash_, kSoundStoreOffset, 1, kSoundStoreSectors};
-    // The configuration: one slot of up to 16 sectors a copy below the sound
-    // list. The copy not in use keeps the previous configuration.
-    static constexpr size_t kConfigStoreSectors = 16;
-    static constexpr uint32_t kConfigStoreOffset =
-        kSoundStoreOffset - storage::SlotStore::RegionSize(1, kConfigStoreSectors);
-    storage::SlotStore configStore_{flash_, kConfigStoreOffset, 1, kConfigStoreSectors};
-    // The settings menu's values: one slot of one sector a copy, at the top
-    // of the area kept for global settings, below the configuration
-    static constexpr uint32_t kSettingsStoreOffset =
-        kConfigStoreOffset - storage::SlotStore::RegionSize(1, 1);
-    storage::SlotStore settingsStore_{flash_, kSettingsStoreOffset, 1, 1};
+    PedalStore store_{flash_};
 
     // Parameter select/edit state (PLAY mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none
