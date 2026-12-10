@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Oliver Gardiner
 //
-// Host tests for preset storage: CRC-32, the two-copy slot store (against a
-// fake NOR flash that can fail or cut a write short), and the preset record
+// Host tests for storage: CRC-32, the two-copy slot store, with copies of one
+// sector or several (against a fake NOR flash that can fail or cut a write
+// short), and the preset record
 // and its checks. tests/host/stubs stands in for libDaisy. Build and run on
 // a PC, for example:
 //   g++ -std=c++20 -I. -Itests/host/stubs tests/host/storagetests.cpp core/storage/crc32.cpp core/storage/slotstore.cpp preset.cpp effects/effect.cpp effects/compoundeffect.cpp parameters/*.cpp core/link/cobs.cpp core/link/crc16.cpp core/link/link.cpp core/link/log.cpp -o storagetests && ./storagetests
@@ -223,6 +224,58 @@ PresetData MakePreset() {
     return bank.Get(0);
 }
 
+// A slot of several sectors a copy, as the sound list uses: a record larger
+// than a sector, and only the sectors a record needs are erased
+void TestMultiSectorSlot() {
+    constexpr uint32_t kBase = 3 * Flash::kSectorSize;
+    constexpr size_t kSectors = 8;
+    FakeFlash flash(kBase + SlotStore::RegionSize(1, kSectors) + Flash::kSectorSize);
+    CHECK(SlotStore::RegionSize(1, kSectors) == 2 * kSectors * Flash::kSectorSize);
+    SlotStore store(flash, kBase, 1, kSectors);
+    CHECK(store.MaxPayload() == kSectors * Flash::kSectorSize - SlotStore::kHeaderSize);
+    CHECK(SlotStore(flash, kBase, 1).MaxPayload() == SlotStore::kMaxPayload);
+
+    std::vector<uint8_t> big(27394);
+    for (size_t i = 0; i < big.size(); i++) big[i] = static_cast<uint8_t>(i * 7 + 3);
+    std::vector<uint8_t> out(store.MaxPayload());
+    size_t len = 0;
+    CHECK(store.Load(0, out.data(), len) == SlotStore::Status::Missing);
+
+    flash.erases = 0;
+    CHECK(store.Save(0, big.data(), big.size()));
+    CHECK(flash.erases == 7);  // 27394 bytes and the header: 7 sectors, not 8
+    CHECK(store.Load(0, out.data(), len) == SlotStore::Status::Present);
+    CHECK(len == big.size() && std::memcmp(out.data(), big.data(), len) == 0);
+
+    // A short record after it erases one sector; the long one's tail is
+    // left behind but the CRC covers only the new length
+    std::vector<uint8_t> small = Bytes("short");
+    flash.erases = 0;
+    CHECK(store.Save(0, small.data(), small.size()));
+    CHECK(flash.erases == 1);
+    CHECK(store.Load(0, out.data(), len) == SlotStore::Status::Present);
+    CHECK(len == small.size() && std::memcmp(out.data(), small.data(), len) == 0);
+
+    // A power cut in the middle of a long write keeps the previous record
+    flash.programBudget = 9000;
+    CHECK(!store.Save(0, big.data(), big.size()));
+    flash.programBudget = -1;
+    CHECK(store.Load(0, out.data(), len) == SlotStore::Status::Present);
+    CHECK(len == small.size() && std::memcmp(out.data(), small.data(), len) == 0);
+
+    // Too long for the slot
+    std::vector<uint8_t> huge(store.MaxPayload() + 1);
+    CHECK(!store.Save(0, huge.data(), huge.size()));
+
+    // Nothing written outside the region
+    bool outside = false;
+    for (size_t i = 0; i < flash.mem.size(); i++) {
+        if (i == kBase) i += SlotStore::RegionSize(1, kSectors);
+        if (i < flash.mem.size() && flash.mem[i] != 0xFF) outside = true;
+    }
+    CHECK(!outside);
+}
+
 void TestPresetRecord() {
     PresetData preset = MakePreset();
     uint8_t buf[kPresetRecordMax];
@@ -341,6 +394,7 @@ void TestBankSet() {
 int main() {
     TestCrc32();
     TestSlotStore();
+    TestMultiSectorSlot();
     TestPresetRecord();
     TestPresetCheck();
     TestBankSet();

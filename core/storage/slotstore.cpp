@@ -41,7 +41,7 @@ SlotStore::Copy SlotStore::Check(size_t slot, int copy) {
     uint16_t length = GetU16(header + 12);
     uint8_t  flags  = header[7];
     if (GetU32(header) != kMagic || GetU16(header + 4) != kFormat || header[6] != slot ||
-        length > kMaxPayload || GetU16(header + 14) != 0 ||
+        length > MaxPayload() || GetU16(header + 14) != 0 ||
         ((flags & kFlagDeleted) && length != 0)) {
         return result;
     }
@@ -88,7 +88,7 @@ SlotStore::Status SlotStore::Load(size_t slot, uint8_t* out, size_t& len) {
 }
 
 bool SlotStore::Save(size_t slot, const uint8_t* payload, size_t len) {
-    if (len == 0 || len > kMaxPayload) return false;
+    if (len == 0 || len > MaxPayload()) return false;
     return Write(slot, 0, payload, len);
 }
 
@@ -115,8 +115,12 @@ bool SlotStore::Write(size_t slot, uint8_t flags, const uint8_t* payload, size_t
     if (len > 0) crc = Crc32(payload, len, crc);
     PutU32(header + kCrcOffset, crc);
 
+    // Only the sectors the record needs
     uint32_t offset = SectorOffset(slot, target);
-    if (!flash_.EraseSector(offset)) return false;
+    size_t sectors = (kHeaderSize + len + Flash::kSectorSize - 1) / Flash::kSectorSize;
+    for (size_t i = 0; i < sectors; ++i) {
+        if (!flash_.EraseSector(offset + static_cast<uint32_t>(i * Flash::kSectorSize))) return false;
+    }
     if (len > 0 && !flash_.Program(offset + kHeaderSize, payload, len)) return false;
     // The header last: until it is written, this copy is not valid
     if (!flash_.Program(offset, header, kHeaderSize)) return false;

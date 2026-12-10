@@ -1,6 +1,6 @@
 # Configurations
 
-Status: roadmap phase 7, in progress (December 2026). In place: the configuration record (`core/config/`), the built-in default (`configs/default.json`, compiled into `effects/defaultconfiguration.h`), and building the effect list from it at startup, with CPU limits and sound checks. Not yet: sounds on the pedal (effect mode, preset mode and the 16 preset slots work as before), storing or uploading a configuration, and downloading one. The plan is in the [roadmap](../../roadmap.md).
+Status: roadmap phase 7, in progress (December 2026). In place: the configuration record (`core/config/`), the built-in default (`configs/default.json`, compiled into `effects/defaultconfiguration.h`), and building the effect list from it at startup, with CPU limits and sound checks. Its sounds start the pedal's [sound list](sounds.md) when none is stored. Not yet: storing or uploading a configuration, and downloading one. The plan is in the [roadmap](../../roadmap.md).
 
 ## Model
 
@@ -46,6 +46,6 @@ The host tests (`tests/host/configtests.cpp`) decode the default, encode it back
 1. Decodes the built-in record. It cannot fail in a released build; if it did, the pedal would start with no effects and log the error.
 2. Builds each chain in order (`PopulateEffects()`): a single effect through `CreatePrimitiveEffect()`, a chain through `CreateChain()`. An unknown effect or a chain record that does not decode is left out, with an error. A chain that decodes but cannot be built is listed, passes audio through and shows the fault. No more are built once less than 32 KB of heap is free.
 3. Times each effect ([audio and effects](audio-and-effects.md#measuring-what-each-effect-costs)) and applies the CPU limits: a chain taking 70% of a block or more is logged as a warning; one at 85% or more is left out, with an error. Only the selected chain runs, so each is checked alone. The thresholds are starting values, to be tuned on hardware; today's costliest chain, Mysterious, takes 60%.
-4. Checks each sound against the built effects and logs any it could not apply. Sounds are not used yet.
+4. Checks each sound against the built effects and logs any it could not apply.
 
-The effect list, and so the order of effect mode and the control protocol's effect indices, is the configuration's chain order.
+The effect list, and so the control protocol's effect indices and the chains New sound offers, is the configuration's chain order. The configuration's sounds are used only when the pedal has no stored sound list ([sounds](sounds.md#startup)).

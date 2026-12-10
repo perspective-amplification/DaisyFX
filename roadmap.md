@@ -116,7 +116,8 @@ A pedal holds one configuration: its chains, and an ordered list of sounds. A so
 - A configuration, sounds included, need not survive a firmware update. Updating is a deliberate step, and DaisyControl rebuilds or migrates configurations from its files and uploads them again. A stored configuration the new firmware can still build is kept, so development builds do not clear it; one it cannot build is replaced by the built-in default. If a change would let an old configuration build but behave wrongly, bump the configuration format version so the check refuses it.
 
 - [ ] Drag and drop editor that works with mouse and touch (DaisyControl).
-- [ ] Sounds on the pedal (see below), replacing effect mode, preset mode and the 16 preset slots. Presets saved today are converted to sounds once.
+- [x] Sounds on the pedal (see below), replacing effect mode, preset mode and the 16 preset slots. Presets saved today are converted to sounds once. Done ([sounds](docs/design/sounds.md)). Decided in December 2026: the list is one record of up to 64 sounds at `0x7CF000`, stored in slots of eight sectors a copy that erase only what a save needs; a sound saves every parameter; converted presets come first, ahead of the configuration's sounds, leaving out any at its chain's defaults, and the preset slots are left as they were; the pedal always starts at sound 1; an invalid sound passes audio through dry rather than muting. Until protocol version 6 the preset messages are refused and `STATE` reports the sound's position in the preset slot byte.
+- [ ] Sounds in the control app: protocol version 6 reads the sound list in pages, replaces it whole and selects a sound; `STATE` reports the sound and whether it differs from the saved values. The test page follows; DaisyControl in its own repository.
 - [x] A built-in default configuration: today's single effects and the five factory chains, each with one sound at its defaults, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository. Done ([configurations](docs/design/configurations.md)): the pedal builds its effect list from it. Decided in December 2026: a single effect is a bare primitive by type key, not a one-effect chain; the default keeps today's full list; up to 64 sounds; the repository's file refers to factory chains by key, DaisyControl's files write chains out.
 - [ ] Upload a configuration in pages into a second copy in flash, check it, then switch to it and restart once. An interrupted or refused upload leaves the previous configuration working. The reserved area has 380 KiB free below the presets.
 - [ ] Download the current configuration, with its sounds, so changes made on the pedal can be kept in a file.
@@ -142,7 +143,7 @@ A pedal holds one configuration: its chains, and an ordered list of sounds. A so
 | Delete | Push again to confirm; the last sound cannot be deleted |
 
 - Names and chains are edited in the app: new sounds are named automatically, and the pedal arranges and tunes sounds but does not change what a chain is made of. Every chain gets one default sound when the app adds it; New sound on the pedal can use any chain in the configuration.
-- A sound is about 400 bytes; the list is stored with two copies and a CRC, as presets are, so an interrupted save loses only that save.
+- A sound is up to about 430 bytes; the list is stored with two copies and a CRC, as presets are, so an interrupted save loses only that save.
 - A long press of switch 1 opens the menu instead of moving on, as entering preset mode does today. The menu changes nothing until confirmed; a lock setting can be added if it causes trouble at gigs.
 
 ##### Capacity limits

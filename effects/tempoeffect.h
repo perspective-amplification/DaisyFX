@@ -26,6 +26,10 @@ public:
 
     // Tap tempo: sets the Tempo parameter. Only followed in tempo mode.
     void SetTempo(float tempoHz) override;
+    EffectParameter* GetTempoParameter() const override {
+        return tempoParamIndex_ >= 0 && static_cast<size_t>(tempoParamIndex_) < parameters_.size()
+            ? parameters_[tempoParamIndex_] : nullptr;
+    }
 
     // Presets saved before the Tempo parameter existed kept the tempo in the
     // Time parameter, and applied the note in time mode too: convert them.

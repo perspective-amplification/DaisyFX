@@ -112,7 +112,7 @@
   <div class="row">
     <label><input type="checkbox" id="liveOn" disabled> Follow the pedal</label>
     <label>Effect <select id="liveEffect" disabled></select></label>
-    <label>Preset <select id="livePreset" disabled></select></label>
+    <span id="liveSound"></span>
     <label><input type="checkbox" id="liveBypass" disabled> Bypass</label>
     <span id="liveMode"></span>
   </div>
@@ -120,7 +120,7 @@
 </fieldset>
 
 <fieldset>
-  <legend>Presets</legend>
+  <legend>Presets (firmware before sounds; the pedal now refuses these)</legend>
   <div class="row">
     <button id="presetList" disabled>List presets</button>
     <button id="presetBackup" disabled>Back up to file</button>
@@ -596,7 +596,8 @@ document.getElementById("selftest").onclick = () => {
 
 // ---- Effects (protocol version 2) ----------------------------------------
 
-const MODES = ["effect", "preset", "tuner", "settings"];
+// Mode 0 is "effect" on firmware before sounds; mode 1 is only sent by it
+const MODES = ["play", "preset", "tuner", "settings"];
 const KINDS = ["value", "enum", "time", "integer"];
 const BINDINGS = ["", "pot", "encoder", "button"];
 const MACROS = ["", "mix", "depth", "rate", "feedback", "subdivision"];
@@ -811,9 +812,9 @@ async function runEffectCommand(fn) {
 
 document.getElementById("stateBtn").onclick = () => runEffectCommand(async () => {
   const s = await getState();
-  const flags = ["bypassed", "empty preset", "metronome", "volume"].filter((_, i) => s.flags & (1 << i));
+  const flags = ["bypassed", "invalid sound", "metronome", "volume"].filter((_, i) => s.flags & (1 << i));
   return [`Mode ${MODES[s.mode] ?? s.mode}, effect ${s.effect === NONE ? "none" : s.effect}, ` +
-          `preset slot ${s.slot + 1}${flags.length ? ", " + flags.join(", ") : ""}`];
+          `sound ${s.slot + 1}${flags.length ? ", " + flags.join(", ") : ""}`];
 });
 
 document.getElementById("listBtn").onclick = () => runEffectCommand(async () =>
@@ -840,7 +841,7 @@ const live = { on: false, index: NONE, state: null, controls: new Map(), queue: 
 const editorEl = document.getElementById("editor");
 
 function setLiveEnabled(on) {
-  for (const id of ["liveEffect", "livePreset", "liveBypass"]) $(id).disabled = !on;
+  for (const id of ["liveEffect", "liveBypass"]) $(id).disabled = !on;
 }
 
 function stopLive() {
@@ -876,11 +877,11 @@ function queueState(state) {
 async function applyState(s) {
   if (!live.on) return;
   live.state = s;
-  const flags = ["empty preset", "metronome", "volume"].filter((_, i) => s.flags & (2 << i));
+  const flags = ["invalid sound", "metronome", "volume"].filter((_, i) => s.flags & (2 << i));
   $("liveMode").textContent = `Mode ${MODES[s.mode] ?? s.mode}${flags.length ? ", " + flags.join(", ") : ""}`;
   $("liveBypass").checked = (s.flags & 1) !== 0;
   if (s.effect !== NONE) $("liveEffect").value = s.effect;
-  $("livePreset").value = s.slot;
+  $("liveSound").textContent = `Sound ${s.slot + 1}`;
 
   if (s.effect !== live.index) {
     await buildEditor(s.effect);
@@ -981,7 +982,6 @@ async function liveRequest(type, payload) {
   }
 }
 
-for (let i = 0; i < PRESET_SLOTS; i++) $("livePreset").add(new Option(`${i + 1}`, i));
 
 $("liveOn").onchange = async (e) => {
   if (!e.target.checked) {
@@ -1113,7 +1113,6 @@ $("presetRestore").onchange = async (e) => {
 };
 
 $("liveEffect").onchange = (e) => liveRequest(T.SELECT_EFFECT, Uint8Array.of(Number(e.target.value)));
-$("livePreset").onchange = (e) => liveRequest(T.LOAD_PRESET, Uint8Array.of(Number(e.target.value)));
 $("liveBypass").onchange = (e) => liveRequest(T.SET_BYPASS, Uint8Array.of(e.target.checked ? 1 : 0));
 </script>
 </body>

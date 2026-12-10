@@ -5,12 +5,13 @@
 // default (configs/default.json, compiled into effects/defaultconfiguration.h):
 // it decodes, encodes back to the same bytes, builds every chain from the
 // real effects in the order the pedal has always listed them, and every
-// sound fits its chain.
+// sound fits its chain; and the sound list record and the sound helpers
+// (sounds.cpp).
 //
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
 // with the same includes, every effect's .cpp, and core\config\config.cpp:
-//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\configtests.cpp core\config\config.cpp core\chain\chain.cpp effects\*.cpp parameters\*.cpp preset.cpp core\describe\description.cpp core\link\*.cpp daisysp.lib /Fe:configtests.exe && configtests.exe
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\configtests.cpp core\config\config.cpp sounds.cpp core\chain\chain.cpp effects\*.cpp parameters\*.cpp preset.cpp core\describe\description.cpp core\link\*.cpp daisysp.lib /Fe:configtests.exe && configtests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include "effects/effectfactory.h"
 #include "effects/tempoeffect.h"
 #include "preset.h"
+#include "sounds.h"
 
 using namespace perspective;
 
@@ -116,6 +118,162 @@ void TestDefaultBuilds() {
     for (Effect* e : effects) delete e;
 }
 
+void TestSoundList() {
+    // The default's sounds, stored and read back
+    config::Configuration c;
+    config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c);
+    std::vector<uint8_t> buf(config::kMaxSoundListBytes);
+    size_t n = config::EncodeSoundList(c.sounds, buf.data(), buf.size());
+    CHECK(n > 0);
+    std::vector<config::Sound> back;
+    CHECK(config::DecodeSoundList(buf.data(), n, back) == config::Error::None);
+    CHECK(back.size() == c.sounds.size());
+    for (size_t i = 0; i < back.size() && i < c.sounds.size(); i++) {
+        CHECK(std::strcmp(back[i].chain, c.sounds[i].chain) == 0);
+        CHECK(std::strcmp(back[i].name, c.sounds[i].name) == 0);
+        CHECK(back[i].flags == c.sounds[i].flags && back[i].values.size() == c.sounds[i].values.size());
+    }
+    CHECK(config::DecodeSoundList(buf.data(), n - 1, back) != config::Error::None);
+    CHECK(config::EncodeSoundList(c.sounds, buf.data(), n - 1) == 0);
+    buf[0] = config::kSoundListFormat + 1;
+    CHECK(config::DecodeSoundList(buf.data(), n, back) != config::Error::None);
+
+    // The longest list fits the bound the firmware's buffer is sized by
+    std::vector<config::Sound> full(config::kMaxSounds);
+    for (size_t i = 0; i < full.size(); i++) {
+        std::memset(full[i].chain, 'k', config::kKeyLen - 1);
+        std::memset(full[i].name, 'n', config::kNameLen - 1);
+        for (size_t v = 0; v < config::kMaxValues; v++) {
+            full[i].values.push_back({0, static_cast<uint8_t>(v), 1.5f});
+        }
+    }
+    n = config::EncodeSoundList(full, buf.data(), buf.size());
+    CHECK(n > 0 && n <= config::kMaxSoundListBytes);
+    CHECK(config::DecodeSoundList(buf.data(), n, back) == config::Error::None && back.size() == full.size());
+    full.emplace_back();  // One more than a list holds
+    std::vector<uint8_t> bigger(config::kMaxSoundListBytes + 1024);
+    CHECK(config::EncodeSoundList(full, bigger.data(), bigger.size()) == 0);
+}
+
+void TestSoundHelpers() {
+    config::Configuration c;
+    config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c);
+    std::vector<Effect*> effects;
+    PopulateEffects(&effects, 48000.0f, c, nullptr);
+    Effect* delay = effects[0];
+    Effect* sandman = effects[21];
+
+    // A sound on a chain that is not built, or saved with another schema, is invalid
+    config::Sound sound;
+    std::strcpy(sound.chain, "sandman");
+    CHECK(FindChainForSound(sound, effects) == 21);
+    CHECK(SoundIsPlayable(sound, effects));
+    CHECK(std::strcmp(SoundDisplayName(sound, effects), sandman->GetName()) == 0);
+    std::strcpy(sound.name, "Solo");
+    CHECK(std::strcmp(SoundDisplayName(sound, effects), "Solo") == 0);
+    config::Sound other;
+    std::strcpy(other.chain, "looper");
+    CHECK(FindChainForSound(other, effects) == -1 && !SoundIsPlayable(other, effects));
+    CHECK(std::strcmp(SoundDisplayName(other, effects), "looper") == 0);
+
+    // Captured values apply back; anything else returns to its default
+    EffectParameter* mix = delay->GetParameter(0);
+    EffectParameter* feedback = delay->GetParameter(3);
+    float mixDefault = mix->GetDefault();
+    mix->SetValue(mixDefault > 0.5f ? 0.1f : 0.9f);
+    float edited = mix->GetValue();
+    config::Sound saved;
+    CaptureSound(delay, saved);
+    CHECK(std::strcmp(saved.chain, "delay") == 0);
+    CHECK(saved.schemaVersion == delay->GetSchemaVersion());
+    CHECK(!saved.values.empty());
+    CHECK(!SoundDiffers(saved, delay, nullptr));
+    feedback->SetValue(feedback->GetMax());
+    CHECK(SoundDiffers(saved, delay, nullptr));
+    CHECK(!SoundDiffers(saved, delay, feedback));  // Ignored, as the tempo is
+    ApplySound(saved, delay);
+    CHECK(mix->GetValue() == edited);
+    CHECK(!SoundDiffers(saved, delay, nullptr));
+
+    config::Sound bare;  // No values: every parameter at its default
+    std::strcpy(bare.chain, "delay");
+    CHECK(SoundDiffers(bare, delay, nullptr));
+    ApplySound(bare, delay);
+    CHECK(mix->GetValue() == mixDefault);
+    CHECK(!SoundDiffers(bare, delay, nullptr));
+
+    // The tempo parameter: a tempo effect's own, a chain's tempo control;
+    // none where children hold the tempo (Fly) or there is no tempo. A
+    // sound's tempo carries over through SetTempo(), which reaches both.
+    CHECK(delay->GetTempoParameter() != nullptr);
+    CHECK(effects[18]->GetTempoParameter() != nullptr);  // Streets
+    CHECK(effects[19]->GetTempoParameter() == nullptr && effects[19]->HasTempoMode());  // Fly
+    CHECK(sandman->GetTempoParameter() == nullptr && !sandman->HasTempoMode());
+    CHECK(effects[14]->GetTempoParameter() == nullptr && !effects[14]->HasTempoMode());  // Drive
+    delay->SetTempo(2.0f);
+    CHECK(delay->GetTempoParameter()->GetValue() == 120.0f);
+
+    // Names for copies
+    std::vector<config::Sound> list(2);
+    std::strcpy(list[0].name, "Lead");
+    std::strcpy(list[1].name, "Lead 2");
+    char name[config::kNameLen];
+    NameForCopy("Lead", list, name, sizeof(name));
+    CHECK(std::strcmp(name, "Lead 3") == 0);
+    NameForCopy("Lead 2", list, name, sizeof(name));
+    CHECK(std::strcmp(name, "Lead 3") == 0);
+    NameForCopy("Rhythm", list, name, sizeof(name));
+    CHECK(std::strcmp(name, "Rhythm 2") == 0);
+    char longName[config::kNameLen];
+    std::memset(longName, 'x', sizeof(longName) - 1);
+    longName[sizeof(longName) - 1] = '\0';
+    NameForCopy(longName, list, name, sizeof(name));
+    CHECK(std::strlen(name) == config::kNameLen - 1);
+    CHECK(std::strcmp(name + config::kNameLen - 3, " 2") == 0);
+
+    // Converting presets: they come first, in slot order; one at the chain's
+    // defaults (the factory Sandman) is left out
+    PresetBank bank;
+    PresetData preset{};
+    preset.occupied = true;
+    std::strcpy(preset.effectKey, "sandman");
+    std::strcpy(preset.name, "Sandman");
+    preset.schemaVersion = sandman->GetSchemaVersion();
+    for (size_t i = 0; i < sandman->GetParameterCount(); i++) {
+        EffectParameter* p = sandman->GetParameter(i);
+        if (p->IsInternal()) continue;
+        preset.params[preset.paramCount++] = {0, p->GetId(), p->GetDefault()};
+    }
+    bank.Set(0, preset);
+    PresetData mine = preset;
+    std::strcpy(mine.name, "Mine");
+    mine.params[0].value = mine.params[0].value > 0.5f ? 0.2f : 0.8f;
+    bank.Set(3, mine);
+    PresetData stale{};
+    stale.occupied = true;
+    std::strcpy(stale.effectKey, "looper");
+    std::strcpy(stale.name, "Gone");
+    bank.Set(5, stale);
+    std::vector<config::Sound> sounds = ConvertPresets(bank, c.sounds, effects);
+    CHECK(sounds.size() == 2 + c.sounds.size());
+    CHECK(std::strcmp(sounds[0].name, "Mine") == 0 && std::strcmp(sounds[0].chain, "sandman") == 0);
+    CHECK(sounds[0].values.size() == preset.paramCount);
+    CHECK(std::strcmp(sounds[1].name, "Gone") == 0 && !SoundIsPlayable(sounds[1], effects));  // Kept, invalid
+    CHECK(std::strcmp(sounds[2].chain, c.sounds[0].chain) == 0);
+    CHECK(ConvertPresets(PresetBank(), c.sounds, effects).size() == c.sounds.size());
+
+    // Never more than a list holds: the configuration's last sounds are dropped
+    PresetBank fullBank;
+    for (size_t slot = 0; slot < PRESET_COUNT; slot++) fullBank.Set(slot, mine);
+    std::vector<config::Sound> many = c.sounds;
+    while (many.size() < config::kMaxSounds) many.push_back(c.sounds[0]);
+    sounds = ConvertPresets(fullBank, many, effects);
+    CHECK(sounds.size() == config::kMaxSounds);
+    CHECK(std::strcmp(sounds[0].name, "Mine") == 0);
+
+    for (Effect* e : effects) delete e;
+}
+
 // A small configuration, encoded, for the decoder's checks
 std::vector<uint8_t> Encoded(const config::Configuration& c) {
     std::vector<uint8_t> buf(8192);
@@ -193,6 +351,8 @@ int main() {
     TestDefaultDecodes();
     TestDefaultBuilds();
     TestDecodeRefuses();
+    TestSoundList();
+    TestSoundHelpers();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

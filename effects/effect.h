@@ -51,6 +51,10 @@ public:
 
     // Set tempo (called from tap tempo)
     virtual void SetTempo(float tempo);
+
+    // The parameter holding the tempo in BPM, which tap tempo writes; nullptr
+    // if the effect has none, or (a compound) its children hold the tempo
+    virtual EffectParameter* GetTempoParameter() const { return nullptr; }
     
     // Set/get metronome enabled state (global from Perspective)
     virtual void SetMetronomeEnabled(bool enabled);

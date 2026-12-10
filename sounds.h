@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Oliver Gardiner
+#ifndef PERSPECTIVE_SOUNDS_H
+#define PERSPECTIVE_SOUNDS_H
+
+// Sounds (docs/design/sounds.md): a chain with the values to apply to it.
+// The pedal steps through one list of them. These helpers know effects but
+// not the hardware, so the host tests can run them.
+
+#include <cstddef>
+#include <vector>
+
+#include "core/config/config.h"
+#include "preset.h"
+
+namespace perspective {
+
+class Effect;
+class EffectParameter;
+
+// The effect a sound's chain names, or -1
+int FindChainForSound(const config::Sound& sound, const std::vector<Effect*>& effects);
+
+// Whether the sound can be applied: its chain exists and, if it has
+// values, they were saved with the chain's schema version. A sound that
+// cannot be applied shows as invalid and passes audio through.
+bool SoundIsPlayable(const config::Sound& sound, const std::vector<Effect*>& effects);
+
+// Stores the effect's current values (all but internal parameters) in the
+// sound, with its chain key and schema version; name and flags are kept
+void CaptureSound(Effect* effect, config::Sound& sound);
+
+// Sets every parameter to its default, then the sound's values, as a preset
+// is applied (ApplyPresetValues()). The caller runs Update().
+void ApplySound(const config::Sound& sound, Effect* effect);
+
+// Whether the effect's values differ from the sound's saved ones (its
+// values, defaults for the rest), ignoring ignore if given (the tempo,
+// which carries over between sounds)
+bool SoundDiffers(const config::Sound& sound, Effect* effect, const EffectParameter* ignore);
+
+// The name to show: the sound's, or its chain's when it has none
+const char* SoundDisplayName(const config::Sound& sound, const std::vector<Effect*>& effects);
+
+// A name for a copy of base not used by another sound: "Sandman 2", then
+// "Sandman 3", shortened to fit if need be
+void NameForCopy(const char* base, const std::vector<config::Sound>& sounds, char* out, size_t cap);
+
+// The list a pedal starts with when none is stored: its presets, in slot
+// order, then the configuration's sounds. A preset whose values all equal
+// its chain's defaults is left out, as the configuration's own sound for
+// that chain plays the same (the factory Sandman preset). At most
+// config::kMaxSounds; the configuration's last sounds are dropped first.
+std::vector<config::Sound> ConvertPresets(const PresetBank& bank, const std::vector<config::Sound>& defaults,
+                                          const std::vector<Effect*>& effects);
+
+} // namespace perspective
+
+#endif // PERSPECTIVE_SOUNDS_H

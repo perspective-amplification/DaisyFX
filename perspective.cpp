@@ -9,6 +9,7 @@
 #include "effects/effectfactory.h"
 #include "effects/defaultconfiguration.h"
 #include "effects/tempoeffect.h"
+#include "sounds.h"
 #include "core/link/log.h"
 #include "core/describe/description.h"
 #include <cmath>
@@ -96,7 +97,8 @@ void Perspective::Init() {
 
     LoadEffects(); // Load effects before registering listeners so we can populate effect selection menu
 
-    LoadPresetsFromFlash();
+    LoadSounds();
+    SelectSound(0);
 
     // Effect messages from the control app, handled in Exec() via ServiceLink()
     hardware.GetLink().SetMessageHandler(this);
@@ -131,14 +133,12 @@ void Perspective::Exec() {
             eventHandler_.ProcessEvents();
         }
 
-        // Service deferred preset saves outside the audio ISR, one slot per
-        // pass. switchingEffect_ passes audio through dry during the write.
-        if (pendingPresetSaves_ != 0) {
-            size_t slot = 0;
-            while (!(pendingPresetSaves_ & (1u << slot))) slot++;
-            pendingPresetSaves_ &= ~(1u << slot);
+        // Write the sound list outside event handling, after a menu action.
+        // switchingEffect_ passes audio through dry during the write.
+        if (pendingSoundSave_) {
+            pendingSoundSave_ = false;
             switchingEffect_ = true;
-            SaveSlotToFlash(slot);
+            SaveSoundsToFlash();
             switchingEffect_ = false;
         }
 
@@ -164,8 +164,7 @@ uint16_t ReadU16(const uint8_t* p) {
 
 uint8_t ModeCode(PerspectiveMode mode) {
     switch (mode) {
-        case PerspectiveMode::EFFECT:   return 0;
-        case PerspectiveMode::PRESET:   return 1;
+        case PerspectiveMode::PLAY:     return 0;
         case PerspectiveMode::TUNER:    return 2;
         case PerspectiveMode::SETTINGS: return 3;
     }
@@ -187,13 +186,13 @@ float PickupTolerance(const EffectParameter* param) {
 void Perspective::WriteState(uint8_t* out) const {
     uint8_t flags = 0;
     if (bypassMode_) flags |= 0x01;
-    if (mode_ == PerspectiveMode::PRESET && presetMuted_) flags |= 0x02;
+    if (!currentEffect_) flags |= 0x02;  // An invalid sound: audio passes through
     if (metronomeEnabled_) flags |= 0x04;
     if (volumeMode_) flags |= 0x08;
     out[0] = ModeCode(mode_);
     out[1] = currentEffect_ && currentEffectIndex_ < 0xFF
         ? static_cast<uint8_t>(currentEffectIndex_) : describe::kNoIndex;
-    out[2] = static_cast<uint8_t>(currentPresetSlot_);
+    out[2] = static_cast<uint8_t>(currentSound_);  // Protocol version 6 reports sounds properly
     out[3] = flags;
 }
 
@@ -243,7 +242,7 @@ bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_
         return link.SendError(link::ErrorCode::BadPayload, type, seq);
     }
     // Only the current effect, while the pedal is showing it
-    if (mode_ != PerspectiveMode::EFFECT || !currentEffect_ || payload[0] != currentEffectIndex_) {
+    if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_ || !currentEffect_ || payload[0] != currentEffectIndex_) {
         return link.SendError(link::ErrorCode::BadState, type, seq);
     }
     EffectParameter* param = describe::FindParameter(currentEffect_, payload[1], payload[2]);
@@ -329,20 +328,25 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             HandleSetParameter(link, seq, payload, len);
             return true;
         case MessageType::SelectEffect: {
+            // Until protocol version 6: the first sound on that chain
             if (len != 1 || payload[0] >= effects_.size()) break;
-            if (mode_ == PerspectiveMode::PRESET && !presetEditMode_) {
-                ExitPresetMode();
-            } else if (mode_ != PerspectiveMode::EFFECT) {
+            int found = -1;
+            for (size_t i = 0; i < sounds_.size() && found < 0; i++) {
+                if (FindChainForSound(sounds_[i], effects_) == payload[0] && SoundIsPlayable(sounds_[i], effects_)) {
+                    found = static_cast<int>(i);
+                }
+            }
+            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_ || found < 0) {
                 link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
                 return true;
             }
-            if (payload[0] != currentEffectIndex_) SetCurrentEffect(payload[0]);
+            if (currentEffect_ != effects_[payload[0]]) SelectSound(static_cast<size_t>(found));
             ReplyState(link, seq);
             return true;
         }
         case MessageType::SetBypass: {
             if (len != 1 || payload[0] > 1) break;
-            if (mode_ != PerspectiveMode::EFFECT && mode_ != PerspectiveMode::PRESET) {
+            if (mode_ != PerspectiveMode::PLAY) {
                 link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
                 return true;
             }
@@ -350,25 +354,13 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             ReplyState(link, seq);
             return true;
         }
-        case MessageType::LoadPreset: {
-            if (len != 1 || payload[0] >= PRESET_COUNT) break;
-            if (mode_ == PerspectiveMode::EFFECT) {
-                currentPresetSlot_ = payload[0];
-                EnterPresetMode();
-            } else if (mode_ == PerspectiveMode::PRESET && !presetEditMode_) {
-                currentPresetSlot_ = payload[0];
-                LoadPresetAtIndex(currentPresetSlot_);
-            } else {
-                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
-                return true;
-            }
-            ReplyState(link, seq);
-            return true;
-        }
+        case MessageType::LoadPreset:
         case MessageType::GetPreset:
         case MessageType::PutPreset:
         case MessageType::DeletePreset:
-            HandlePresetMessage(link, type, seq, payload, len);
+            // There are no preset slots: sounds replace them, and protocol
+            // version 6 reads and writes them
+            link.SendError(link::ErrorCode::NotSupported, static_cast<uint8_t>(type), seq);
             return true;
         case MessageType::Subscribe: {
             if (len != 1 || payload[0] > 1) break;
@@ -438,14 +430,6 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
             out[1][i] = 0.0f;
 #endif
         }
-    } else if (mode_ == PerspectiveMode::PRESET && presetMuted_) {
-        // Preset mode with empty slot: mute output
-        for (size_t i = 0; i < size; i++) {
-            out[0][i] = 0.0f;
-#if !defined(PERSPECTIVE_PLATFORM_AMP)
-            out[1][i] = 0.0f;
-#endif
-        }
     } else if (currentEffect_ && !bypassMode_) {
         // Hand the dry input down as a sidechain key before processing, so
         // detector-driven effects can follow the guitar rather than their own input.
@@ -459,7 +443,7 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
         ledPulseBrightness = currentEffect_->GetTempoPulseBrightness();
         hardware.SetLedBrightness(LED_2_IDX, currentEffect_->GetEnvelopeBrightness());
     } else {
-        // Bypass or fallback: pass input through unchanged
+        // Bypass, or an invalid sound (no current effect): pass input through unchanged
         for (size_t i = 0; i < size; i++){
             out[0][i] = in[0][i];
 #if !defined(PERSPECTIVE_PLATFORM_AMP)
@@ -503,7 +487,7 @@ void Perspective::RegisterEventListeners() {
     // Generic listener for knob changes - updates effect parameters
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT) return;
+            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
             if (!currentEffect_) return;
             
             // Find parameter with matching index
@@ -536,10 +520,11 @@ void Perspective::RegisterEventListeners() {
         UIEventType::KNOB_CHANGED
     );
 
-    // Effect mode: Encoder 1 rotate = select parameter, Encoder 2 rotate = set value of selected parameter (while editing)
+    // Play: Encoder 1 rotate = select parameter, Encoder 2 rotate = set value
+    // of selected parameter (while editing), or turn through the sound menu
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT) return;
+            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
             if (!currentEffect_) return;
             if (paramEditMode_) return; // Selection locked while editing
             if (event.value > 0) {
@@ -553,7 +538,11 @@ void Perspective::RegisterEventListeners() {
     );
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT) return;
+            if (mode_ != PerspectiveMode::PLAY) return;
+            if (soundMenuOpen_) {
+                TurnSoundMenu(event.value);
+                return;
+            }
             if (!currentEffect_) return;
             if (!paramEditMode_) return; // Rotation only adjusts value while editing
             AdjustSelectedParameter(event.value);
@@ -561,36 +550,6 @@ void Perspective::RegisterEventListeners() {
         UIEventType::ENCODER_CHANGED,
         ENCODER_2_IDX
     );
-
-    // Preset mode: encoder changes only pass through for the tempo effect's Encoder 1 (unchanged behavior)
-    eventHandler_.RegisterListener(
-        [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::PRESET) return;
-            if (!currentEffect_) return;
-            if (presetEditMode_) return;
-            // In preset mode, only allow encoder 1 changes for tempo effects
-            if (!currentEffect_->HasTempoMode() || event.controlIndex != ENCODER_1_IDX) return;
-
-            // Find parameter with matching index
-            for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
-                EffectParameter* param = currentEffect_->GetParameter(i);
-                if (param && param->GetIndex() == event.controlIndex) {
-                    // Update parameter based on control binding
-                    if (param->GetControlBinding() == ControlBinding::ENCODER) {
-                        if (event.value > 0) {
-                            param->Increment(event.value);
-                        } else if (event.value < 0) {
-                            param->Decrement(-event.value);
-                        }
-                        OnParameterEdited(param);
-                        break;
-                    }
-                }
-            }
-        },
-        UIEventType::ENCODER_CHANGED
-    );
-
 
     // Settings mode: handle all settings parameters (knob/encoder)
     eventHandler_.RegisterListener(
@@ -630,12 +589,8 @@ void Perspective::RegisterEventListeners() {
     // Generic listener for button presses - updates toggle parameters
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT && mode_ != PerspectiveMode::PRESET) return;
+            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
             if (!currentEffect_) return;
-            if (mode_ == PerspectiveMode::PRESET && presetEditMode_) return;
-            // In preset mode, only allow encoder 1 button toggles for tempo effects
-            if (mode_ == PerspectiveMode::PRESET
-                && (!currentEffect_->HasTempoMode() || event.controlIndex != ENCODER_1_BUTTON_IDX)) return;
             
             // Find parameter with matching index
             for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
@@ -646,7 +601,7 @@ void Perspective::RegisterEventListeners() {
                         // A time parameter's mode toggle only fires while that time
                         // parameter is selected in edit mode.
                         EffectParameter* pairedTime = FindTimeParameterForModeToggle(param);
-                        if (mode_ == PerspectiveMode::EFFECT && pairedTime != nullptr) {
+                        if (pairedTime != nullptr) {
                             bool isSelected = selectedParamIndex_ >= 0
                                 && currentEffect_->GetParameter(static_cast<size_t>(selectedParamIndex_)) == pairedTime;
                             if (!isSelected) break;
@@ -662,7 +617,7 @@ void Perspective::RegisterEventListeners() {
         UIEventType::BUTTON_RELEASED
     );
     
-    // Register listener for Switch_1 being pressed (next effect / exit settings / preset up)
+    // Register listener for Switch_1 being pressed (next sound / exit settings)
     // Note: tuner exit is handled via direct polling in Exec() to bypass event timing issues
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
@@ -670,57 +625,22 @@ void Perspective::RegisterEventListeners() {
                 ExitSettingsMode();
                 return;
             }
-            if (mode_ == PerspectiveMode::PRESET) {
-                if (presetEditMode_) return;
-                currentPresetSlot_ = (currentPresetSlot_ + 1) % PRESET_COUNT;
-                LoadPresetAtIndex(currentPresetSlot_);
-                return;
-            }
-            if (mode_ != PerspectiveMode::EFFECT) return;
-            if (effects_.empty()) return;
-            
-            // Navigate to next effect (wrap around)
-            if (currentEffectIndex_ < effects_.size() - 1) {
-                SetCurrentEffect(currentEffectIndex_ + 1);
-            } else {
-                SetCurrentEffect(0); // Wrap to first effect
-            }
+            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
+            if (sounds_.empty()) return;
+            SelectSound((currentSound_ + 1) % sounds_.size());  // Wraps to the first
         },
         UIEventType::BUTTON_RELEASED,
         0  // Index 0 = Switch_1
     );
 
-    // Preset mode: encoder 2 rotation selects edit option (only when in edit sub-mode)
+    // Encoder 2 button: confirms in the sound menu, otherwise toggles
+    // parameter edit mode
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::PRESET) return;
-            if (!presetEditMode_) return;
-            
-            int optionCount = static_cast<int>(PresetEditOption::COUNT);
-            if (event.value > 0) {
-                presetEditSelection_ = (presetEditSelection_ + 1) % optionCount;
-            } else if (event.value < 0) {
-                presetEditSelection_ = (presetEditSelection_ + optionCount - 1) % optionCount;
-            }
-            UpdatePresetDisplay();
-        },
-        UIEventType::ENCODER_CHANGED,
-        1  // Index 1 = Encoder 2
-    );
-
-    // Preset mode: encoder 2 button toggles edit sub-mode / confirms action
-    // Effect mode: encoder 2 button toggles parameter edit mode
-    eventHandler_.RegisterListenerByIndex(
-        [this](const UIEvent& event) {
-            if (mode_ == PerspectiveMode::PRESET) {
-                if (!presetEditMode_) {
-                    EnterPresetEditMode();
-                } else {
-                    ExecutePresetEditAction();
-                }
-                return;
-            }
-            if (mode_ == PerspectiveMode::EFFECT) {
+            if (mode_ != PerspectiveMode::PLAY) return;
+            if (soundMenuOpen_) {
+                PushSoundMenu();
+            } else {
                 ToggleParameterEditMode();
             }
         },
@@ -728,16 +648,15 @@ void Perspective::RegisterEventListeners() {
         ENCODER_2_BUTTON_IDX
     );
     
-    // Register listener for Switch_1 being held (enter preset mode / exit preset mode)
+    // Register listener for Switch_1 being held (open the sound menu, or leave
+    // it without changing anything)
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ == PerspectiveMode::PRESET) {
-                if (presetEditMode_) return;
-                ExitPresetMode();
-                return;
-            }
-            if (mode_ == PerspectiveMode::EFFECT) {
-                EnterPresetMode();
+            if (mode_ != PerspectiveMode::PLAY) return;
+            if (soundMenuOpen_) {
+                CloseSoundMenu(true);
+            } else {
+                OpenSoundMenu();
             }
         },
         UIEventType::BUTTON_HELD,
@@ -747,7 +666,7 @@ void Perspective::RegisterEventListeners() {
     // Register listener for Switch_1 + Switch_2 held together (enter settings mode)
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT) return;
+            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
             bool isSwitch1And2 = (event.controlIndex == 0 && event.previousValue == 1)
                               || (event.controlIndex == 1 && event.previousValue == 0);
             if (isSwitch1And2) {
@@ -757,24 +676,12 @@ void Perspective::RegisterEventListeners() {
         UIEventType::BUTTONS_HELD_TOGETHER
     );
     
-    // Register listener for Switch_2 being pressed (previous effect / preset down)
+    // Register listener for Switch_2 being pressed (previous sound)
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ == PerspectiveMode::PRESET) {
-                if (presetEditMode_) return;
-                currentPresetSlot_ = (currentPresetSlot_ + PRESET_COUNT - 1) % PRESET_COUNT;
-                LoadPresetAtIndex(currentPresetSlot_);
-                return;
-            }
-            if (mode_ != PerspectiveMode::EFFECT) return;
-            if (effects_.empty()) return;
-            
-            // Navigate to previous effect (wrap around)
-            if (currentEffectIndex_ > 0) {
-                SetCurrentEffect(currentEffectIndex_ - 1);
-            } else {
-                SetCurrentEffect(effects_.size() - 1); // Wrap to last effect
-            }
+            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) return;
+            if (sounds_.empty()) return;
+            SelectSound((currentSound_ + sounds_.size() - 1) % sounds_.size());  // Wraps to the last
         },
         UIEventType::BUTTON_RELEASED,
         1  // Index 1 = Switch_2
@@ -783,7 +690,7 @@ void Perspective::RegisterEventListeners() {
     // Register listener for Switch_2 being held (enter tuner mode)
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ == PerspectiveMode::EFFECT) {
+            if (mode_ == PerspectiveMode::PLAY && !soundMenuOpen_) {
                 EnterTunerMode();
             }
         },
@@ -791,10 +698,10 @@ void Perspective::RegisterEventListeners() {
         1  // Index 1 = Switch_2
     );
     
-    // Register listener for Switch_3 being pressed (bypass toggle) - works in EFFECT and PRESET modes
+    // Register listener for Switch_3 being pressed (bypass toggle) - works while playing
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT && mode_ != PerspectiveMode::PRESET) return;
+            if (mode_ != PerspectiveMode::PLAY) return;
             ToggleBypass();
         },
         UIEventType::BUTTON_RELEASED,
@@ -804,7 +711,7 @@ void Perspective::RegisterEventListeners() {
     // Register listener for Switch_3 being held (enter/exit volume mode)
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT && mode_ != PerspectiveMode::PRESET) return;
+            if (mode_ != PerspectiveMode::PLAY) return;
             if (volumeMode_) {
                 ExitVolumeMode();
             } else if (CanEnterVolumeMode()) {
@@ -815,20 +722,20 @@ void Perspective::RegisterEventListeners() {
         2  // Index 2 = Switch_3
     );
     
-    // Register listener for Switch_4 being pressed (tap tempo) - works in EFFECT and PRESET modes
+    // Register listener for Switch_4 being pressed (tap tempo) - works while playing
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT && mode_ != PerspectiveMode::PRESET) return;
+            if (mode_ != PerspectiveMode::PLAY) return;
             HandleTapTempo();
         },
         UIEventType::BUTTON_RELEASED,
         3  // Index 3 = Switch_4
     );
     
-    // Register listener for Switch_4 being held (metronome toggle) - works in EFFECT and PRESET modes
+    // Register listener for Switch_4 being held (metronome toggle) - works while playing
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ != PerspectiveMode::EFFECT && mode_ != PerspectiveMode::PRESET) return;
+            if (mode_ != PerspectiveMode::PLAY) return;
             ToggleMetronome();
         },
         UIEventType::BUTTON_HELD,
@@ -867,6 +774,7 @@ void Perspective::HandleTapTempo() {
         // Tap tempo sets the effect's tempo parameter (or a compound's time
         // parameters in tempo mode): update the effect and show the new value
         currentEffect_->SetTempo(tempoHz);
+        lastTempoBpm_ = tempoHz * 60.0f;
         UpdateCurrentEffect();
         RefreshParameterDisplays();
     }
@@ -972,17 +880,8 @@ void Perspective::LoadEffects() {
                     return;
                 }
             }
-            if (mode_ == PerspectiveMode::PRESET) {
-                // In preset mode, only encoder 1 params on tempo effects are highlighted
-                bool controllable = currentEffect_ && currentEffect_->HasTempoMode()
-                    && param->GetControlBinding() == ControlBinding::ENCODER
-                    && param->GetIndex() == ENCODER_1_IDX;
-                if (controllable) {
-                    this->UpdateParameterDisplayHighlighted(param, displayIndex + 1);
-                } else {
-                    this->UpdateParameterDisplay(param, displayIndex + 1);
-                }
-            } else if (mode_ == PerspectiveMode::EFFECT && (int)displayIndex == param->GetDisplayIndex()
+            if (mode_ != PerspectiveMode::PLAY) return;  // Settings or the tuner own the display
+            if ((int)displayIndex == param->GetDisplayIndex()
                        && selectedParamIndex_ >= 0 && currentEffect_
                        && currentEffect_->GetParameter(selectedParamIndex_) == param) {
                 if (paramEditMode_) {
@@ -995,18 +894,15 @@ void Perspective::LoadEffects() {
             }
         });
     }
-    
-    // Set the first effect as current
-    SetCurrentEffect(0);
 }
 
-void Perspective::SetCurrentEffect(size_t index) {
+void Perspective::SwitchToEffect(size_t index) {
     if (index >= effects_.size()) {
         return; // Invalid index
     }
 
+    // Set by the caller, which clears it once the sound's values are applied
     switchingEffect_ = true;
-    const uint32_t switchStart = System::GetTick();
 
     Effect* nextEffect = effects_[index];
 
@@ -1025,27 +921,6 @@ void Perspective::SetCurrentEffect(size_t index) {
 
     currentEffectIndex_ = index;
     currentEffect_ = nextEffect;
-    switchingEffect_ = false;
-    LogSwitchTiming("effect", switchStart);
-
-    ResetTiming();
-    ArmKnobPickup();
-    ResetParameterSelection();
-
-    // Auto-exit volume mode if the new effect uses the expression pedal
-    if (volumeMode_ && currentEffect_->UsesExpressionPedal()) {
-        ExitVolumeMode();
-    }
-
-    // Clear the display before showing new effect
-    hardware.ClearDisplay();
-    
-    hardware.SetParameterDisplay(0, currentEffect_->GetName(), "");
-    
-    // Display initial values for visible parameters only, highlighting the selected one
-    RefreshParameterDisplays();
-    
-    UpdateStatusDisplay();
 }
 
 void Perspective::UpdateParameterDisplay(EffectParameter* param, size_t displayIndex) {
@@ -1077,7 +952,7 @@ void Perspective::UpdateParameterRow(EffectParameter* param, size_t displayIndex
 
     // Preserve the select/edit highlight when a macro pot or other control updates a
     // row that happens to be the parameter currently selected via the encoders.
-    bool isSelected = mode_ == PerspectiveMode::EFFECT && selectedParamIndex_ >= 0
+    bool isSelected = mode_ == PerspectiveMode::PLAY && selectedParamIndex_ >= 0
         && currentEffect_ && currentEffect_->GetParameter(static_cast<size_t>(selectedParamIndex_)) == param;
 
     if (isSelected && paramEditMode_) {
@@ -1099,19 +974,7 @@ void Perspective::UpdateStatusDisplay() {
 void Perspective::ShowParameterRow(EffectParameter* param) {
     if (!param || param->GetDisplayIndex() < 0) return;
     size_t row = static_cast<size_t>(param->GetDisplayIndex()) + 1;
-    if (mode_ == PerspectiveMode::PRESET) {
-        // In preset mode only encoder 1 on a tempo effect can be adjusted
-        bool controllable = currentEffect_ && currentEffect_->HasTempoMode()
-            && param->GetControlBinding() == ControlBinding::ENCODER
-            && param->GetIndex() == ENCODER_1_IDX;
-        if (controllable) {
-            UpdateParameterDisplayHighlighted(param, row);
-        } else {
-            UpdateParameterDisplay(param, row);
-        }
-    } else {
-        UpdateParameterRow(param, row);
-    }
+    UpdateParameterRow(param, row);
 }
 
 void Perspective::OnParameterEdited(EffectParameter* param) {
@@ -1120,6 +983,7 @@ void Perspective::OnParameterEdited(EffectParameter* param) {
     deferredRows_[0] = param;
     deferredRowCount_ = 1;
     UpdateCurrentEffect();
+    NoteSoundEdited();
 }
 
 // Applies parameter changes to the current effect's DSP state. Interrupts,
@@ -1451,11 +1315,9 @@ void Perspective::EnterTunerMode() {
 }
 
 void Perspective::ExitTunerMode() {
-    mode_ = PerspectiveMode::EFFECT;
+    mode_ = PerspectiveMode::PLAY;
     hardware.HideTunerOverlay();
-    
-    // Restore current effect display
-    SetCurrentEffect(currentEffectIndex_);
+    ShowSound();
 }
 
 void Perspective::EnterSettingsMode() {
@@ -1515,8 +1377,8 @@ void Perspective::ExitSettingsMode() {
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     ApplyCabSettings();
 #endif
-    mode_ = PerspectiveMode::EFFECT;
-    SetCurrentEffect(currentEffectIndex_);
+    mode_ = PerspectiveMode::PLAY;
+    ShowSound();
 }
 
 #if defined(PERSPECTIVE_PLATFORM_AMP)
@@ -1537,203 +1399,318 @@ void Perspective::ApplyCabSettings() {
 }
 #endif
 
-void Perspective::EnterPresetMode() {
-    CacheCurrentEffect();
-    mode_ = PerspectiveMode::PRESET;
-    presetEditMode_ = false;
-    presetEditSelection_ = 0;
-    LoadPresetAtIndex(currentPresetSlot_);
-}
+// ---------------------------------------------------------------------------
+// Sounds (docs/design/sounds.md)
 
-void Perspective::ExitPresetMode() {
-    presetEditMode_ = false;
-    mode_ = PerspectiveMode::EFFECT;
-    RestoreCachedEffect();
-}
+namespace {
 
-void Perspective::CacheCurrentEffect() {
-    cachedEffectIndex_ = currentEffectIndex_;
-    cachedParamCount_ = 0;
-    if (currentEffect_) {
-        size_t count = currentEffect_->GetParameterCount();
-        if (count > PRESET_MAX_PARAMS) count = PRESET_MAX_PARAMS;
-        for (size_t i = 0; i < count; i++) {
-            EffectParameter* p = currentEffect_->GetParameter(i);
-            cachedParamValues_[i] = p ? p->GetValue() : 0.0f;
+// Room for the longest sound list, in external RAM: it is only a staging
+// buffer for flash
+uint8_t DSY_SDRAM_BSS g_soundListBuffer[config::kMaxSoundListBytes + 256];
+
+} // namespace
+
+void Perspective::LoadSounds() {
+    static_assert(sizeof(g_soundListBuffer) >= config::kMaxSoundListBytes, "room for the list");
+    size_t len = 0;
+    storage::SlotStore::Status status = soundStore_.MaxPayload() <= sizeof(g_soundListBuffer)
+        ? soundStore_.Load(0, g_soundListBuffer, len)
+        : storage::SlotStore::Status::Missing;
+    if (status == storage::SlotStore::Status::Present) {
+        config::Error error = config::DecodeSoundList(g_soundListBuffer, len, sounds_);
+        if (error == config::Error::None && !sounds_.empty()) {
+            unsigned invalid = 0;
+            for (const config::Sound& sound : sounds_) invalid += SoundIsPlayable(sound, effects_) ? 0 : 1;
+            logging::Info("Sounds: %u loaded", static_cast<unsigned>(sounds_.size()));
+            if (invalid > 0) logging::Warn("Sounds: %u cannot be played with this configuration", invalid);
+            return;
         }
-        cachedParamCount_ = count;
+        logging::Error("Sounds: the stored list does not decode (%s); making one again",
+                       config::ErrorName(error));
     }
+
+    // None stored: the presets, converted once, then the configuration's sounds
+    ReadPresetsForConversion();
+    sounds_ = ConvertPresets(presetBank_, configuration_.sounds, effects_);
+    if (sounds_.empty() && !effects_.empty()) {
+        config::Sound sound;
+        std::strncpy(sound.chain, effects_[0]->GetTypeKey(), config::kKeyLen - 1);
+        sounds_.push_back(sound);
+    }
+    size_t presets = sounds_.size() >= configuration_.sounds.size() ? sounds_.size() - configuration_.sounds.size() : 0;
+    logging::Info("Sounds: made %u, %u of them from presets", static_cast<unsigned>(sounds_.size()),
+                  static_cast<unsigned>(presets));
+    SaveSoundsToFlash();
 }
 
-void Perspective::RestoreCachedEffect() {
-    if (cachedEffectIndex_ >= effects_.size()) {
-        SetCurrentEffect(0);
-        return;
+bool Perspective::SaveSoundsToFlash() {
+    size_t len = config::EncodeSoundList(sounds_, g_soundListBuffer, sizeof(g_soundListBuffer));
+    bool ok = len > 0 && soundStore_.Save(0, g_soundListBuffer, len);
+    if (ok) {
+        logging::Info("Sounds: saved (%u bytes)", static_cast<unsigned>(len));
+    } else {
+        logging::Error("Sounds: saving the list failed");
     }
-    
-    // Switch to the cached effect
-    SetCurrentEffect(cachedEffectIndex_);
-    
-    // Restore cached parameter values
+    return ok;
+}
+
+void Perspective::SelectSound(size_t index) {
+    if (sounds_.empty()) return;
+    if (index >= sounds_.size()) index = 0;
+
+    // The tempo carries over: note the one playing now
     if (currentEffect_) {
-        size_t count = currentEffect_->GetParameterCount();
-        if (count > cachedParamCount_) count = cachedParamCount_;
-        for (size_t i = 0; i < count; i++) {
-            EffectParameter* p = currentEffect_->GetParameter(i);
-            if (p) p->SetValue(cachedParamValues_[i]);
-        }
-        UpdateCurrentEffect();
-
-        // Refresh display with restored values, re-arming knob pickup since values changed
-        ArmKnobPickup();
-        hardware.ClearDisplay();
-        hardware.SetParameterDisplay(0, currentEffect_->GetName(), "");
-        RefreshParameterDisplays();
-        UpdateStatusDisplay();
+        if (EffectParameter* tempo = currentEffect_->GetTempoParameter()) lastTempoBpm_ = tempo->GetValue();
     }
-}
 
-void Perspective::LoadPresetAtIndex(size_t slot) {
-    if (slot >= PRESET_COUNT) return;
-    
-    presetMuted_ = !presetBank_.IsOccupied(slot);
-    
-    if (presetMuted_) {
-        // Empty slot - show empty label, mute output
-        hardware.ClearDisplay();
-        char title[32];
-        snprintf(title, sizeof(title), "P%d ** Empty **", static_cast<int>(slot + 1));
-        hardware.SetParameterDisplay(0, title, "");
-        UpdateStatusDisplay();
+    currentSound_ = index;
+    soundEdited_ = false;
+    const config::Sound& sound = sounds_[index];
+    int chain = FindChainForSound(sound, effects_);
+    if (!SoundIsPlayable(sound, effects_)) {
+        // No current effect: the audio passes through and the controls do nothing
+        switchingEffect_ = true;
+        if (currentEffect_) currentEffect_->OnDeselected();
+        currentEffect_ = nullptr;
+        switchingEffect_ = false;
+        ResetParameterSelection();
+        ShowSound();
         return;
     }
-    
-    const PresetData& preset = presetBank_.Get(slot);
-    int effectIndex = FindEffectByKey(preset.effectKey);
 
-    // An effect that no longer exists, or whose parameter schema has changed
-    if (effectIndex < 0 || effects_[effectIndex]->GetSchemaVersion() != preset.schemaVersion) {
-        presetMuted_ = true;
-        hardware.ClearDisplay();
-        char title[32];
-        snprintf(title, sizeof(title), "P%d ?? Invalid ??", static_cast<int>(slot + 1));
-        hardware.SetParameterDisplay(0, title, "");
-        return;
-    }
-    
-    // Switch to the preset's effect
-    switchingEffect_ = true;
     const uint32_t switchStart = System::GetTick();
-    
-    Effect* presetEffect = effects_[effectIndex];
-    if (currentEffect_) {
-        currentEffect_->OnDeselected();
+    Effect* next = effects_[chain];
+    bool newChain = next != currentEffect_;
+    if (newChain) {
+        // Audio passes through dry until the values are applied
+        switchingEffect_ = true;
+        SwitchToEffect(static_cast<size_t>(chain));
     }
-    presetEffect->OnSelected();
-    
-    ApplyPresetValues(preset, presetEffect);
-    
-    presetEffect->SetMetronomeEnabled(metronomeEnabled_);
-    presetEffect->SetMetronomeLevel(metronomeLevel_);
-    presetEffect->Update();
-    
-    currentEffectIndex_ = static_cast<size_t>(effectIndex);
-    currentEffect_ = presetEffect;
-    switchingEffect_ = false;
-    LogSwitchTiming("preset", switchStart);
+    // Same chain: it keeps playing, so its tails carry over. Values are only
+    // read by Update(), which UpdateCurrentEffect() runs with audio held off.
+    ApplySound(sound, next);
+    if (!(sound.flags & config::kSoundUseTempo) && lastTempoBpm_ > 0.0f && next->HasTempoMode()) {
+        // As tap tempo sets it: a chain's tempo control, or its children's
+        next->SetTempo(lastTempoBpm_ / 60.0f);
+    }
+    if (newChain) {
+        next->Update();
+        switchingEffect_ = false;
+        LogSwitchTiming("sound", switchStart);
+    } else {
+        UpdateCurrentEffect();
+    }
 
     ResetTiming();
     ArmKnobPickup();
     ResetParameterSelection();
-
-    // Auto-exit volume mode if the preset effect uses the expression pedal
     if (volumeMode_ && currentEffect_->UsesExpressionPedal()) {
         ExitVolumeMode();
     }
-
-    UpdatePresetDisplay();
+    ShowSound();
 }
 
-void Perspective::UpdatePresetDisplay() {
+void Perspective::ShowSound() {
+    if (mode_ != PerspectiveMode::PLAY) return;
     hardware.ClearDisplay();
-    
-    char title[32];
-    if (presetBank_.IsOccupied(currentPresetSlot_)) {
-        const PresetData& preset = presetBank_.Get(currentPresetSlot_);
-        snprintf(title, sizeof(title), "P%d %s", static_cast<int>(currentPresetSlot_ + 1), preset.name);
+    ShowSoundTitle();
+    if (currentEffect_) {
+        RefreshParameterDisplays();
     } else {
-        snprintf(title, sizeof(title), "P%d ** Empty **", static_cast<int>(currentPresetSlot_ + 1));
+        hardware.SetParameterDisplay(1, "?? Invalid ??", "");
     }
-    hardware.SetParameterDisplay(0, title, "");
-    
-    // Show all parameters; grey out those that can't be controlled in preset mode
-    if (!presetMuted_ && currentEffect_) {
-        bool hasTempo = currentEffect_->HasTempoMode();
-        for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
-            EffectParameter* param = currentEffect_->GetParameter(i);
-            if (param && param->GetDisplayIndex() >= 0) {
-                size_t slot = param->GetDisplayIndex() + 1;
-                bool controllable = hasTempo && param->GetControlBinding() == ControlBinding::ENCODER
-                    && param->GetIndex() == ENCODER_1_IDX;
-                if (controllable) {
-                    UpdateParameterDisplayHighlighted(param, slot);
-                } else {
-                    UpdateParameterDisplay(param, slot);
-                }
-            }
-        }
-    }
-    
-    // Show edit options if in edit sub-mode
-    if (presetEditMode_) {
-        static const char* editOptionNames[] = { "Save", "Overwrite", "Delete", "Cancel" };
-        hardware.SetParameterDisplay(8, "Edit:", editOptionNames[presetEditSelection_]);
-    }
-    
+    if (soundMenuOpen_) ShowSoundMenuRow();
     UpdateStatusDisplay();
 }
 
-void Perspective::EnterPresetEditMode() {
-    presetEditMode_ = true;
-    presetEditSelection_ = 0;
-    UpdatePresetDisplay();
+void Perspective::ShowSoundTitle() {
+    if (sounds_.empty()) return;
+    char title[32];
+    snprintf(title, sizeof(title), "%u/%u %s%s", static_cast<unsigned>(currentSound_ + 1),
+             static_cast<unsigned>(sounds_.size()), SoundDisplayName(sounds_[currentSound_], effects_),
+             soundEdited_ ? "*" : "");
+    hardware.SetParameterDisplay(0, title, "");
 }
 
-void Perspective::ExitPresetEditMode() {
-    presetEditMode_ = false;
-    UpdatePresetDisplay();
+void Perspective::NoteSoundEdited() {
+    if (!currentEffect_ || currentSound_ >= sounds_.size()) return;
+    const config::Sound& sound = sounds_[currentSound_];
+    // The tempo carries over, so it is not an edit unless the sound uses its own
+    const EffectParameter* ignore =
+        (sound.flags & config::kSoundUseTempo) ? nullptr : currentEffect_->GetTempoParameter();
+    bool edited = SoundDiffers(sound, currentEffect_, ignore);
+    if (edited != soundEdited_) {
+        soundEdited_ = edited;
+        ShowSoundTitle();
+    }
 }
 
-void Perspective::ExecutePresetEditAction() {
-    PresetEditOption action = static_cast<PresetEditOption>(presetEditSelection_);
-    
-    switch (action) {
-        case PresetEditOption::SAVE: {
-            if (!presetBank_.IsOccupied(currentPresetSlot_)) {
-                SaveCachedEffectToPreset(currentPresetSlot_);
-                pendingPresetSaves_ |= 1u << currentPresetSlot_;
-                LoadPresetAtIndex(currentPresetSlot_);
-            }
+void Perspective::OpenSoundMenu() {
+    paramEditMode_ = false;
+    soundMenuOpen_ = true;
+    soundMenuItem_ = 0;
+    soundMenuStep_ = SoundMenuStep::CHOOSE;
+    soundMenuNote_ = nullptr;
+    ShowSound();
+}
+
+void Perspective::CloseSoundMenu(bool cancel) {
+    if (cancel && soundMenuStep_ == SoundMenuStep::MOVING && soundMoveFrom_ < sounds_.size()) {
+        config::Sound moved = sounds_[currentSound_];
+        sounds_.erase(sounds_.begin() + static_cast<long>(currentSound_));
+        sounds_.insert(sounds_.begin() + static_cast<long>(soundMoveFrom_), moved);
+        currentSound_ = soundMoveFrom_;
+    }
+    soundMenuOpen_ = false;
+    soundMenuStep_ = SoundMenuStep::CHOOSE;
+    ShowSound();
+}
+
+void Perspective::TurnSoundMenu(int steps) {
+    if (steps == 0) return;
+    soundMenuNote_ = nullptr;
+    switch (soundMenuStep_) {
+        case SoundMenuStep::CHOOSE: {
+            int count = static_cast<int>(SoundMenuItem::COUNT);
+            soundMenuItem_ = ((soundMenuItem_ + steps) % count + count) % count;
             break;
         }
-        case PresetEditOption::OVERWRITE: {
-            SaveCachedEffectToPreset(currentPresetSlot_);
-            pendingPresetSaves_ |= 1u << currentPresetSlot_;
-            LoadPresetAtIndex(currentPresetSlot_);
+        case SoundMenuStep::PICK_CHAIN: {
+            int count = static_cast<int>(effects_.size());
+            if (count == 0) break;
+            soundMenuChain_ = static_cast<size_t>(((static_cast<int>(soundMenuChain_) + steps) % count + count) % count);
             break;
         }
-        case PresetEditOption::DELETE: {
-            presetBank_.ClearSlot(currentPresetSlot_);
-            pendingPresetSaves_ |= 1u << currentPresetSlot_;
-            LoadPresetAtIndex(currentPresetSlot_);
+        case SoundMenuStep::MOVING: {
+            // Moves the sound up or down the list, shown live
+            int to = static_cast<int>(currentSound_) + (steps > 0 ? 1 : -1);
+            if (to < 0 || to >= static_cast<int>(sounds_.size())) break;
+            std::swap(sounds_[currentSound_], sounds_[static_cast<size_t>(to)]);
+            currentSound_ = static_cast<size_t>(to);
+            ShowSoundTitle();
             break;
         }
-        case PresetEditOption::CANCEL:
-        default:
+        case SoundMenuStep::CONFIRM_DELETE:
+            soundMenuStep_ = SoundMenuStep::CHOOSE;  // Turning away cancels
             break;
     }
-    
-    ExitPresetEditMode();
+    ShowSoundMenuRow();
+}
+
+void Perspective::PushSoundMenu() {
+    switch (soundMenuStep_) {
+        case SoundMenuStep::CHOOSE:
+            break;
+        case SoundMenuStep::PICK_CHAIN: {
+            // A new sound on the chosen chain, at its defaults, after this one
+            if (soundMenuChain_ >= effects_.size()) return;
+            config::Sound sound;
+            std::strncpy(sound.chain, effects_[soundMenuChain_]->GetTypeKey(), config::kKeyLen - 1);
+            sound.schemaVersion = effects_[soundMenuChain_]->GetSchemaVersion();
+            sounds_.insert(sounds_.begin() + static_cast<long>(currentSound_ + 1), sound);
+            pendingSoundSave_ = true;
+            soundMenuOpen_ = false;
+            soundMenuStep_ = SoundMenuStep::CHOOSE;
+            SelectSound(currentSound_ + 1);
+            return;
+        }
+        case SoundMenuStep::MOVING:
+            pendingSoundSave_ = soundMoveFrom_ != currentSound_;
+            CloseSoundMenu(false);
+            return;
+        case SoundMenuStep::CONFIRM_DELETE: {
+            sounds_.erase(sounds_.begin() + static_cast<long>(currentSound_));
+            pendingSoundSave_ = true;
+            soundMenuOpen_ = false;
+            soundMenuStep_ = SoundMenuStep::CHOOSE;
+            SelectSound(currentSound_ < sounds_.size() ? currentSound_ : sounds_.size() - 1);
+            return;
+        }
+    }
+
+    bool full = sounds_.size() >= config::kMaxSounds;
+    switch (static_cast<SoundMenuItem>(soundMenuItem_)) {
+        case SoundMenuItem::SAVE:
+            if (!currentEffect_) {
+                soundMenuNote_ = "Invalid";
+                break;
+            }
+            CaptureSound(currentEffect_, sounds_[currentSound_]);
+            soundEdited_ = false;
+            pendingSoundSave_ = true;
+            CloseSoundMenu(false);
+            return;
+        case SoundMenuItem::SAVE_AS_NEW: {
+            if (!currentEffect_ || full) {
+                soundMenuNote_ = full ? "List full" : "Invalid";
+                break;
+            }
+            // A copy after this one with the current values; this one keeps its saved values
+            config::Sound copy = sounds_[currentSound_];
+            CaptureSound(currentEffect_, copy);
+            NameForCopy(SoundDisplayName(sounds_[currentSound_], effects_), sounds_, copy.name, sizeof(copy.name));
+            sounds_.insert(sounds_.begin() + static_cast<long>(currentSound_ + 1), copy);
+            currentSound_++;
+            soundEdited_ = false;
+            pendingSoundSave_ = true;
+            CloseSoundMenu(false);
+            return;
+        }
+        case SoundMenuItem::NEW_SOUND:
+            if (full || effects_.empty()) {
+                soundMenuNote_ = "List full";
+                break;
+            }
+            soundMenuStep_ = SoundMenuStep::PICK_CHAIN;
+            soundMenuChain_ = currentEffect_ ? currentEffectIndex_ : 0;
+            break;
+        case SoundMenuItem::MOVE:
+            soundMenuStep_ = SoundMenuStep::MOVING;
+            soundMoveFrom_ = currentSound_;
+            break;
+        case SoundMenuItem::REVERT:
+            soundMenuOpen_ = false;
+            SelectSound(currentSound_);
+            return;
+        case SoundMenuItem::DELETE:
+            if (sounds_.size() <= 1) {
+                soundMenuNote_ = "Last sound";
+                break;
+            }
+            soundMenuStep_ = SoundMenuStep::CONFIRM_DELETE;
+            break;
+        case SoundMenuItem::COUNT:
+            break;
+    }
+    ShowSoundMenuRow();
+}
+
+void Perspective::ShowSoundMenuRow() {
+    static const char* const kItems[] = {"Save", "Save as new", "New sound", "Move", "Revert", "Delete"};
+    static_assert(sizeof(kItems) / sizeof(kItems[0]) == static_cast<size_t>(SoundMenuItem::COUNT),
+                  "a name for each item");
+    char value[24];
+    const char* label = "Sound:";
+    switch (soundMenuStep_) {
+        case SoundMenuStep::CHOOSE:
+            snprintf(value, sizeof(value), "%s", soundMenuNote_ ? soundMenuNote_ : kItems[soundMenuItem_]);
+            break;
+        case SoundMenuStep::PICK_CHAIN:
+            label = "New:";
+            snprintf(value, sizeof(value), "%s",
+                     soundMenuChain_ < effects_.size() ? effects_[soundMenuChain_]->GetName() : "");
+            break;
+        case SoundMenuStep::MOVING:
+            label = "Move:";
+            snprintf(value, sizeof(value), "%u/%u", static_cast<unsigned>(currentSound_ + 1),
+                     static_cast<unsigned>(sounds_.size()));
+            break;
+        case SoundMenuStep::CONFIRM_DELETE:
+            label = "Delete?";
+            snprintf(value, sizeof(value), "Push again");
+            break;
+    }
+    hardware.SetParameterDisplay(8, label, value);
 }
 
 void Perspective::UpdateTunerDisplay() {
@@ -1819,11 +1796,10 @@ bool Perspective::ReadLegacyPresets() {
     return true;
 }
 
-void Perspective::LoadPresetsFromFlash() {
+void Perspective::ReadPresetsForConversion() {
     static uint8_t record[storage::SlotStore::kMaxPayload];
     static PresetData preset;
     bool initialised = false;
-    unsigned unreadable = 0;
 
     presetBank_.Clear();
     for (size_t slot = 0; slot < PRESET_COUNT; ++slot) {
@@ -1831,195 +1807,18 @@ void Perspective::LoadPresetsFromFlash() {
         switch (presetStore_.Load(slot, record, len)) {
             case storage::SlotStore::Status::Present:
                 initialised = true;
-                if (DecodePreset(record, len, preset)) {
-                    presetBank_.Set(slot, preset);
-                } else {
-                    unreadable++;
-                }
+                if (DecodePreset(record, len, preset)) presetBank_.Set(slot, preset);
                 break;
             case storage::SlotStore::Status::Deleted:
                 initialised = true;
                 break;
             case storage::SlotStore::Status::Missing:
-                unreadable++;
                 break;
         }
     }
-
-    if (initialised) {
-        if (unreadable > 0) {
-            logging::Warn("Presets: %u slot(s) could not be read and are empty.", unreadable);
-        }
-        logging::Info("Presets: loaded from flash.");
-        return;
+    // Never set up in this format: presets from v0.2.0 or v0.3.0, if any.
+    // Nothing is written: older firmware flashed back still finds its presets.
+    if (!initialised && ReadLegacyPresets()) {
+        logging::Info("Presets: read from the previous format to convert.");
     }
-
-    // Nothing saved in this format yet: migrate, or start with the factory
-    // presets, then write every slot so the store counts as set up
-    if (ReadLegacyPresets()) {
-        logging::Info("Presets: migrating from the previous format.");
-    } else {
-        SeedFactoryPresets();
-        logging::Info("Presets: none saved; seeded factory presets.");
-    }
-    for (size_t slot = 0; slot < PRESET_COUNT; ++slot) {
-        SaveSlotToFlash(slot);
-    }
-}
-
-// Populate the factory presets. Each entry captures an effect's own default
-// parameter values, so the tone lives with the effect rather than being
-// duplicated as a table of magic numbers here.
-//
-// Effects are looked up by type key, which never changes.
-void Perspective::SeedFactoryPresets() {
-    struct FactoryPreset {
-        const char* effectKey;
-        const char* presetName;
-        size_t slot;
-    };
-
-    static const FactoryPreset kFactoryPresets[] = {
-        {"sandman", "Sandman", 0},
-    };
-
-    for (const auto& factory : kFactoryPresets) {
-        int index = FindEffectByKey(factory.effectKey);
-        if (index < 0) continue;
-        Effect* effect = effects_[index];
-
-        size_t count = effect->GetParameterCount();
-        if (count > PRESET_MAX_PARAMS) count = PRESET_MAX_PARAMS;
-
-        uint8_t ids[PRESET_MAX_PARAMS];
-        float values[PRESET_MAX_PARAMS];
-        for (size_t p = 0; p < count; ++p) {
-            EffectParameter* param = effect->GetParameter(p);
-            ids[p] = param ? param->GetId() : 0;
-            values[p] = param ? param->GetValue() : 0.0f;
-        }
-
-        presetBank_.Save(factory.slot, effect->GetTypeKey(), effect->GetSchemaVersion(),
-                         factory.presetName, ids, values, count);
-    }
-}
-
-int Perspective::FindEffectByKey(const char* key) const {
-    for (size_t i = 0; i < effects_.size(); ++i) {
-        if (effects_[i] && std::strcmp(effects_[i]->GetTypeKey(), key) == 0) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
-
-void Perspective::SaveCachedEffectToPreset(size_t slot) {
-    if (cachedEffectIndex_ >= effects_.size()) return;
-    Effect* effect = effects_[cachedEffectIndex_];
-
-    // The cache holds values by position in this firmware's parameter list.
-    // Internal parameters (a chain's block settings) are not saved.
-    uint8_t ids[PRESET_MAX_PARAMS];
-    float values[PRESET_MAX_PARAMS];
-    size_t count = 0;
-    for (size_t p = 0; p < cachedParamCount_; ++p) {
-        EffectParameter* param = effect->GetParameter(p);
-        if (!param || param->IsInternal()) continue;
-        ids[count] = param->GetId();
-        values[count] = cachedParamValues_[p];
-        count++;
-    }
-    presetBank_.Save(slot, effect->GetTypeKey(), effect->GetSchemaVersion(),
-                     effect->GetName(), ids, values, count);
-}
-
-bool Perspective::SaveSlotToFlash(size_t slot) {
-    static uint8_t record[kPresetRecordMax];
-    bool ok;
-    if (presetBank_.IsOccupied(slot)) {
-        size_t len = EncodePreset(presetBank_.Get(slot), record, sizeof(record));
-        ok = len > 0 && presetStore_.Save(slot, record, len);
-    } else {
-        ok = presetStore_.Delete(slot);
-    }
-    if (ok) {
-        logging::Info("Presets: slot %u saved.", static_cast<unsigned>(slot + 1));
-    } else {
-        logging::Error("Presets: saving slot %u failed.", static_cast<unsigned>(slot + 1));
-    }
-    return ok;
-}
-
-// GET_PRESET, PUT_PRESET and DELETE_PRESET (docs/protocol.md). Changes are
-// written straight away, so the reply reports whether the write succeeded.
-void Perspective::HandlePresetMessage(link::Link& link, link::MessageType type, uint8_t seq,
-                                      const uint8_t* payload, size_t len) {
-    using link::ErrorCode;
-    using link::MessageType;
-    const uint8_t typeByte = static_cast<uint8_t>(type);
-    if (len < 1 || payload[0] >= PRESET_COUNT) {
-        link.SendError(ErrorCode::BadPayload, typeByte, seq);
-        return;
-    }
-    const size_t slot = payload[0];
-
-    if (type == MessageType::GetPreset) {
-        if (len != 1) {
-            link.SendError(ErrorCode::BadPayload, typeByte, seq);
-            return;
-        }
-        static uint8_t reply[2 + kPresetRecordMax];
-        size_t replyLen = 2;
-        reply[0] = static_cast<uint8_t>(slot);
-        reply[1] = 0;  // Empty
-        if (presetBank_.IsOccupied(slot)) {
-            const PresetData& preset = presetBank_.Get(slot);
-            // Valid, or invalid when the effect or its schema version is unknown
-            reply[1] = CheckPreset(preset, effects_, nullptr, false) == PresetCheck::Ok ? 1 : 2;
-            replyLen += EncodePreset(preset, reply + 2, sizeof(reply) - 2);
-        }
-        link.Send(MessageType::Preset, seq, reply, replyLen);
-        return;
-    }
-
-    static PresetData incoming;
-    if (type == MessageType::PutPreset) {
-        if (!DecodePreset(payload + 1, len - 1, incoming)
-            || CheckPreset(incoming, effects_) != PresetCheck::Ok) {
-            link.SendError(ErrorCode::BadPayload, typeByte, seq);
-            return;
-        }
-    } else if (len != 1) {
-        link.SendError(ErrorCode::BadPayload, typeByte, seq);
-        return;
-    }
-    if (mode_ == PerspectiveMode::PRESET && presetEditMode_) {
-        link.SendError(ErrorCode::BadState, typeByte, seq);
-        return;
-    }
-
-    static PresetData previous;
-    previous = presetBank_.Get(slot);
-    if (type == MessageType::PutPreset) {
-        presetBank_.Set(slot, incoming);
-    } else {
-        presetBank_.ClearSlot(slot);
-    }
-    pendingPresetSaves_ &= ~(1u << slot);
-
-    // The audio passes through dry during the write, as for a save on the pedal
-    switchingEffect_ = true;
-    bool ok = SaveSlotToFlash(slot);
-    switchingEffect_ = false;
-    if (!ok) {
-        presetBank_.Set(slot, previous);
-        link.SendError(ErrorCode::StorageFailed, typeByte, seq);
-        return;
-    }
-
-    // Show the new contents if the pedal is on that slot
-    if (mode_ == PerspectiveMode::PRESET && slot == currentPresetSlot_) {
-        LoadPresetAtIndex(slot);
-    }
-    link.Send(MessageType::Ack, seq, nullptr, 0);
 }

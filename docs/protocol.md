@@ -151,12 +151,12 @@ Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| mode | u8 | 0 effect, 1 preset, 2 tuner, 3 settings |
-| effect index | u8 | Current effect, or 255 for none |
-| preset slot | u8 | Selected preset slot, from 0 (meaningful in preset mode) |
-| flags | u8 | Bit 0 bypassed, bit 1 the selected preset slot is empty or invalid (preset mode), bit 2 metronome on, bit 3 expression pedal controls volume |
+| mode | u8 | 0 playing sounds, 2 tuner, 3 settings (1, preset mode, is sent only by firmware before sounds; there, 0 is effect mode) |
+| effect index | u8 | The current sound's chain, or 255 for none (an invalid sound) |
+| preset slot | u8 | The current sound's position in the list, from 0; before sounds, the selected preset slot |
+| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid (before sounds: the preset slot is empty or invalid), bit 2 metronome on, bit 3 expression pedal controls volume |
 
-In preset mode the effect index is the preset's effect, with the preset's values.
+Since sounds ([sounds](design/sounds.md)) the pedal steps through one list of sounds in place of effect and preset modes. Protocol version 5 is unchanged on the wire; version 6 will report sounds in their own fields.
 
 ### `LIST_EFFECTS` (0x11) and `EFFECT_LIST` (0x91)
 
@@ -366,7 +366,7 @@ When the effect index in a `STATE` notification changes, the app should read the
 | parameter ID | u8 | |
 | value | f32 | As in `VALUES`: an enum's option index, a time in milliseconds |
 
-Allowed in effect mode only (`BAD_STATE` otherwise, or if the effect is not the current one). An unknown node or ID, or a value that is not finite, gets `BAD_PAYLOAD`. A parameter of a node other than 0 gets `NOT_SUPPORTED`: its compound sets it and would overwrite the change.
+Allowed only while playing a valid sound with the sound menu closed (before sounds: in effect mode only); `BAD_STATE` otherwise, or if the effect is not the current one. The edit changes the current sound live, as a knob does; the pedal's title then shows `*`. An unknown node or ID, or a value that is not finite, gets `BAD_PAYLOAD`. A parameter of a node other than 0 gets `NOT_SUPPORTED`: its compound sets it and would overwrite the change.
 
 The pedal clamps the value to the parameter's range and rounds enum and integer values, then replies `VALUES_CHANGED` with the value it applied. It does not send a notification for that parameter as well, but may send them for others the change affects, such as a compound's children.
 
@@ -386,7 +386,7 @@ If more values changed than fit, the rest follow in further messages.
 | --- | --- |
 | effect index | u8 |
 
-Selects an effect, as the footswitches do. In preset mode it first leaves preset mode, as holding footswitch 1 does, restoring the effect and values from before. Refused in the tuner, in settings and while the preset edit menu is open. Replies `STATE`.
+Selects the first valid sound on that chain, unless the chain is already playing. Refused with `BAD_STATE` if no valid sound uses it, in the tuner, in settings and while the sound menu is open. Replies `STATE`. (Before sounds: selects the effect, leaving preset mode first.)
 
 ### `SET_BYPASS` (0x22)
 
@@ -394,7 +394,7 @@ Selects an effect, as the footswitches do. In preset mode it first leaves preset
 | --- | --- |
 | bypassed | u8 (1 bypass, 0 effect on) |
 
-Allowed in effect and preset modes. Uses the bypass type chosen in settings. Replies `STATE`.
+Allowed while playing, with or without the sound menu open. Uses the bypass type chosen in settings. Replies `STATE`.
 
 ### `LOAD_PRESET` (0x23)
 
@@ -402,11 +402,11 @@ Allowed in effect and preset modes. Uses the bypass type chosen in settings. Rep
 | --- | --- |
 | preset slot | u8 (from 0) |
 
-In effect mode, enters preset mode at that slot, as holding footswitch 1 does; in preset mode, moves to that slot. Refused in the tuner, in settings and while the preset edit menu is open. An empty or invalid slot mutes the effect, as on the pedal. Replies `STATE`.
+Replies `NOT_SUPPORTED` since sounds, which have no preset slots. Before sounds: in effect mode, enters preset mode at that slot, as holding footswitch 1 did; in preset mode, moves to that slot. Refused in the tuner, in settings and while the preset edit menu was open. An empty or invalid slot muted the effect. Replied `STATE`.
 
 ## Presets
 
-Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and write the pedal's preset slots, for backup and restore. Slots are numbered from 0; the pedal has 16.
+Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and write the pedal's preset slots, for backup and restore. Slots are numbered from 0; the pedal has 16. Since sounds the pedal replies `NOT_SUPPORTED` to `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET`; the record below remains the format of a preset converted to a sound. The rest of this section describes firmware before sounds.
 
 ### Preset record
 
