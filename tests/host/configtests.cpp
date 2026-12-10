@@ -274,6 +274,97 @@ void TestSoundHelpers() {
     for (Effect* e : effects) delete e;
 }
 
+uint16_t U16At(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
+
+// Protocol version 6: reading the list in pages and sending one in pages
+void TestSoundTransfer() {
+    config::Configuration c;
+    config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c);
+    std::vector<Effect*> effects;
+    PopulateEffects(&effects, 48000.0f, c, nullptr);
+
+    // A list larger than a page, as the pedal stores it
+    std::vector<config::Sound> sounds = c.sounds;
+    config::Sound saved;
+    CaptureSound(effects[21], saved);  // Every value of Sandman
+    for (int i = 0; i < 30; i++) sounds.push_back(saved);
+    std::vector<uint8_t> record(config::kMaxSoundListBytes);
+    record.resize(config::EncodeSoundList(sounds, record.data(), record.size()));
+    CHECK(record.size() > 1000);
+
+    // Read it back a page at a time, as an app does
+    std::vector<uint8_t> read;
+    uint8_t page[508];
+    size_t pages = 0;
+    while (true) {
+        size_t n = WriteSoundsPage(record.data(), record.size(), 7, static_cast<uint16_t>(read.size()), page,
+                                   sizeof(page));
+        CHECK(n >= 8 && n <= sizeof(page));
+        if (n < 8) break;
+        CHECK(U16At(page) == 7 && U16At(page + 2) == record.size() && U16At(page + 4) == read.size());
+        CHECK(U16At(page + 6) == n - 8);
+        read.insert(read.end(), page + 8, page + n);
+        pages++;
+        if (read.size() >= record.size() || n == 8) break;
+    }
+    CHECK(read == record);
+    CHECK(pages == (record.size() + 499) / 500);
+    // At the end: a page with no bytes; past it, nothing
+    CHECK(WriteSoundsPage(record.data(), record.size(), 7, static_cast<uint16_t>(record.size()), page,
+                          sizeof(page)) == 8);
+    CHECK(WriteSoundsPage(record.data(), record.size(), 7, static_cast<uint16_t>(record.size() + 1), page,
+                          sizeof(page)) == 0);
+
+    // Send it in pages of 300
+    std::vector<uint8_t> staging(config::kMaxSoundListBytes);
+    SoundListUpload upload(staging.data(), staging.size());
+    uint16_t total = static_cast<uint16_t>(record.size());
+    SoundListUpload::Result result = SoundListUpload::Result::Bad;
+    for (size_t start = 0; start < record.size(); start += 300) {
+        size_t count = record.size() - start < 300 ? record.size() - start : 300;
+        result = upload.Accept(static_cast<uint16_t>(start), total, record.data() + start, count);
+        CHECK(result == (start + count == record.size() ? SoundListUpload::Result::Complete
+                                                        : SoundListUpload::Result::More));
+    }
+    CHECK(upload.Size() == record.size() && std::memcmp(upload.Data(), record.data(), record.size()) == 0);
+    std::vector<config::Sound> back;
+    CHECK(config::DecodeSoundList(upload.Data(), upload.Size(), back) == config::Error::None);
+    CHECK(back.size() == sounds.size() && FindUnfitSound(back, effects) == -1);
+
+    // Out of order, a changed total, past the total, too large: refused, and
+    // the list in progress is gone
+    CHECK(upload.Accept(0, total, record.data(), 300) == SoundListUpload::Result::More);
+    CHECK(upload.Accept(600, total, record.data() + 600, 300) == SoundListUpload::Result::Bad);
+    CHECK(upload.Accept(300, total, record.data() + 300, 300) == SoundListUpload::Result::Bad);
+    CHECK(upload.Accept(0, total, record.data(), 300) == SoundListUpload::Result::More);
+    CHECK(upload.Accept(300, static_cast<uint16_t>(total + 1), record.data() + 300, 300) == SoundListUpload::Result::Bad);
+    CHECK(upload.Accept(0, 10, record.data(), 11) == SoundListUpload::Result::Bad);
+    CHECK(upload.Accept(0, 0, record.data(), 0) == SoundListUpload::Result::Bad);
+    CHECK(upload.Accept(0, static_cast<uint16_t>(staging.size() + 1), record.data(), 10) == SoundListUpload::Result::Bad);
+    CHECK(upload.Accept(0, 10, record.data(), 0) == SoundListUpload::Result::Bad);
+    // A new start discards a list in progress
+    CHECK(upload.Accept(0, total, record.data(), 300) == SoundListUpload::Result::More);
+    CHECK(upload.Accept(0, 2, record.data(), 2) == SoundListUpload::Result::Complete);
+    CHECK(upload.Size() == 2);
+
+    // What an uploaded list may hold
+    CHECK(FindUnfitSound({}, effects) == 0);  // At least one sound
+    std::vector<config::Sound> list = {c.sounds[0], saved};
+    CHECK(FindUnfitSound(list, effects) == -1);
+    std::strcpy(list[0].chain, "looper");  // Not built here: kept as invalid
+    CHECK(FindUnfitSound(list, effects) == -1);
+    list[1].schemaVersion = static_cast<uint16_t>(list[1].schemaVersion + 1);  // Another schema: kept
+    CHECK(FindUnfitSound(list, effects) == -1);
+    list[1] = saved;
+    list[1].values[0].value = 1e9f;  // Out of range for a chain that matches
+    CHECK(FindUnfitSound(list, effects) == 1);
+    list[1] = saved;
+    list[1].values.push_back({0, 250, 0.0f});  // An ID the chain does not have
+    CHECK(FindUnfitSound(list, effects) == 1);
+
+    for (Effect* e : effects) delete e;
+}
+
 // A small configuration, encoded, for the decoder's checks
 std::vector<uint8_t> Encoded(const config::Configuration& c) {
     std::vector<uint8_t> buf(8192);
@@ -353,6 +444,7 @@ int main() {
     TestDecodeRefuses();
     TestSoundList();
     TestSoundHelpers();
+    TestSoundTransfer();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

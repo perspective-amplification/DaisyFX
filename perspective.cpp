@@ -193,11 +193,13 @@ void Perspective::WriteState(uint8_t* out) const {
     if (!currentEffect_) flags |= 0x02;  // An invalid sound: audio passes through
     if (metronomeEnabled_) flags |= 0x04;
     if (volumeMode_) flags |= 0x08;
+    if (soundEdited_) flags |= 0x10;  // Differs from the saved sound: the title shows *
     out[0] = ModeCode(mode_);
     out[1] = currentEffect_ && currentEffectIndex_ < 0xFF
         ? static_cast<uint8_t>(currentEffectIndex_) : describe::kNoIndex;
-    out[2] = static_cast<uint8_t>(currentSound_);  // Protocol version 6 reports sounds properly
+    out[2] = static_cast<uint8_t>(currentSound_);
     out[3] = flags;
+    out[4] = static_cast<uint8_t>(sounds_.size());
 }
 
 // Replies STATE, which also counts as notifying the change
@@ -331,8 +333,27 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
         case MessageType::SetParameter:
             HandleSetParameter(link, seq, payload, len);
             return true;
+        case MessageType::GetSounds:
+            HandleGetSounds(link, seq, payload, len);
+            return true;
+        case MessageType::PutSounds:
+            HandlePutSounds(link, seq, payload, len);
+            return true;
+        case MessageType::SaveSound:
+            HandleSaveSound(link, seq, len);
+            return true;
+        case MessageType::SelectSound: {
+            if (len != 1 || payload[0] >= sounds_.size()) break;
+            if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) {
+                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
+                return true;
+            }
+            SelectSound(payload[0]);
+            ReplyState(link, seq);
+            return true;
+        }
         case MessageType::SelectEffect: {
-            // Until protocol version 6: the first sound on that chain
+            // Kept from before sounds: the first valid sound on that chain
             if (len != 1 || payload[0] >= effects_.size()) break;
             int found = -1;
             for (size_t i = 0; i < sounds_.size() && found < 0; i++) {
@@ -362,8 +383,7 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
         case MessageType::GetPreset:
         case MessageType::PutPreset:
         case MessageType::DeletePreset:
-            // There are no preset slots: sounds replace them, and protocol
-            // version 6 reads and writes them
+            // There are no preset slots: sounds replace them
             link.SendError(link::ErrorCode::NotSupported, static_cast<uint8_t>(type), seq);
             return true;
         case MessageType::Subscribe: {
@@ -1412,6 +1432,12 @@ namespace {
 // buffer for flash
 uint8_t DSY_SDRAM_BSS g_soundListBuffer[config::kMaxSoundListBytes + 256];
 
+// The list as GET_SOUNDS reads it, encoded once per list version, and the
+// list PUT_SOUNDS is sending
+uint8_t DSY_SDRAM_BSS g_soundReadBuffer[config::kMaxSoundListBytes + 256];
+uint8_t DSY_SDRAM_BSS g_soundUploadBuffer[config::kMaxSoundListBytes + 256];
+SoundListUpload g_soundUpload(g_soundUploadBuffer, config::kMaxSoundListBytes);
+
 } // namespace
 
 void Perspective::LoadSounds() {
@@ -1564,6 +1590,7 @@ void Perspective::CloseSoundMenu(bool cancel) {
         sounds_.erase(sounds_.begin() + static_cast<long>(currentSound_));
         sounds_.insert(sounds_.begin() + static_cast<long>(soundMoveFrom_), moved);
         currentSound_ = soundMoveFrom_;
+        NoteSoundListChanged();
     }
     soundMenuOpen_ = false;
     soundMenuStep_ = SoundMenuStep::CHOOSE;
@@ -1590,6 +1617,7 @@ void Perspective::TurnSoundMenu(int steps) {
             int to = static_cast<int>(currentSound_) + (steps > 0 ? 1 : -1);
             if (to < 0 || to >= static_cast<int>(sounds_.size())) break;
             std::swap(sounds_[currentSound_], sounds_[static_cast<size_t>(to)]);
+            NoteSoundListChanged();
             currentSound_ = static_cast<size_t>(to);
             ShowSoundTitle();
             break;
@@ -1613,6 +1641,7 @@ void Perspective::PushSoundMenu() {
             sound.schemaVersion = effects_[soundMenuChain_]->GetSchemaVersion();
             sounds_.insert(sounds_.begin() + static_cast<long>(currentSound_ + 1), sound);
             pendingSoundSave_ = true;
+            NoteSoundListChanged();
             soundMenuOpen_ = false;
             soundMenuStep_ = SoundMenuStep::CHOOSE;
             SelectSound(currentSound_ + 1);
@@ -1620,11 +1649,13 @@ void Perspective::PushSoundMenu() {
         }
         case SoundMenuStep::MOVING:
             pendingSoundSave_ = soundMoveFrom_ != currentSound_;
+            NoteSoundListChanged();
             CloseSoundMenu(false);
             return;
         case SoundMenuStep::CONFIRM_DELETE: {
             sounds_.erase(sounds_.begin() + static_cast<long>(currentSound_));
             pendingSoundSave_ = true;
+            NoteSoundListChanged();
             soundMenuOpen_ = false;
             soundMenuStep_ = SoundMenuStep::CHOOSE;
             SelectSound(currentSound_ < sounds_.size() ? currentSound_ : sounds_.size() - 1);
@@ -1642,6 +1673,7 @@ void Perspective::PushSoundMenu() {
             CaptureSound(currentEffect_, sounds_[currentSound_]);
             soundEdited_ = false;
             pendingSoundSave_ = true;
+            NoteSoundListChanged();
             CloseSoundMenu(false);
             return;
         case SoundMenuItem::SAVE_AS_NEW: {
@@ -1657,6 +1689,7 @@ void Perspective::PushSoundMenu() {
             currentSound_++;
             soundEdited_ = false;
             pendingSoundSave_ = true;
+            NoteSoundListChanged();
             CloseSoundMenu(false);
             return;
         }
@@ -1825,4 +1858,103 @@ void Perspective::ReadPresetsForConversion() {
     if (!initialised && ReadLegacyPresets()) {
         logging::Info("Presets: read from the previous format to convert.");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Sounds in the control app (protocol version 6)
+
+void Perspective::HandleGetSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetSounds);
+    if (len != 2) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (soundReadVersion_ != soundListVersion_) {
+        soundReadSize_ = config::EncodeSoundList(sounds_, g_soundReadBuffer, sizeof(g_soundReadBuffer));
+        soundReadVersion_ = soundListVersion_;
+    }
+    static uint8_t reply[link::kMaxPayload];
+    size_t n = WriteSoundsPage(g_soundReadBuffer, soundReadSize_, soundListVersion_, ReadU16(payload),
+                               reply, sizeof(reply));
+    if (n == 0) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    link.Send(link::MessageType::Sounds, seq, reply, n);
+}
+
+void Perspective::HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::PutSounds);
+    if (len < 5) {
+        g_soundUpload.Reset();
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    SoundListUpload::Result result = g_soundUpload.Accept(ReadU16(payload), ReadU16(payload + 2), payload + 4, len - 4);
+    if (result == SoundListUpload::Result::Bad) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (result == SoundListUpload::Result::More) {
+        link.Send(link::MessageType::Ack, seq, nullptr, 0);
+        return;
+    }
+
+    // The last page: check the whole list, store it, then use it
+    static std::vector<config::Sound> incoming;
+    config::Error error = config::DecodeSoundList(g_soundUpload.Data(), g_soundUpload.Size(), incoming);
+    g_soundUpload.Reset();
+    if (error != config::Error::None || FindUnfitSound(incoming, effects_) >= 0) {
+        logging::Warn("Sounds: upload refused (%s)",
+                      error != config::Error::None ? config::ErrorName(error) : "a sound does not fit its chain");
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_) {
+        link.SendError(link::ErrorCode::BadState, type, seq);
+        return;
+    }
+    std::swap(sounds_, incoming);
+    switchingEffect_ = true;
+    bool saved = SaveSoundsToFlash();
+    switchingEffect_ = false;
+    if (!saved) {
+        std::swap(sounds_, incoming);  // Back to the list that is stored
+        link.SendError(link::ErrorCode::StorageFailed, type, seq);
+        return;
+    }
+    pendingSoundSave_ = false;  // Anything the menu had queued is replaced
+    NoteSoundListChanged();
+    SelectSound(currentSound_ < sounds_.size() ? currentSound_ : sounds_.size() - 1);
+    link.Send(link::MessageType::Ack, seq, nullptr, 0);
+}
+
+void Perspective::HandleSaveSound(link::Link& link, uint8_t seq, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::SaveSound);
+    if (len != 0) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_ || !currentEffect_ || currentSound_ >= sounds_.size()) {
+        link.SendError(link::ErrorCode::BadState, type, seq);
+        return;
+    }
+    // As the menu's Save, but written before replying
+    static config::Sound previous;
+    previous = sounds_[currentSound_];
+    CaptureSound(currentEffect_, sounds_[currentSound_]);
+    switchingEffect_ = true;
+    bool saved = SaveSoundsToFlash();
+    switchingEffect_ = false;
+    if (!saved) {
+        sounds_[currentSound_] = previous;
+        link.SendError(link::ErrorCode::StorageFailed, type, seq);
+        return;
+    }
+    NoteSoundListChanged();
+    if (soundEdited_) {
+        soundEdited_ = false;
+        if (mode_ == PerspectiveMode::PLAY) ShowSoundTitle();
+    }
+    link.Send(link::MessageType::Ack, seq, nullptr, 0);
 }

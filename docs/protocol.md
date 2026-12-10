@@ -37,7 +37,7 @@ The pedal sends nothing until it receives a valid frame. The app opens the port 
 
 The port appears early in the pedal's startup, before its effects and presets are loaded. Requests sent then are held (up to 1 KiB) and answered when startup finishes. Startup time has not been measured; an app should allow 2 seconds for the first `INFO`, sending `HELLO` again if none comes.
 
-The pedal handles requests one at a time, in the order they arrive, replying to each before handling the next. An app should wait for each reply before sending the next request (notifications may arrive in between). Most replies come within a few milliseconds; `PUT_PRESET` and `DELETE_PRESET` write flash first and take up to about 100 ms. A timeout of 1 second is suggested; on a timeout the app should send `HELLO` and start again.
+The pedal handles requests one at a time, in the order they arrive, replying to each before handling the next. An app should wait for each reply before sending the next request (notifications may arrive in between). Most replies come within a few milliseconds. `SAVE_SOUND` and the last page of `PUT_SOUNDS` write flash first: one sector took about 170 ms on stereo hardware, and a full list writes seven, which has not been measured, so allow 5 seconds for those. Otherwise a timeout of 1 second is suggested; on a timeout the app should send `HELLO` and start again.
 
 The pedal treats the app as gone if the USB device is no longer configured, or if it cannot transmit for 250 ms (for example, because the port was closed and nothing is reading). It then discards anything queued, sets the log level back to 2 (info) and returns to buffering log messages until the next valid frame. The app should send `HELLO` each time it opens the port.
 
@@ -58,14 +58,18 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x12` | `DESCRIBE_EFFECT` | app → pedal | `EFFECT_DESCRIPTION` or `ERROR` |
 | `0x13` | `GET_VALUES` | app → pedal | `VALUES` or `ERROR` |
 | `0x14` | `GET_CHAIN` | app → pedal | `CHAIN` or `ERROR` |
+| `0x15` | `GET_SOUNDS` | app → pedal | `SOUNDS` or `ERROR` |
 | `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
 | `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
 | `0x23` | `LOAD_PRESET` | app → pedal | `STATE` or `ERROR` |
 | `0x24` | `SUBSCRIBE` | app → pedal | `STATE` or `ERROR` |
+| `0x25` | `SELECT_SOUND` | app → pedal | `STATE` or `ERROR` |
 | `0x30` | `GET_PRESET` | app → pedal | `PRESET` or `ERROR` |
 | `0x31` | `PUT_PRESET` | app → pedal | `ACK` or `ERROR` |
 | `0x32` | `DELETE_PRESET` | app → pedal | `ACK` or `ERROR` |
+| `0x33` | `PUT_SOUNDS` | app → pedal | `ACK` or `ERROR` |
+| `0x34` | `SAVE_SOUND` | app → pedal | `ACK` or `ERROR` |
 | `0x80` | `ACK` | pedal → app | |
 | `0x81` | `INFO` | pedal → app | |
 | `0x82` | `PONG` | pedal → app | |
@@ -76,6 +80,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x93` | `VALUES` | pedal → app | |
 | `0x94` | `VALUES_CHANGED` | pedal → app | |
 | `0x95` | `CHAIN` | pedal → app | |
+| `0x96` | `SOUNDS` | pedal → app | |
 | `0xA0` | `PRESET` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
@@ -151,12 +156,13 @@ Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| mode | u8 | 0 playing sounds, 2 tuner, 3 settings (1, preset mode, is sent only by firmware before sounds; there, 0 is effect mode) |
+| mode | u8 | 0 playing sounds, 2 tuner, 3 settings |
 | effect index | u8 | The current sound's chain, or 255 for none (an invalid sound) |
-| preset slot | u8 | The current sound's position in the list, from 0; before sounds, the selected preset slot |
-| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid (before sounds: the preset slot is empty or invalid), bit 2 metronome on, bit 3 expression pedal controls volume |
+| sound index | u8 | The current sound's position in the list, from 0 |
+| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid, bit 2 metronome on, bit 3 expression pedal controls volume, bit 4 the values differ from the saved sound (the pedal's title shows `*`) |
+| sound count | u8 | Sounds in the list (protocol version 6) |
 
-Since sounds ([sounds](design/sounds.md)) the pedal steps through one list of sounds in place of effect and preset modes. Protocol version 5 is unchanged on the wire; version 6 will report sounds in their own fields.
+The pedal steps through one list of [sounds](#sounds). Before version 6, mode 0 was effect mode, mode 1 preset mode, the third byte the selected preset slot and flag bit 1 an empty or invalid preset slot; the sound count was absent.
 
 ### `LIST_EFFECTS` (0x11) and `EFFECT_LIST` (0x91)
 
@@ -351,9 +357,9 @@ Messages `0x20`-`0x24` and `0x94` (protocol version 3) change the pedal and keep
 | --- | --- |
 | notifications | u8 (1 on, 0 off) |
 
-Replies `STATE`. While on, the pedal sends a `STATE` notification when the mode, effect, preset slot or flags change, and `VALUES_CHANGED` notifications when parameter values of the current effect change, whatever changed them: a knob or encoder, a preset, the app, or a compound setting its children. It checks for changes about every 33 ms, so a fast knob turn arrives as a series of values rather than every step.
+Replies `STATE`. While on, the pedal sends a `STATE` notification when any of its fields change (an edit that makes the values differ from the saved sound sets flag bit 4, and a change to the list's length changes the count), and `VALUES_CHANGED` notifications when parameter values of the current effect change, whatever changed them: a knob or encoder, selecting a sound, the app, or a compound setting its children. A change to the list that keeps its length (a sound moved or saved on the pedal) sends no notification; `GET_SOUNDS` shows it through the list version. It checks for changes about every 33 ms, so a fast knob turn arrives as a series of values rather than every step.
 
-When the effect index in a `STATE` notification changes, the app should read the new effect's description and values; `VALUES_CHANGED` is not sent for the switch itself. Notifications stop when the pedal treats the app as gone (see [Connection](#connection)); subscribe again after `HELLO`.
+When the effect index in a `STATE` notification changes, the app should read the new effect's description and values; `VALUES_CHANGED` is not sent for the switch itself. Selecting another sound on the same chain sends `VALUES_CHANGED` for the values it sets. Notifications stop when the pedal treats the app as gone (see [Connection](#connection)); subscribe again after `HELLO`.
 
 ### `SET_PARAMETER` (0x20) and `VALUES_CHANGED` (0x94)
 
@@ -382,6 +388,8 @@ If more values changed than fit, the rest follow in further messages.
 
 ### `SELECT_EFFECT` (0x21)
 
+Kept from before sounds; `SELECT_SOUND` selects a sound directly.
+
 | Field | Type |
 | --- | --- |
 | effect index | u8 |
@@ -403,6 +411,80 @@ Allowed while playing, with or without the sound menu open. Uses the bypass type
 | preset slot | u8 (from 0) |
 
 Replies `NOT_SUPPORTED` since sounds, which have no preset slots. Before sounds: in effect mode, enters preset mode at that slot, as holding footswitch 1 did; in preset mode, moves to that slot. Refused in the tuner, in settings and while the preset edit menu was open. An empty or invalid slot muted the effect. Replied `STATE`.
+
+## Sounds
+
+Messages `0x15`, `0x25`, `0x33`, `0x34` and `0x96` (protocol version 6) read and replace the pedal's list of sounds, select one and save one ([sounds](design/sounds.md)).
+
+### Sound list record
+
+Little-endian. Strings are a length u8 followed by the characters. The same record is stored in flash.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| format | u8 | 1. Another value is a format this app does not know |
+| count | u8 | Sounds, 1-64 |
+| sounds | | Each as below |
+
+Each sound:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| chain | string | Type key of the chain it plays, as in `EFFECT_LIST`; up to 15 characters |
+| name | string | Up to 23 characters; empty to show the chain's name |
+| flags | u8 | Bit 0: apply its saved tempo when selected, rather than carrying the tempo over |
+| schema version | u16 | The chain's schema version when its values were saved |
+| value count | u8 | Up to 64; then each value: node u8, parameter ID u8, value f32 |
+
+A parameter the sound does not mention takes its default. Only node 0 is used. A sound with no values plays the chain at its defaults and fits any schema version. The longest list is 27,394 bytes.
+
+### `GET_SOUNDS` (0x15) and `SOUNDS` (0x96)
+
+`GET_SOUNDS`:
+
+| Field | Type |
+| --- | --- |
+| start | u16 (byte offset in the record) |
+
+`SOUNDS`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| list version | u16 | Changes whenever the list changes |
+| total | u16 | Bytes in the whole record |
+| start | u16 | As requested |
+| count | u16 | Bytes in this message (up to 500) |
+| bytes | | `count` bytes of the record, from `start` |
+
+Request again with `start + count` until it equals `total`. If the list version differs between pages, the list changed while it was read (a save from the pedal's menu, say): start again from 0. A start past the end gets `BAD_PAYLOAD`.
+
+A sound whose chain the pedal does not build, or whose values were saved with another schema version than the chain's (see `EFFECT_LIST`), is invalid: it is kept, shows `Invalid` on the pedal and passes audio through.
+
+### `PUT_SOUNDS` (0x33)
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| start | u16 | Byte offset of this page in the record |
+| total | u16 | Bytes in the whole record |
+| bytes | | At least 1, filling the rest of the payload |
+
+Replaces the whole list. Send the record in pages, in order, from start 0; the pedal replies `ACK` to each. A page starting at 0 begins a new list and discards one in progress. A page that does not continue the list in progress, or would pass `total`, gets `BAD_PAYLOAD` and discards it.
+
+When the last page arrives, the pedal decodes and checks the list. It refuses, with `BAD_PAYLOAD`, a malformed record, an empty list, or a sound whose chain is built with the same schema version but whose values do not fit it (an unknown or repeated ID, a node other than 0, or a value that is not finite, outside the parameter's range, or not whole for an enum or integer). A sound on a chain the pedal does not build, or with another schema version, is accepted and kept as invalid, so a backup restores after a firmware update that changed one chain. It refuses with `BAD_STATE` in the tuner, in settings and while the sound menu is open.
+
+Otherwise the pedal writes the list to flash, with audio passing through dry, and replies `ACK` once it is stored (allow 5 seconds; see [Connection](#connection)). If the write fails, it keeps the previous list and replies `STORAGE_FAILED`. It then selects the sound at the same position, or the last one if the list is shorter; edits to the current sound are dropped.
+
+### `SELECT_SOUND` (0x25)
+
+| Field | Type |
+| --- | --- |
+| sound index | u8 (from 0) |
+
+Selects a sound, as the footswitches do: its chain if that differs, then its values, the tempo carrying over unless the sound uses its own. An index past the end gets `BAD_PAYLOAD`; the tuner, settings and an open sound menu get `BAD_STATE`. Replies `STATE`.
+
+### `SAVE_SOUND` (0x34)
+
+No payload. Stores the current values in the current sound, as the sound menu's Save does, and writes the list to flash before replying `ACK` (allow 5 seconds). Refused with `BAD_STATE` in the tuner, in settings, while the sound menu is open and on an invalid sound. If the write fails, the sound keeps its saved values and the pedal replies `STORAGE_FAILED`.
 
 ## Presets
 
@@ -481,5 +563,6 @@ The protocol version increases when a change would break an existing app or firm
 | 3 | Editing and notifications `0x20`-`0x24`, `VALUES_CHANGED`, error `BAD_STATE` |
 | 4 | Presets `0x30`-`0x32`, `PRESET`, error `STORAGE_FAILED` |
 | 5 | `GET_CHAIN` and `CHAIN`; `EFFECT_LIST` chain flag; a length byte in each `EFFECT_DESCRIPTION` record; the log level returns to info when the app is gone. Clarified: connection timing, one request at a time, USB IDs, control indices |
+| 6 | Sounds replace effect and preset modes: `GET_SOUNDS`, `SOUNDS`, `PUT_SOUNDS`, `SELECT_SOUND`, `SAVE_SOUND`; `STATE` reports the sound index, the edited flag and the sound count; `LOAD_PRESET` and the preset messages `0x30`-`0x32` reply `NOT_SUPPORTED` |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
