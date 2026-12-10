@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 9;
+constexpr uint16_t kProtocolVersion = 10;
 
 // Decoded frame: type, seq, payload, crc16.
 constexpr size_t kFrameOverhead = 4;

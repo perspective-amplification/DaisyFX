@@ -304,7 +304,7 @@ Little-endian. Strings are a length u8 followed by the characters.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| format | u8 | 1. Another value is a format this app does not know |
+| format | u8 | 1, or 2 for a chain with starting values (protocol version 10). Another value is a format this app does not know |
 | key | string | The chain's type key, as in `EFFECT_LIST` |
 | name | string | |
 | schema version | u16 | As in `EFFECT_LIST` |
@@ -316,10 +316,13 @@ Little-endian. Strings are a length u8 followed by the characters.
 | fixed count | u8 | Then each: node u8, parameter ID u8, value f32. Set once when the chain is built |
 | control count | u8 | Then each control record (below) |
 | mapping count | u8 | Then each mapping (below) |
+| start count | u8 | Format 2 only. Then each: node u8 (1 or later), parameter ID u8, value f32 |
 
 Nodes are numbered as in `EFFECT_DESCRIPTION`. Node 0 is the chain itself: a block whose parameters, after the block's own, are the controls. Effect type keys are those of the pedal's primitive effects; an app that does not know one can still show it by key.
 
 A block's settings are parameters of its node with IDs from 128, set by fixed values: a parallel block's dry level (128), each branch's gain (144 + branch) and whether each branch is wet only (176 + branch, 1 for wet only). They are not in `EFFECT_DESCRIPTION` or `VALUES`.
+
+A starting value (format 2, protocol version 10) gives an inner parameter the chain leaves editable a default of the chain's own: the parameter starts there, `EFFECT_DESCRIPTION` reports it as the default, applying a sound resets the parameter to it, and a sound saved on the pedal holds the parameter only if it differs from it. Sounds and `SET_PARAMETER` change it as any editable inner parameter. A starting value may not target node 0, a parameter the chain sets (a fixed value, a mapping target or a tempo effect's tempo) or an internal one, and must be within the parameter's range and whole for an enum or integer; a chain that breaks this is built invalid. A chain with no starting values is written as format 1, so older firmware still reads it; firmware before version 10 refuses a configuration with a format 2 chain.
 
 Each control record starts with its length (u16, the bytes after it). An app reads the fields it knows and skips to the end, so later versions can add fields.
 
@@ -633,6 +636,7 @@ The protocol version increases when a change would break an existing app or firm
 | 4 | Presets `0x30`-`0x32`, `PRESET`, error `STORAGE_FAILED` |
 | 5 | `GET_CHAIN` and `CHAIN`; `EFFECT_LIST` chain flag; a length byte in each `EFFECT_DESCRIPTION` record; the log level returns to info when the app is gone. Clarified: connection timing, one request at a time, USB IDs, control indices |
 | 9 | A chain's inner parameters that it does not set are editable: not flagged derived, set by `SET_PARAMETER`, saved in sounds and accepted by `PUT_SOUNDS` |
+| 10 | Chain record format 2: starting values for inner parameters, in `GET_CHAIN`, `CONFIGURATION` and `PUT_CONFIGURATION` |
 | 8 | `GET_LIMITS`, `LIMITS`, `GET_COSTS` and `COSTS`: what a configuration can hold and what each effect type and chain costs |
 | 7 | `GET_CONFIGURATION`, `CONFIGURATION` and `PUT_CONFIGURATION`: the configuration is read and replaced, and the pedal restarts to build it |
 | 6 | Sounds replace effect and preset modes: `GET_SOUNDS`, `SOUNDS`, `PUT_SOUNDS`, `SELECT_SOUND`, `SAVE_SOUND`; `STATE` reports the sound index, the edited flag and the sound count; `LOAD_PRESET` and the preset messages `0x30`-`0x32` reply `NOT_SUPPORTED` |

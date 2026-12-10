@@ -155,7 +155,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 9;
+const PROTOCOL_VERSION = 10;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -738,9 +738,9 @@ const NODE_KINDS = ["effect", "series", "parallel"];
 function parseChain(bytes) {
   const r = new PayloadReader(bytes);
   const format = r.u8();
-  if (format !== 1) throw new Error(`chain record format ${format}`);
+  if (format !== 1 && format !== 2) throw new Error(`chain record format ${format}`);
   const c = { key: r.str(), name: r.str(), schema: r.u16(), flags: r.u8(), tempo: r.u8(), envelope: r.u8(),
-              pulse: r.u8(), nodes: [], fixed: [], controls: [], mappings: [] };
+              pulse: r.u8(), nodes: [], fixed: [], controls: [], mappings: [], starts: [] };
   for (let n = r.u8(); n > 0; n--) {
     const node = { kind: r.u8(), parent: r.u8() };
     if (node.kind === 0) node.key = r.str();
@@ -763,6 +763,9 @@ function parseChain(bytes) {
     c.mappings.push({ control: r.u8(), node: r.u8(), id: r.u8(), kind: r.u8(), scale: r.f32(), offset: r.f32(),
                       cond: r.u8(), option: r.u8() });
   }
+  if (format >= 2) {
+    for (let n = r.u8(); n > 0; n--) c.starts.push({ node: r.u8(), id: r.u8(), value: r.f32() });
+  }
   if (r.pos !== bytes.length) throw new Error("chain record has trailing bytes");
   return c;
 }
@@ -779,6 +782,8 @@ function chainLines(c) {
   c.nodes.forEach((n, i) => lines.push(`  ${"  ".repeat(depth(i))}${i}: ${n.kind === 0 ? n.key : NODE_KINDS[n.kind]}`));
   if (c.fixed.length) lines.push("Fixed:");
   for (const f of c.fixed) lines.push(`  ${nodeName(f.node)} #${f.id} = ${num(f.value)}`);
+  if (c.starts.length) lines.push("Starting values (editable):");
+  for (const s of c.starts) lines.push(`  ${nodeName(s.node)} #${s.id} starts at ${num(s.value)}`);
   lines.push("Controls:");
   for (const k of c.controls) {
     const notes = [KINDS[k.kind] ?? k.kind];

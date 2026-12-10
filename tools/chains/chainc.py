@@ -32,6 +32,9 @@ JSON format, one chain per file:
     {"parallel": [...], "as": "split"}
   ]},
   "fixed": [{"node": "drive", "id": 2, "value": 0.5, "note": "Asym"}],
+  "start": [{"node": "delay", "id": 1, "value": 0.3}],   # starting values (optional):
+                                  # an editable inner parameter's default in this
+                                  # chain; sounds and the app can still change it
   "controls": [{
     "id": 0, "name": "K1 Level", "kind": "value",   # value, enum, time, integer
     "min": -18, "max": 6, "default": -3,
@@ -82,7 +85,8 @@ CONFIG_HEADER = ROOT / "effects" / "defaultconfiguration.h"
 CONFIG_FORMAT, MAX_CHAINS, MAX_SOUNDS, MAX_VALUES = 1, 48, 64, 64
 SOUND_USE_TEMPO = 1
 
-FORMAT = 1
+FORMAT, FORMAT_PLAIN = 2, 1    # 2 only for a chain with starting values
+MAX_STARTS = 64
 KEY_LEN, NAME_LEN, OPTION_LEN = 16, 24, 16
 MAX_NODES, MAX_DEPTH, MAX_CONTROLS, MAX_FIXED, MAX_MAPPINGS, MAX_OPTIONS = 32, 6, 32, 128, 64, 16
 NONE = 255
@@ -214,7 +218,7 @@ def convert(path, chain=None):
     if not isinstance(chain, dict):
         fail(path, "a chain is a JSON object")
     check_keys(path, chain, ("key", "name", "schema", "envelope", "pulse", "tempo", "tree",
-                             "fixed", "controls", "note"), "chain")
+                             "fixed", "start", "controls", "note"), "chain")
     key = text(path, chain.get("key"), KEY_LEN, "key", key=True)
     if not inline and path.stem != key:
         fail(path, f"the file is named for its key: {key}.json")
@@ -231,6 +235,27 @@ def convert(path, chain=None):
                       number(path, f, "value", "fixed")))
     if len(fixed) > MAX_FIXED:
         fail(path, f"more than {MAX_FIXED} fixed values")
+
+    # Starting values: inner nodes only, not set twice and not fixed. Whether
+    # the parameter exists, is editable and takes the value is checked when
+    # the pedal builds the chain.
+    starts, seen = [], set()
+    for s_ in chain.get("start", []):
+        check_keys(path, s_, ("node", "id", "value", "note"), "start")
+        node = node_ref(path, names, s_.get("node"), "start")
+        pid = int(number(path, s_, "id", "start"))
+        if node == 0:
+            fail(path, "start: a control's default is set on the control")
+        if not 0 <= pid <= 255:
+            fail(path, "start: id must be 0-255")
+        if (node, pid) in seen:
+            fail(path, f"start: {s_.get('node')} #{pid} given twice")
+        if any(f[0] == node and f[1] == pid for f in fixed):
+            fail(path, f"start: {s_.get('node')} #{pid} is fixed")
+        seen.add((node, pid))
+        starts.append((node, pid, number(path, s_, "value", "start")))
+    if len(starts) > MAX_STARTS:
+        fail(path, f"more than {MAX_STARTS} starting values")
 
     controls, mappings, ids = [], [], {}
     raw_controls = chain.get("controls", [])
@@ -352,7 +377,7 @@ def convert(path, chain=None):
 
     # Encode, as chain::Encode() does
     w = Writer()
-    w.u8(FORMAT)
+    w.u8(FORMAT if starts else FORMAT_PLAIN)
     w.s(key)
     w.s(name)
     w.u16(schema)
@@ -398,6 +423,12 @@ def convert(path, chain=None):
         w.f32(offset)
         w.u8(cond)
         w.u8(option)
+    if starts:
+        w.u8(len(starts))
+        for node, pid, value in starts:
+            w.u8(node)
+            w.u8(pid)
+            w.f32(value)
     return key, bytes(w.b), schema
 
 

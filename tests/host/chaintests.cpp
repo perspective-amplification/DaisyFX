@@ -214,7 +214,9 @@ void TestRecordErrors() {
     longer.push_back(0);
     CHECK(Decode(longer.data(), longer.size(), out) == Error::Truncated);
     std::vector<uint8_t> bad = rec;
-    bad[0] = 2;
+    bad[0] = kFormat + 1;  // A later format
+    CHECK(Decode(bad.data(), bad.size(), out) == Error::BadFormat);
+    bad[0] = 0;
     CHECK(Decode(bad.data(), bad.size(), out) == Error::BadFormat);
 
     // A later version's extra control fields are skipped

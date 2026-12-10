@@ -91,6 +91,9 @@ public:
     // or "EP ", for the control app; the display keeps GetName().
     const char* GetPlainName() const;
     float GetDefault() const;
+    // A chain's starting value for an inner parameter replaces its default
+    // in that chain (ChainEffect). Foreground, before the chain plays.
+    void SetDefault(float value) { defaultValue_ = value; }
 
     // Stable identifier, unique within the owning effect. Set by
     // Effect::AddParameter(); presets and the control protocol use it

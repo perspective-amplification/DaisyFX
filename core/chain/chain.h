@@ -5,7 +5,8 @@
 
 // The chain record (docs/design/chains.md): a tree of series and parallel
 // blocks over primitive effects, with fixed values, the chain's own
-// controls and mappings from controls to parameters. One binary format for
+// controls, mappings from controls to parameters and starting values for
+// inner parameters. One binary format for
 // factory chains, uploads and flash.
 //
 // This file knows nothing about effects: Decode() checks that a record is
@@ -19,7 +20,8 @@
 namespace perspective {
 namespace chain {
 
-constexpr uint8_t kFormat      = 1;
+constexpr uint8_t kFormat      = 2;    // Written when a chain has starting values
+constexpr uint8_t kFormatPlain = 1;    // Written when it has none; read as well
 constexpr size_t  kKeyLen      = 16;   // NUL-terminated, as an effect's type key
 constexpr size_t  kNameLen     = 24;   // NUL-terminated
 constexpr size_t  kOptionLen   = 16;   // Enum option as shown on the pedal
@@ -28,6 +30,7 @@ constexpr size_t  kMaxDepth    = 6;    // Node 0 is at depth 0
 constexpr size_t  kMaxControls = 32;
 constexpr size_t  kMaxFixed    = 128;
 constexpr size_t  kMaxMappings = 64;
+constexpr size_t  kMaxStarts   = 64;
 constexpr size_t  kMaxOptions  = 16;
 constexpr uint8_t kNone        = 255;
 constexpr uint8_t kMaxControlId = 127; // Block parameters use IDs from 128
@@ -40,6 +43,9 @@ struct Node {
     char     key[kKeyLen] = {};    // Effect nodes: the primitive's type key
 };
 
+// A value the chain sets on an inner parameter: a fixed value, set once and
+// the chain's own, or a starting value (format 2), which becomes the
+// parameter's default in this chain and stays editable by sounds and the app
 struct Fixed {
     uint8_t node = 0;
     uint8_t id = 0;
@@ -111,6 +117,7 @@ struct Spec {
     std::vector<Fixed> fixed;
     std::vector<Control> controls;
     std::vector<Mapping> mappings;
+    std::vector<Fixed> starts;     // Starting values: nodes 1 and later only
 
     const Control* FindControl(uint8_t id) const;
 };

@@ -7,6 +7,7 @@
 #include "../parameters/timeparameter.h"
 #include "../parameters/valueparameter.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -221,6 +222,31 @@ bool ChainEffect::Resolve() {
     for (size_t n = 1; n < nodes_.size(); n++) {
         if (EffectParameter* tempo = nodes_[n]->GetTempoParameter()) tempo->SetInnerEditable(false);
     }
+    // Starting values: an editable inner parameter's default in this chain,
+    // so applying a sound resets it there and a sound saves it only if it
+    // moves from there
+    for (const chain::Fixed& s : spec_.starts) {
+        EffectParameter* target = FindTarget(s.node, s.id);
+        if (!target) {
+            std::snprintf(message, sizeof(message), "no parameter %u on node %u", s.id, s.node);
+            Fail(message);
+            return false;
+        }
+        if (!target->IsInnerEditable()) {
+            std::snprintf(message, sizeof(message), "start: %u on node %u is set", s.id, s.node);
+            Fail(message);
+            return false;
+        }
+        ParameterKind kind = target->GetKind();
+        bool whole = (kind != ParameterKind::ENUM && kind != ParameterKind::INTEGER) || s.value == std::floor(s.value);
+        if (s.value < target->GetMin() || s.value > target->GetMax() || !whole) {
+            std::snprintf(message, sizeof(message), "start: %u on node %u out of range", s.id, s.node);
+            Fail(message);
+            return false;
+        }
+        target->SetDefault(s.value);
+        target->SetValue(s.value);
+    }
     return true;
 }
 
@@ -241,6 +267,7 @@ void ChainEffect::Init(float sampleRate) {
     std::vector<chain::Fixed>().swap(spec_.fixed);
     std::vector<chain::Control>().swap(spec_.controls);
     std::vector<chain::Mapping>().swap(spec_.mappings);
+    std::vector<chain::Fixed>().swap(spec_.starts);
 }
 
 void ChainEffect::Update() {

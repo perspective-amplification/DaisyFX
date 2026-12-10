@@ -1,0 +1,84 @@
+{
+  "name": "Start Values",
+  "note": "For trying starting values (chain record format 2, protocol version 10): the Open Delay chain, starting its delay at 30% mix and 30% feedback instead of the delay's 50% and 50%, values sounds and the test page can still change. Compile with python tools/chains/chainc.py --config configs/examples/start-values.json --out start-values.bin and upload the file from tools/link-test.",
+  "chains": [
+    {
+      "chain": {
+        "key": "start_delay",
+        "name": "Start Delay",
+        "schema": 1,
+        "note": "A delay then a reverb, with one control: K1 sets the delay time. The delay starts at 30% mix and 30% feedback; everything else starts at its effect's default. All of it is left to the control app, as inner parameters a sound saves.",
+        "tree": {
+          "series": [
+            {
+              "effect": "delay",
+              "as": "delay"
+            },
+            {
+              "effect": "reverb",
+              "as": "verb"
+            }
+          ]
+        },
+        "start": [
+          {
+            "node": "delay",
+            "id": 0,
+            "value": 0.3,
+            "note": "Mix"
+          },
+          {
+            "node": "delay",
+            "id": 1,
+            "value": 0.3,
+            "note": "Feedback"
+          }
+        ],
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Time",
+            "min": 50,
+            "max": 1000,
+            "default": 350,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "delay",
+                "id": 3,
+                "note": "Time, ms"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "effect": "delay"
+    }
+  ],
+  "sounds": [
+    {
+      "chain": "start_delay",
+      "name": "Start"
+    },
+    {
+      "chain": "start_delay",
+      "name": "Washy",
+      "schema": 1,
+      "values": [
+        {
+          "node": 1,
+          "id": 1,
+          "value": 0.7
+        }
+      ]
+    },
+    {
+      "chain": "delay"
+    }
+  ]
+}
