@@ -112,7 +112,7 @@ A pedal holds one configuration: an ordered list of chains, which is also the fo
 
 - Chains are set up before playing: an upload is followed by a restart, which builds the configuration. Switching between chains and presets never builds or clears anything (see the buffer item below), since a song can change tone mid-way.
 - Presets are part of the configuration. A configuration with presets replaces the pedal's presets; one without leaves them as they are.
-- A configuration, presets included, need not survive a firmware update. Updating is a deliberate step, and DaisyControl rebuilds or migrates configurations from its files and uploads them again. A stored configuration the new firmware cannot build is replaced by the built-in default.
+- A configuration, presets included, need not survive a firmware update. Updating is a deliberate step, and DaisyControl rebuilds or migrates configurations from its files and uploads them again. A stored configuration the new firmware can still build is kept, so development builds do not clear it; one it cannot build is replaced by the built-in default. If a change would let an old configuration build but behave wrongly, bump the configuration format version so the check refuses it.
 
 - [ ] Drag and drop editor that works with mouse and touch (DaisyControl).
 - [ ] A built-in default configuration: today's single effects and the five factory chains, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository.
