@@ -281,6 +281,7 @@ void Link::Connect(uint32_t now) {
 
 void Link::Disconnect() {
     connected_    = false;
+    logLevel_     = LogLevel::Info;  // The next app starts from the default
     pendingStage_ = -1;
     txFifo_.Clear();
     // inflightStage_ is kept: the transport may still be reading it.

@@ -50,8 +50,11 @@ NoiseGateEffect::~NoiseGateEffect() {
 void NoiseGateEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
 
+    // 2: Threshold's maximum raised from -20 to -10 dB
+    SetSchemaVersion(2);
+
     // Threshold — level at which the gate opens
-    AddParameter(0, new ValueParameter("Threshold", -80.0f, -20.0f, -52.0f));
+    AddParameter(0, new ValueParameter("Threshold", -80.0f, -10.0f, -52.0f));
 
     // Hysteresis — how far below the open threshold the gate closes again
     AddParameter(1, new ValueParameter("Hyst", 0.0f, 18.0f, 6.0f));

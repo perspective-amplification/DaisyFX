@@ -33,6 +33,19 @@ struct Writer {
         std::memcpy(&bits, &v, sizeof(bits));
         for (int i = 0; i < 4; ++i) U8(static_cast<uint8_t>(bits >> (8 * i)));
     }
+    // A record's length byte, filled in by EndRecord()
+    size_t BeginRecord(uint8_t tag) {
+        U8(tag);
+        size_t at = pos;
+        U8(0);
+        return at;
+    }
+    void EndRecord(size_t at) {
+        if (!ok) return;
+        size_t len = pos - at - 1;
+        if (len > 0xFF) { ok = false; return; }  // Too long to describe; the host tests check every effect
+        buf[at] = static_cast<uint8_t>(len);
+    }
     // Length-prefixed string, truncated to 255 bytes
     void Str(const char* s) {
         size_t len = s ? std::strlen(s) : 0;
@@ -106,13 +119,14 @@ uint8_t MacroCode(MacroRole role) {
 
 void WriteNodeRecord(Writer& w, const Tree& tree, uint8_t index) {
     const Node& node = tree.nodes[index];
-    w.U8(kRecordNode);
+    size_t at = w.BeginRecord(kRecordNode);
     w.U8(index);
     w.U8(node.parent);
     w.U8(RoutingCode(node.effect));
     w.U16(node.effect->GetSchemaVersion());
     w.Str(node.effect->GetTypeKey());
     w.Str(node.effect->GetName());
+    w.EndRecord(at);
 }
 
 void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
@@ -127,7 +141,7 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
     int display = p->GetDisplayIndex();
     int control = p->GetIndex();
 
-    w.U8(kRecordParameter);
+    size_t at = w.BeginRecord(kRecordParameter);
     w.U8(nodeIndex);
     w.U8(p->GetId());
     w.U8(KindCode(kind));
@@ -155,11 +169,27 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
         EnumParameter* toggle = static_cast<TimeParameter*>(p)->GetModeToggle();
         w.U8(toggle ? toggle->GetId() : kNoIndex);
     }
+    w.EndRecord(at);
+}
+
+// Internal parameters (EffectParameter::SetInternal(), a chain's block
+// settings) are how an effect is built, not settings: the description,
+// values and change reports leave them out
+bool Listed(const EffectParameter* p) {
+    return p && !p->IsInternal();
+}
+
+size_t ListedParameters(Effect* effect) {
+    size_t count = 0;
+    for (size_t k = 0; k < effect->GetParameterCount(); ++k) {
+        if (Listed(effect->GetParameter(k))) ++count;
+    }
+    return count;
 }
 
 size_t TotalParameters(const Tree& tree) {
     size_t total = 0;
-    for (size_t i = 0; i < tree.count; ++i) total += tree.nodes[i].effect->GetParameterCount();
+    for (size_t i = 0; i < tree.count; ++i) total += ListedParameters(tree.nodes[i].effect);
     return total;
 }
 
@@ -183,7 +213,7 @@ size_t WriteEffectList(const std::vector<Effect*>& effects, uint8_t start,
         size_t mark = w.pos;
         w.Str(effect->GetTypeKey());
         w.Str(effect->GetName());
-        w.U8(effect->GetChildCount() > 0 ? 1 : 0);
+        w.U8((effect->GetChildCount() > 0 ? kListCompound : 0) | (IsChain(effect) ? kListChain : 0));
         w.U16(effect->GetSchemaVersion());
         if (!w.ok) {
             if (count == 0) return 0;
@@ -218,8 +248,9 @@ size_t WriteDescription(Effect* effect, uint8_t effectIndex, uint16_t start,
     for (size_t n = 0; n < tree.count; ++n) {
         Effect* node = tree.nodes[n].effect;
         // The node record, then each of its parameters
-        for (size_t k = 0; k <= node->GetParameterCount(); ++k, ++record) {
-            if (record < start) continue;
+        for (size_t k = 0; k <= node->GetParameterCount(); ++k) {
+            if (k > 0 && !Listed(node->GetParameter(k - 1))) continue;
+            if (record++ < start) continue;
             if (count == 0xFF) goto done;
             size_t mark = w.pos;
             if (k == 0) {
@@ -245,6 +276,34 @@ done:
     return w.pos;
 }
 
+bool IsChain(const Effect* effect) {
+    size_t size = 0;
+    return effect && effect->GetChainRecord(size) && size > 0;
+}
+
+size_t WriteChain(Effect* effect, uint8_t effectIndex, uint16_t start,
+                  uint8_t* buf, size_t cap) {
+    size_t size = 0;
+    const uint8_t* record = effect ? effect->GetChainRecord(size) : nullptr;
+    if (!record || size == 0 || size > 0xFFFF || start > size) return 0;
+
+    Writer w{buf, cap};
+    w.U8(effectIndex);
+    w.U16(static_cast<uint16_t>(size));
+    w.U16(start);
+    size_t countPos = w.pos;
+    w.U16(0);
+    if (!w.ok) return 0;
+
+    size_t count = size - start;
+    if (count > cap - w.pos) count = cap - w.pos;
+    std::memcpy(buf + w.pos, record + start, count);
+    w.pos += count;
+    buf[countPos] = static_cast<uint8_t>(count);
+    buf[countPos + 1] = static_cast<uint8_t>(count >> 8);
+    return w.pos;
+}
+
 size_t WriteValues(Effect* effect, uint8_t effectIndex, uint16_t start,
                    uint8_t* buf, size_t cap) {
     if (!effect) return 0;
@@ -266,9 +325,10 @@ size_t WriteValues(Effect* effect, uint8_t effectIndex, uint16_t start,
     size_t index = 0;
     for (size_t n = 0; n < tree.count; ++n) {
         Effect* node = tree.nodes[n].effect;
-        for (size_t k = 0; k < node->GetParameterCount(); ++k, ++index) {
-            if (index < start) continue;
+        for (size_t k = 0; k < node->GetParameterCount(); ++k) {
             EffectParameter* p = node->GetParameter(k);
+            if (!Listed(p)) continue;
+            if (index++ < start) continue;
             if (count == 0xFF || w.pos + 6 > cap) goto done;
             w.U8(static_cast<uint8_t>(n));
             w.U8(p ? p->GetId() : 0);
@@ -286,7 +346,8 @@ EffectParameter* FindParameter(Effect* effect, uint8_t node, uint8_t id) {
     Tree tree;
     Collect(tree, effect, kNoIndex);
     if (node >= tree.count) return nullptr;
-    return tree.nodes[node].effect->FindParameterById(id);
+    EffectParameter* p = tree.nodes[node].effect->FindParameterById(id);
+    return Listed(p) ? p : nullptr;
 }
 
 void ValueTracker::Reset(Effect* effect) {
@@ -301,7 +362,7 @@ void ValueTracker::Reset(Effect* effect) {
         Effect* node = tree.nodes[n].effect;
         for (size_t k = 0; k < node->GetParameterCount() && count_ < kCapacity; ++k) {
             EffectParameter* p = node->GetParameter(k);
-            if (!p) continue;
+            if (!Listed(p)) continue;
             params_[count_] = p;
             nodes_[count_] = static_cast<uint8_t>(n);
             values_[count_] = p->GetValue();

@@ -7,6 +7,7 @@ This repository contains the working C++ firmware for a flexible Daisy Seed guit
 - Read the relevant implementation before editing. Header comments include historical descriptions; executable code takes precedence.
 - Keep changes focused; do not refactor DSP algorithms or change sounds incidentally. Explain audible changes and compatibility consequences.
 - Do not edit the `dependencies/` submodules or generated `build-*` outputs for routine application work. Add new application `.cpp` files to the explicit `CPP_SOURCES` list in `Makefile`.
+- Factory chains (Sandman, Fly, Mysterious, Parallel Delay, Streets) are JSON in `chains/`. `effects/factorychains.h` is generated from them: do not edit it; run `python tools/chains/chainc.py` after changing a chain, and commit both. See [chains.md](docs/design/chains.md).
 - Use the existing `perspective` namespace, file naming and nearby formatting. C++20 is enabled; RTTI and exceptions are disabled. Do not introduce `dynamic_cast` or exceptions.
 - Keep design documents aligned with changes to routing, controls, effect lifecycle or persistence. Future ideas belong in `roadmap.md`; do not describe them as implemented.
 
@@ -31,7 +32,7 @@ For code changes, build both variants when shared code changes, and report exact
 - Firmware updates must never write internal flash or erase the reserved storage area; `tools/link-test/dfu-update.js` enforces this. Keep the `FirmwareIdentity` layout in `version.h` fixed.
 - Log with `perspective::logging` (`core/link/log.h`), never libDaisy's `PrintLine`/`StartLog`: the control link must be the only writer to the USB port.
 - Keep callback work bounded. Do not add allocation, display calls, logging, flash writes or blocking work to audio processing. Existing `CompoundEffect::EnsureBufferSize()` can allocate above its 128-sample capacity; preserve or improve this deliberately rather than copying it as a pattern.
-- Foreground code and audio share state and DSP objects. Call the current effect's `Update()` only through `Perspective::UpdateCurrentEffect()`, which holds interrupts off while it runs, and keep `Update()` short (it measures 12 µs or less) with no display, logging, allocation or blocking work; the `Timing:` debug log shows its duration. Other foreground changes (tap tempo, metronome, effect transitions) are not held. `switchingEffect_` is a plain flag, not a general synchronization mechanism; marking fields `volatile` does not solve synchronization.
+- Foreground code and audio share state and DSP objects. Call the current effect's `Update()` only through `Perspective::UpdateCurrentEffect()`, which holds interrupts off while it runs, and keep `Update()` short (it measures 12 µs or less) with no display, logging, allocation or blocking work; the `Timing:` debug log shows its duration. Other foreground changes (metronome, effect transitions) are not held; tap tempo sets a parameter and then goes through `UpdateCurrentEffect()`. `switchingEffect_` is a plain flag, not a general synchronization mechanism; marking fields `volatile` does not solve synchronization.
 - Stereo effects must maintain appropriate independent channel state or intentionally linked stereo state. The base `Effect::ProcessStereo()` calls mono processing twice on the same object and is unsafe for ordinary stateful mono implementations.
 - Amp input/output channel 0 is the mono FX loop. Channel 1 independently processes input 1 through the cab simulator, including while the FX loop is bypassed, tuning, switching or on an empty preset. Do not derive its input from FX output 0.
 - Parameter kind and physical binding are independent. Route controls by `ControlBinding`; use `ParameterKind` for edit semantics. Include `controls.h` directly when using control indices. Knob and encoder indices occupy separate spaces; preserve the existing encoder-button mapping until wiring is verified.
@@ -47,6 +48,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Hardware, pins, display, input polling | `hardware.h/.cpp`, `hardware_pins.h`, `controls.h` |
 | Events, knobs, switches, encoders | `ui/` |
 | Effect contracts, registration, composition | `effects/effect.*`, `effects/effectfactory.h`, `effects/compoundeffect.*` |
+| Chains: record, blocks, factory chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `effects/chainmigrations.*`, `chains/`, `tools/chains/chainc.py` |
 | Parameter semantics | `parameters/` |
 | Preset RAM model | `preset.h/.cpp` |
 | Platform and build selection | `platform.h`, `Makefile` |

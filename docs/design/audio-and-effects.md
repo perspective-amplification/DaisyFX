@@ -19,7 +19,7 @@ The amp's input 1 comes from the analogue power amp simulator and produces a cab
 
 Main-path branch precedence is switching, tuner, empty preset, enabled current effect while not bypassed, then passthrough. `switchingEffect_` produces dry passthrough rather than silence, despite comments referring to muting. Stereo fold-down follows every branch; volume follows fold-down. The physical relay is separately driven active-low for true bypass. Software routing alone cannot establish what external analogue relay wiring does.
 
-Before processing the selected effect, the callback passes raw input 0 as a block-lifetime sidechain key. Compounds forward this pointer to children. Sandman routes drive -> tone stack -> noise gate, while the gate detector follows dry guitar input rather than the compressed drive output.
+Before processing the selected effect, the callback passes raw input 0 as a block-lifetime sidechain key. Compounds and chains forward this pointer to children. Sandman routes drive -> tone stack -> noise gate, while the gate detector follows dry guitar input rather than the compressed drive output.
 
 ## Effect registration and lifecycle
 
@@ -31,7 +31,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 1 | `ModDelayEffect` | `mod_delay` |
 | 2 | `SlapbackDelayEffect` | `slapback` |
 | 3 | `ReverbEffect` | `reverb` |
-| 4 | `ParallelDelayEffect` | `parallel_delay` |
+| 4 | `ChainEffect` (factory chain `chains/parallel_delay.json`) | `parallel_delay` |
 | 5 | `ChorusEffect` | `chorus` |
 | 6 | `FlangerEffect` | `flanger` |
 | 7 | `PhaserEffect` | `phaser` |
@@ -45,10 +45,10 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 15 | `CompressorEffect` | `compressor` |
 | 16 | `NoiseGateEffect` | `noise_gate` |
 | 17 | `ToneStackEffect` | `tone_stack` |
-| 18 | `StreetsEffect` | `streets` |
-| 19 | `FlyEffect` | `fly` |
-| 20 | `MysteriousEffect` | `mysterious` |
-| 21 | `SandmanEffect` | `sandman` |
+| 18 | `ChainEffect` (factory chain `chains/streets.json`) | `streets` |
+| 19 | `ChainEffect` (factory chain `chains/fly.json`) | `fly` |
+| 20 | `ChainEffect` (factory chain `chains/mysterious.json`) | `mysterious` |
+| 21 | `ChainEffect` (factory chain `chains/sandman.json`) | `sandman` |
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 

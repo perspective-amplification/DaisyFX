@@ -1,0 +1,121 @@
+# Effect chains
+
+Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateFactoryChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
+
+## Principles
+
+- A chain is built only from **series and parallel blocks** over **primitive effects**. There are no chain-specific classes and no chain refers to another chain. Reuse (for example a "parallel delay" block in Streets) happens while writing a chain: the sources, and later the app, copy the block, and the firmware sees only the expanded tree.
+- Everything a chain does is **structure, fixed values and mappings**. Block options are parameters like any other, so a chain can fix them or drive them from a control.
+- Factory chains and user chains (phase 7) use the same format.
+- A converted chain keeps its compound's type key, control IDs and ranges, so existing presets still load.
+
+## Model
+
+### Nodes
+
+The tree is a list of nodes in pre-order, as in the effect description: node 0 is the root, then each child followed by its own children. Each node is one of:
+
+| Kind | Contents |
+| --- | --- |
+| Effect | A primitive effect, by type key |
+| Series block | Children processed in order |
+| Parallel block | Children fed the same input; outputs summed with the dry signal |
+
+Block parameters, addressed by (node, parameter ID) like an effect's. Their IDs start at 128, above the chain's control IDs (0-127), because the root block's parameters sit on node 0 beside the controls. They are internal (`EffectParameter::SetInternal()`): not saved in or reset by presets, and left out of `EFFECT_DESCRIPTION`, `VALUES` and change reports, so `SET_PARAMETER` cannot name them. They describe how the chain is built, which `GET_CHAIN` carries; the app's parameter list for a chain is the same as for the compound it replaces. On the root block they come after the chain's controls in the parameter list.
+
+| Block | ID | Parameter | Range | Default | Replaces |
+| --- | --- | --- | --- | --- | --- |
+| Parallel | 128 | Dry level | 0-1 | 1 | `passClean` (on = 1, off = 0) |
+| Parallel | 144 + i | Branch i gain | 0-2 | 1 | `scaleParallel` (on = 1/N for every branch) |
+| Parallel | 176 + i | Branch i wet only | Off, On | Off | `SetWetOnly()` on a child |
+
+Series blocks have no parameters yet. With the values today's compounds use, the blocks process exactly as `CompoundEffect` does now.
+
+### Fixed values
+
+(node, parameter ID, value) entries set when the chain is built, for example Sandman's gate hold of 30 ms.
+
+### Controls
+
+A chain's own parameters, which the pedal and the app show and presets store, exactly as a compound's are today: ID, kind (value, enum, time, integer), name, display name, range, default, enum options, binding (knob, encoder or button, with taper, step and reversal), macro role and whether primary, display row, and for a time control the ID of its mode toggle.
+
+### Mappings
+
+A linear mapping writes `offset + scale × control value` to a (node, parameter ID), clamped to the target's range; a reciprocal mapping writes `offset + scale / control value` (for example ms to BPM with scale 60000), and is skipped while the control is 0. A mapping targets the tree: on node 0 only the root block's parameters, not the controls. One control can drive any number of targets; a scale of -1 inverts. A mapping may apply only while an enum control has a given option. Mappings run in order in the chain's `Update()`, so a later mapping to the same target wins. Together these express a target that depends on two controls: Parallel Delay sets each delay's time in time mode as Time × note with one mapping per note, each conditional on that note, followed by a tempo-mode mapping that overrides them.
+
+### Tempo
+
+- Each **tempo effect** (the delays today) has these parameters: **Mode** (Tempo or Absolute), **Note** (the subdivision enum), **Ratio** (a multiplier, 0.5-2, default 1), **Time** (ms) and **Tempo** (BPM).
+- In **Tempo** mode its time is beat × note × ratio, where the beat is 60 / Tempo. In **Absolute** mode its time is Time, and Note, Ratio and Tempo are ignored.
+- A **chain has one tempo**: a control flagged as the chain's tempo, mapped to the Tempo parameter of every tempo effect. Only effects in Tempo mode follow it. A tempo effect selected on its own uses its own Tempo parameter.
+- **Tap tempo** writes the top-level tempo: the chain's tempo control, or a single effect's Tempo parameter. It is saved in presets like any other value. This replaces each delay storing its own BPM in its Time parameter and tap tempo overriding it through `SetTempo()`.
+- Ratio lets an effect follow the tempo off the grid. Streets's Delay 2 is a quarter note × about 1.07 (510 ms against a 478 ms beat at its default 125.5 BPM), so its flam against Delay 1 stays in step when the tempo changes.
+
+### Display feedback
+
+A chain names the node the LED follows for the envelope (Sandman: the drive) and for the tempo pulse (the first tempo effect in Tempo mode, unless named), instead of a compound overriding `GetEnvelopeBrightness()`.
+
+## Runtime
+
+`ChainEffect` builds the tree from a chain record at startup: primitives from the effect factory, blocks as series and parallel containers. Its `Update()` applies the mappings, then updates the children. It runs through `Perspective::UpdateCurrentEffect()` like any `Update()` and stays within the same budget (the `Timing:` debug log). Children's parameters that a mapping or fixed value sets are derived in the effect description; deeper edits from the app are later work.
+
+A record is checked before it is built: every key known, every (node, ID) existing, values and ranges valid, tree depth and sizes within limits, delay pool and reverb capacity available. A factory chain that fails the check is a build error in the host tests, not something found on the pedal.
+
+## Chain record
+
+One binary format, used for factory chains now and for uploads and flash in phase 7, and read by the app with `GET_CHAIN`. Its layout is specified in [the protocol](../protocol.md#chain-record); `core/chain/chain.cpp` implements it. A summary:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| format | u8 | 1 |
+| key | string | The chain's type key, as an effect's |
+| name | string | |
+| schema version | u16 | As an effect's |
+| flags | u8 | Reserved, 0 |
+| tempo control | u8 | Control ID of the chain's tempo, or 255 |
+| envelope node | u8 | Or 255 |
+| pulse node | u8 | Or 255 for the first tempo effect in Tempo mode |
+| node count | u8 | Then each node: kind u8 (0 effect, 1 series, 2 parallel), parent u8 (255 for node 0), and for an effect its type key |
+| fixed count | u8 | Then each: node u8, parameter ID u8, value f32 |
+| control count | u8 | Then each control record (below) |
+| mapping count | u8 | Then each: control ID u8, node u8, parameter ID u8, kind u8 (0 linear, 1 reciprocal), scale f32, offset f32, condition control ID u8 (255 for none), condition option u8 |
+
+Each control record starts with its own length (u16, the bytes after it), so fields can be added at the end and a reader skips those it does not know. Then: ID u8 (0-127), kind u8 (0 value, 1 enum, 2 time, 3 integer), flags u8 (1 primary for its macro role, 2 wrap, 4 encoder reversed, 8 scaled display), binding u8 (0 none, 1 knob, 2 encoder, 3 button), control index u8 (255 for none), knob curve u8, macro role u8, display row u8 (255 hidden, 254 next free), min, max, default, encoder step and display scale as f32, name, tempo-mode name (time; empty for none), mode toggle control ID u8 and tempo control ID u8 (time; 255 for none), option count u8, then each option as its display string and its label (empty if the same).
+
+Limits (to be confirmed against memory): 32 nodes, depth 6, 32 controls, 128 fixed values, 64 mappings. The largest record fits one 4 KiB flash sector.
+
+Factory chains are written as JSON in `chains/`, one file per chain named for its key. `python tools/chains/chainc.py` checks them and writes the records into `effects/factorychains.h`, which is checked in so the build needs only Make and the ARM toolchain; `--check` fails if the header is out of date. The JSON format is described at the top of the converter. `PopulateEffects()` adds a factory chain by key with `AddFactoryChain()`, at the place in the effect list its compound had. A chain that cannot be built is logged and still listed, passing audio through. The host tests decode every record, encode it back to the same bytes, and build the converted chains from the real primitives.
+
+`ChainEffect` keeps only the record's header after `Init()`; the controls, fixed values and mappings live on as parameters and resolved pointers.
+
+## Presets
+
+Converted chains keep their compound's key, control IDs and ranges, so their presets load unchanged. Parameters that change meaning are converted when an older preset loads, instead of bumping the schema version and losing the preset:
+
+| Effect | Change | Conversion of a preset saved before it |
+| --- | --- | --- |
+| Tempo effects (delays) | Tempo moves from Time to a new Tempo parameter; Absolute time no longer applies the note | In tempo mode, Tempo = 60000 / Time. In time mode, Time = Time × note multiplier |
+| Streets | A Tempo control (ID 9) holds the BPM; Perc (ID 7) becomes Delay 2's ratio to the beat; Delay 1 plays Time alone in time mode, and K5's note in tempo mode | Tempo = 60000 / Time; Perc = Perc ms / Time; in time mode Time = Time × K5's note; in tempo mode K5 = 3/16, which was forced before |
+
+Each conversion is keyed on the preset lacking the new parameter's ID, and is host-tested. A chain's conversions are in `effects/chainmigrations.cpp`, called from `ChainEffect::OnPresetApplied()` by the chain's key; they read the preset's values as saved, before they are clamped to the new ranges.
+
+## Converting the compounds
+
+1. Prerequisites: the tempo parameters above. Mysterious's reverb setters were found to do nothing (the reverb's `Update()` overwrote them with its own parameters); its chain maps Echo and Space to the reverb's Mix, Feedback and Cutoff parameters instead, as they were meant to work.
+2. Chain model, record codec and checks, with host tests; `ChainEffect`; the JSON converter.
+3. Convert one compound at a time, in this order: Sandman (done), Fly (done), Mysterious (done), Parallel Delay (done), Streets (done). For each, the old class moved to `tests/host/legacy/`, out of the firmware build, and an equivalence test ran it and the new chain through the same script, one after the other (some primitives share a single DSP instance, claimed and reset on selection): the same description and values for the app, and the same output sample for sample, mono and stereo, at the defaults and across each control's range. Streets changes by design, so its test compared the sound only where it should not have changed, within float rounding (0.3% of peak). Then the owner A/Bed it by ear against a `pre-usb-control` build. Both cannot run on the pedal at once: Mysterious and the reverb's single buffer, for example. The tests build DaisySP for the host, so effects that use it (delays, reverb, wahs) can be compared too; a tempo effect reads the metronome sound through `CurrentMetronomeMode()`, which the tests define, rather than from `Perspective`.
+4. Once all were accepted (December 2026), the reference classes and the equivalence comparisons were deleted; `git log` on the `chain-format` branch has them. `tests/host/factorychaintests.cpp` keeps the rest: every factory chain builds and makes sound across its controls, Sandman's gate is keyed from the clean input, Mysterious's Echo and Space reach the reverb, Streets's tempo behaviour, and older Streets presets converted to the delay times they played.
+
+Expected behaviour changes, to check by ear:
+
+- Sandman and the noise gate (schema 2): the gate's threshold now goes up to -10 dB rather than -20, and Sandman's Gate defaults to -20 dB rather than -50, which its gain needs to kill the noise (checked by ear on the pedal). Saved Sandman and Noise Gate presets show as invalid and need saving again.
+- Mysterious: Echo and Space now reach the reverb. Echo sets its mix (0.08 + 0.24 × Echo) and Space its feedback (0.70 + 0.22 × Space) and cutoff (3400 − 1500 × Space Hz). Before, the reverb always ran at its own defaults: mix 0.15, feedback 0.82, cutoff 2800 Hz. At Mysterious's defaults it is now mix 0.13, feedback 0.77, cutoff 2890 Hz: a little smaller and drier. Saved presets keep their values, so they sound different only through the reverb; the schema version is unchanged.
+- Streets: Delay 2 is a quarter note × Perc, so it moves with the tempo; tap tempo now changes it too. Perc shows as a ratio (1.07 by default, 510 ms at 125.5 BPM) rather than ms. In tempo mode K5 picks Delay 1's note instead of it being forced to 3/16, which is also K5's default position. In time mode Delay 1 plays Time alone, and K5 no longer changes it. Old presets are converted to sound as they did: within 0.3% of peak in the host tests, the difference being float rounding of the delay times compounded by feedback.
+- Streets's Time row in tempo mode shows and edits the chain's Tempo, as a single delay's does.
+- A single delay in time mode with a note other than a quarter: the preset conversion keeps its time; turning K5 afterwards no longer changes it.
+
+## Protocol
+
+Protocol version 5 ([protocol](../protocol.md)) lets the app read chains: `EFFECT_LIST` flags an effect built from a chain record, and `GET_CHAIN` returns the record, the same bytes as in `effects/factorychains.h`. The app reads and edits a chain's controls as any effect's parameters. The same version added a length byte to each `EFFECT_DESCRIPTION` record, so later versions can add fields, and the clarifications DaisyControl asked for.
+
+Upload, storage and deletion of chains are phase 7.

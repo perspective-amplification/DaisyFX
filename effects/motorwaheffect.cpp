@@ -52,7 +52,7 @@ void MotorWahEffect::Init(float sampleRate) {
     depthParam->SetMacroRole(MacroRole::DEPTH);
     AddParameter(4, depthParam);
 
-    auto* waveParam = new EnumParameter("E2 Wave", lfoWaveShapes, 8, 0);
+    auto* waveParam = new EnumParameter("Wave", lfoWaveShapes, 8, 0);
     waveParam->BindEncoder(ENCODER_2_IDX);
     AddParameter(5, waveParam);
 

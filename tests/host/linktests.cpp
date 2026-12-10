@@ -491,9 +491,14 @@ void TestUnplug() {
     Fixture f;
     f.Hello();
     f.Pump();
+    f.Request(MessageType::SetLogLevel, 2, {static_cast<uint8_t>(LogLevel::Debug)});
+    f.Pump();
+    CHECK(f.link.GetLogLevel() == LogLevel::Debug);
     f.port.ready = false;
     f.Pump();
     CHECK(!f.link.IsConnected());
+    // The next app starts from the default level
+    CHECK(f.link.GetLogLevel() == LogLevel::Info);
 }
 
 void TestBackPressureSplitsAcrossStages() {

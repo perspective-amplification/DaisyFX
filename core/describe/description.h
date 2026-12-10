@@ -25,7 +25,12 @@
 namespace perspective {
 namespace describe {
 
-// Record tags in an effect description
+// EFFECT_LIST entry flags
+constexpr uint8_t kListCompound = 0x01;  // Has children
+constexpr uint8_t kListChain    = 0x02;  // Built from a chain record (GET_CHAIN)
+
+// Record tags in an effect description. Each record is the tag, a length
+// byte (the bytes after it), then the fields (protocol version 5).
 constexpr uint8_t kRecordNode      = 1;
 constexpr uint8_t kRecordParameter = 2;
 
@@ -49,6 +54,13 @@ size_t WriteEffectList(const std::vector<Effect*>& effects, uint8_t start,
 // EFFECT_DESCRIPTION payload: records of one effect from start.
 size_t WriteDescription(Effect* effect, uint8_t effectIndex, uint16_t start,
                         uint8_t* buf, size_t cap);
+
+// CHAIN payload: the bytes of the chain record an effect was built from,
+// from byte start. Returns 0 if the effect is not a chain (see
+// IsChain()) or start is past the end.
+size_t WriteChain(Effect* effect, uint8_t effectIndex, uint16_t start,
+                  uint8_t* buf, size_t cap);
+bool IsChain(const Effect* effect);
 
 // VALUES payload: current parameter values of one effect from start, in
 // parameter record order.

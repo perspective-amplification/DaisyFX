@@ -44,6 +44,13 @@ struct PresetData {
 // effect key and schema version first.
 void ApplyPresetValues(const PresetData& preset, Effect* effect);
 
+// Whether a preset stores a value for (node, parameter ID)
+bool PresetHasValue(const PresetData& preset, uint8_t node, uint8_t id);
+
+// The value a preset stores for (node, parameter ID), as saved (not clamped
+// to the parameter's range); false if it has none
+bool FindPresetValue(const PresetData& preset, uint8_t node, uint8_t id, float& value);
+
 // The preset record, used in flash and in the control protocol
 // (docs/protocol.md): key length u8, key, schema version u16, name length u8,
 // name, value count u8, then count times node u8, ID u8, value f32.

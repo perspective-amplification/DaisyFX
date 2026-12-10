@@ -4,7 +4,7 @@ Development priorities. The USB control section is the agreed direction; the sec
 
 ## USB control and configurable chains
 
-Agreed direction (December 2026). Phases 1 to 4 are done; each item says what has been checked on hardware.
+Agreed direction (December 2026). Phases 1 to 5 are done; each item says what has been checked on hardware. Checking the amp build is parked: its split of processing (FX loop on channel 0, cab simulator on channel 1) is largely independent of the effect code, and no amp hardware is available at present. Each phase still lists it as not yet checked.
 
 ### Goal
 
@@ -40,7 +40,7 @@ Do not split yet: during phases 1-4 the interfaces change often, and three repos
 
 - [ ] Put new shared code in a self-contained `core/` folder that does not depend on `Perspective` or the application.
 - [x] Write the protocol specification in `docs/` so app work can start in DaisyControl in parallel.
-- [ ] Extract Core once the protocol has settled (around phase 3 or 4) or when a second firmware project starts, whichever comes first.
+- [ ] Extract Core once phase 6 has settled the chain and description interfaces, or when a second firmware project starts, whichever comes first. The protocol settled with phase 5, but chains will still change the interfaces Core would hold.
 
 ### Phases
 
@@ -91,16 +91,20 @@ Covered by host tests (`tests/host/storagetests.cpp`). Checked on stereo hardwar
 
 #### 6. Chain description format (`chain-format`)
 
-This can start before the app, using a description compiled into the firmware.
+This can start before the app, using a description compiled into the firmware. Design agreed in December 2026: [docs/design/chains.md](docs/design/chains.md).
 
-- [ ] Series and parallel groups, nested, including routing options such as pass-clean.
-- [ ] Fixed child settings; exposed controls with name, range, default and binding.
-- [ ] One control to many parameters, with scale and offset (including inversion).
-- [ ] Time/tempo switching and subdivisions.
-- [ ] Make everything a compound sets an ordinary parameter (for example the reverb setters and slapback `SetWetOnly`).
-- [ ] Forward display feedback generically (for example the drive envelope).
-- [ ] Convert one at a time, A/B against `pre-usb-control`: Sandman, Fly, Mysterious, Streets. Review `ParallelDelayEffect` too.
-- [ ] Remove each C++ compound only after its replacement is accepted by ear.
+- [x] Series and parallel blocks over primitive effects, nested, with block options (dry level, branch gain, wet only) as parameters. No chain-specific classes.
+- [x] Fixed child settings; exposed controls with name, range, default and binding.
+- [x] One control to many parameters, with scale and offset (including inversion) or a reciprocal, optionally conditional on an enum control.
+- [x] One tempo per chain, followed only by effects in Tempo mode; tempo effects get Mode, Note, Ratio, Time and Tempo parameters, and tap tempo writes the chain's tempo.
+- [x] Make everything a compound sets an ordinary parameter (for example the reverb setters).
+- [x] Forward display feedback generically (for example the drive envelope).
+- [x] One chain record format, with factory chains written as JSON and converted to a checked-in header.
+- [x] Protocol version 5: `GET_CHAIN`, record lengths in `EFFECT_DESCRIPTION`, and the clarifications DaisyControl asked for. Host-tested; checked on stereo hardware from the test page (December 2026).
+- [x] Convert one at a time: Sandman, Fly, Mysterious, Parallel Delay, Streets. Older presets are converted where a parameter changes meaning. Each was host-tested sample for sample against the C++ compound it replaced; Mysterious, Sandman's gate and Streets changed by design (chains.md).
+- [x] A/B each chain by ear against `pre-usb-control`: accepted on stereo hardware (December 2026), with the protocol version 5 messages and live editing on the test page. Not yet checked: the amp build.
+- [x] Delete the C++ compounds once their chains are accepted by ear.
+- [x] Drop `E1`/`E2` labels from effect parameter names: the encoders select and edit any parameter.
 
 #### 7. User chains
 
@@ -134,7 +138,7 @@ Controls have two layers. The app can edit every parameter in a chain. The pedal
 ### Decisions
 
 - The web app lives in its own repository, DaisyControl.
-- Presets are cleared whenever their format or an effect's layout changes. They are not migrated.
+- Presets are migrated when the storage format changes (format 2 to the slot store in phase 5). Changing an effect's parameters bumps its schema version, which invalidates only that effect's presets.
 - Code is split into Core, FX and Control (see Project structure), with Core extracted from this repository later. Different uses of the platform become separate firmware projects on Core.
 
 ### Open questions
@@ -151,8 +155,8 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 - [ ] Establish a repeatable hardware smoke checklist for both platforms, including jack normalization, independent amp DI, preset restore and macro pickup.
 - [ ] Verify physical encoder-button labels against `controls.h` and the switch array. Reconcile the index discrepancy and stale comments only after confirming wiring.
 - [ ] Check tuner entry from true bypass on hardware, including relay state and expected mute behaviour.
-- [ ] Harden preset reads/writes: validate counts, identifiers, finite/ranged values and strings; add sector-fit assertions, error reporting and readback/CRC checks.
-- [ ] Add interruption-safe persistence (for example two reserved sectors with sequence numbers and commit validation), with a deliberate flash reservation and wear policy.
+- [x] Harden preset reads/writes: validate counts, identifiers, finite/ranged values and strings; add sector-fit assertions, error reporting and readback/CRC checks. Done in phase 5, except that values read from flash are not range-checked and a failed save from the pedal's menu is only logged.
+- [x] Add interruption-safe persistence (for example two reserved sectors with sequence numbers and commit validation), with a deliberate flash reservation and wear policy. Done in phase 5: two sectors per slot, the top 512 KiB of QSPI reserved.
 
 ## Real-time and maintainability work
 

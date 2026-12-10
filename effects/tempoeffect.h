@@ -4,6 +4,7 @@
 #define PERSPECTIVE_TEMPOEFFECT_H
 
 #include "effect.h"
+#include "../parameters/timeparameter.h"
 #include "daisysp.h"
 
 using namespace daisysp;
@@ -11,12 +12,34 @@ using namespace daisysp;
 namespace perspective {
 
 // Abstract base class for effects that use tempo and subdivision
+// The metronome sound chosen in the settings: 0 bass, 1 snare, 2 high,
+// 3 click. Defined with Perspective (perspective.cpp); host tests define
+// their own, so tempo effects build without the application.
+int CurrentMetronomeMode();
+
 class TempoEffect : public Effect {
 public:
     TempoEffect(const char* key, const char* name);
     virtual ~TempoEffect();
     float GetTempoPulseBrightness() const override;
     bool HasTempoMode() const override { return true; }
+
+    // Tap tempo: sets the Tempo parameter. Only followed in tempo mode.
+    void SetTempo(float tempoHz) override;
+
+    // Presets saved before the Tempo parameter existed kept the tempo in the
+    // Time parameter, and applied the note in time mode too: convert them.
+    void OnPresetApplied(const PresetData& preset) override;
+
+    // Length of a subdivision option (0-7) in quarter notes
+    static float SubdivisionMultiplier(int index);
+
+    // The delay time the current parameters give, in seconds
+    float GetDelayTime() { return CalculateDelayTime(); }
+
+    static constexpr float kMinBpm = 30.0f;
+    static constexpr float kMaxBpm = 300.0f;
+    static constexpr float kDefaultBpm = 120.0f;
     void SetMetronomeLevel(float level) override { metronomeLevel_ = level; }
 
     // Canonical subdivision glyph strings (shared by all delay-based effects)
@@ -46,8 +69,20 @@ protected:
     // Returns the metronome audio sample to mix with effect output
     float ProcessMetronome();
 
-    // Calculate delay time based on tempo and subdivision
+    // Adds the hidden Ratio and Tempo parameters with the given IDs and links
+    // Tempo to the time parameter's display. Call after the time parameter
+    // and its mode toggle are added.
+    void AddTempoParameters(uint8_t ratioId, uint8_t tempoId, TimeParameter* timeParam);
+
+    // Delay time in seconds: in tempo mode the beat (from Tempo) times the
+    // note (subdivision) times Ratio; otherwise Time alone.
+    float CalculateDelayTime();
+
+    // In tempo mode: beat x note x ratio, in seconds
     float CalculateDelayTimeFromTempo();
+
+    // The Tempo parameter in BPM
+    float GetTempoBpm() const;
     
     // Get subdivision multiplier based on current subdivision parameter
     float GetSubdivisionMultiplier() const;
@@ -65,6 +100,9 @@ protected:
     // Subdivision parameter index (must be set by derived classes)
     int subdivisionParamIndex_ = -1;
     int timeParamIndex_ = -1;
+    int ratioParamIndex_ = -1;
+    int tempoParamIndex_ = -1;
+    uint8_t tempoParamId_ = 0;
 
     static constexpr float TEMPO_PULSE_DECAY_TIME = 0.12f;
 };

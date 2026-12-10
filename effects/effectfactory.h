@@ -17,22 +17,19 @@
 #include "delayeffect.h"
 #include "driveeffect.h"
 #include "noisegateeffect.h"
-#include "sandmaneffect.h"
 #include "tonestackeffect.h"
 #include "flangereffect.h"
-#include "flyeffect.h"
 #include "motorwaheffect.h"
-#include "mysteriouseffect.h"
 #include "moddelayeffect.h"
-#include "paralleldelayeffect.h"
 #include "phasereffect.h"
 #include "tremoloeffect.h"
 #include "reverbeffect.h"
 #include "slapbackdelayeffect.h"
-#include "streetseffect.h"
 #include "tunereffect.h"
 #include "twelvestringeffect.h"
 #include "waheffect.h"
+#include "chaineffect.h"
+#include "primitivefactory.h"
 
 namespace perspective {
 
@@ -41,6 +38,20 @@ namespace perspective {
  * @param effects Pointer to vector to populate with effect instances
  * @param sampleRate Sample rate to initialize effects with
  */
+// Adds a factory chain (chains/*.json) to the list, or logs why it cannot
+inline void AddFactoryChain(std::vector<Effect*>* effects, const char* key, float sampleRate) {
+    ChainEffect* chain = CreateFactoryChain(key);
+    if (!chain) {
+        logging::Error("Chain %s: no record, or it does not decode", key);
+        return;
+    }
+    chain->Init(sampleRate);
+    if (!chain->IsValid()) logging::Error("Chain %s: %s", key, chain->GetError());
+    // Listed even if invalid (it passes audio through), so presets that name
+    // it still resolve and the fault shows
+    effects->push_back(chain);
+}
+
 inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     if (!effects) return;
 
@@ -66,10 +77,8 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     reverbEffect->Init(sampleRate);
     effects->push_back(reverbEffect);
     
-    // Add parallel delay effect
-    ParallelDelayEffect* parallelDelayEffect = new ParallelDelayEffect();
-    parallelDelayEffect->Init(sampleRate);
-    effects->push_back(parallelDelayEffect);
+    // Parallel Delay: two delays in parallel (factory chain)
+    AddFactoryChain(effects, "parallel_delay", sampleRate);
     
     // Add chorus effect
     ChorusEffect* chorusEffect = new ChorusEffect();
@@ -136,27 +145,19 @@ inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
     toneStackEffect->Init(sampleRate);
     effects->push_back(toneStackEffect);
 
-    // --- Compound effects below this line ---
+    // --- Compound effects and factory chains (chains/*.json) below this line ---
 
-    // Add streets effect
-    StreetsEffect* streetsEffect = new StreetsEffect();
-    streetsEffect->Init(sampleRate);
-    effects->push_back(streetsEffect);
+    // Streets: two delays in parallel, then a slapback
+    AddFactoryChain(effects, "streets", sampleRate);
 
-    // Add Fly compound effect (AutoWahV2 + Delay 3/16ths)
-    FlyEffect* flyEffect = new FlyEffect();
-    flyEffect->Init(sampleRate);
-    effects->push_back(flyEffect);
+    // Fly: autowah V2 -> delay at 3/16 (factory chain)
+    AddFactoryChain(effects, "fly", sampleRate);
 
-    // Add mysterious compound effect
-    MysteriousEffect* mysteriousEffect = new MysteriousEffect();
-    mysteriousEffect->Init(sampleRate);
-    effects->push_back(mysteriousEffect);
+    // Mysterious: compressor -> twelve string -> autowah V2 -> flanger -> delay -> reverb
+    AddFactoryChain(effects, "mysterious", sampleRate);
 
-    // Add Sandman compound effect
-    SandmanEffect* sandmanEffect = new SandmanEffect();
-    sandmanEffect->Init(sampleRate);
-    effects->push_back(sandmanEffect);
+    // Sandman: drive -> tone stack -> gate
+    AddFactoryChain(effects, "sandman", sampleRate);
 
     logging::Info("Done populating effects.");
 }

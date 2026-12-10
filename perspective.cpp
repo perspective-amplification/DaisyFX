@@ -16,6 +16,11 @@ using namespace perspective;
 
 Perspective* g_perspective = nullptr;
 
+// Declared in effects/tempoeffect.h; Bass until Perspective exists
+int perspective::CurrentMetronomeMode() {
+    return g_perspective ? g_perspective->GetMetronomeMode() : 0;
+}
+
 static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
     if (g_perspective) {
         g_perspective->AudioCallbackImpl(in, out, size);
@@ -240,7 +245,7 @@ bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_
     EffectParameter* param = describe::FindParameter(currentEffect_, payload[1], payload[2]);
     float value;
     std::memcpy(&value, payload + 3, sizeof(value));
-    if (!param || !std::isfinite(value)) {
+    if (!param || param->IsInternal() || !std::isfinite(value)) {
         return link.SendError(link::ErrorCode::BadPayload, type, seq);
     }
     // A child's parameters are set by its compound, which would overwrite an edit
@@ -295,11 +300,19 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             replyType = MessageType::EffectList;
             break;
         case MessageType::DescribeEffect:
-        case MessageType::GetValues: {
+        case MessageType::GetValues:
+        case MessageType::GetChain: {
             if (len != 3 || payload[0] >= effects_.size()) break;
             Effect* effect = effects_[payload[0]];
             uint16_t start = ReadU16(payload + 1);
-            if (type == MessageType::DescribeEffect) {
+            if (type == MessageType::GetChain) {
+                if (!describe::IsChain(effect)) {
+                    link.SendError(link::ErrorCode::NotSupported, static_cast<uint8_t>(type), seq);
+                    return true;
+                }
+                replyLen = describe::WriteChain(effect, payload[0], start, reply, sizeof(reply));
+                replyType = MessageType::Chain;
+            } else if (type == MessageType::DescribeEffect) {
                 replyLen = describe::WriteDescription(effect, payload[0], start, reply, sizeof(reply));
                 replyType = MessageType::EffectDescription;
             } else {
@@ -847,8 +860,11 @@ void Perspective::HandleTapTempo() {
         // interval is in milliseconds, so frequency = 1000 / interval
         float tempoHz = 1000.0f / static_cast<float>(tapInterval_);
         
-        // Set tempo on effect
+        // Tap tempo sets the effect's tempo parameter (or a compound's time
+        // parameters in tempo mode): update the effect and show the new value
         currentEffect_->SetTempo(tempoHz);
+        UpdateCurrentEffect();
+        RefreshParameterDisplays();
     }
     
     // Store current tap time for next tap
@@ -1717,15 +1733,20 @@ void Perspective::SaveCachedEffectToPreset(size_t slot) {
     if (cachedEffectIndex_ >= effects_.size()) return;
     Effect* effect = effects_[cachedEffectIndex_];
 
-    // The cache holds values by position in this firmware's parameter list
+    // The cache holds values by position in this firmware's parameter list.
+    // Internal parameters (a chain's block settings) are not saved.
     uint8_t ids[PRESET_MAX_PARAMS];
-    size_t count = cachedParamCount_;
-    for (size_t p = 0; p < count; ++p) {
+    float values[PRESET_MAX_PARAMS];
+    size_t count = 0;
+    for (size_t p = 0; p < cachedParamCount_; ++p) {
         EffectParameter* param = effect->GetParameter(p);
-        ids[p] = param ? param->GetId() : 0;
+        if (!param || param->IsInternal()) continue;
+        ids[count] = param->GetId();
+        values[count] = cachedParamValues_[p];
+        count++;
     }
     presetBank_.Save(slot, effect->GetTypeKey(), effect->GetSchemaVersion(),
-                     effect->GetName(), ids, cachedParamValues_, count);
+                     effect->GetName(), ids, values, count);
 }
 
 bool Perspective::SaveSlotToFlash(size_t slot) {

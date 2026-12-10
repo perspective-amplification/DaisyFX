@@ -121,7 +121,7 @@ void ChorusEffect::Init(float sampleRate) {
     AddParameter(4, new ValueParameter("Delay ms", 5.0f, 25.0f, 12.0f));
 
     static const char* kWaveNames[] = {"Sine", "Tri", "Saw", "Square"};
-    auto* waveParam = new EnumParameter("E2 Wave", kWaveNames, 4, 0);
+    auto* waveParam = new EnumParameter("Wave", kWaveNames, 4, 0);
     waveParam->BindEncoder(ENCODER_2_IDX);
     AddParameter(5, waveParam);
 

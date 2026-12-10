@@ -138,7 +138,7 @@ void DelayEffect::Init(float sampleRate) {
     subdivisionParamIndex_ = 2;  // Track subdivision parameter index
 
     // TimeParameter with milliseconds range (10-2000 ms), 1ms step in time mode, 0.5 BPM in tempo mode
-    auto* timeParam = new TimeParameter("E1 Time", 10.0f, 2000.0f, 500.0f, "E1 Tempo");
+    auto* timeParam = new TimeParameter("Time", 10.0f, 2000.0f, 500.0f, "Tempo");
     timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
     AddParameter(3, timeParam);
     timeParamIndex_ = 3;  // Track time parameter index
@@ -147,6 +147,9 @@ void DelayEffect::Init(float sampleRate) {
     tempoModeParam->BindButton(ENCODER_1_BUTTON_IDX);
     AddParameter(4, tempoModeParam);
     timeParam->SetModeToggle(tempoModeParam);
+
+    // Ratio (ID 5) and Tempo (ID 6): see TempoEffect
+    AddTempoParameters(5, 6, timeParam);
 
     // Set default delay parameters
     Update();
@@ -229,9 +232,8 @@ void DelayEffect::Update() {
 
         // Note: metronomeEnabled_ is now set globally by Perspective via SetMetronomeEnabled()
         
-        // Calculate effective delay time based on mode
-        // Always apply subdivision multiplier, whether in tempo or time mode
-        effectiveDelayTime_ = tempoMode_ ? CalculateDelayTimeFromTempo() : (baseDelayTime_ * GetSubdivisionMultiplier());
+        // Tempo mode: beat x note x ratio. Time mode: Time alone.
+        effectiveDelayTime_ = CalculateDelayTime();
         
         // Update delay line only when parameters change (not on every audio callback)
         float delaySamples = sampleRate_ * effectiveDelayTime_;

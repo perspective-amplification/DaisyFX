@@ -23,9 +23,11 @@ Hold detection uses 1000 ms. A recognized hold suppresses the subsequent ordinar
 | `displayIndex` | -2 auto-assigned by `AddParameter()`, -1 hidden, otherwise zero-based parameter row |
 | `MacroRole` | MIX, DEPTH, RATE, FEEDBACK, SUBDIVISION or NONE; primary flag selects the macro-controlled instance |
 
-Kind and binding are independent. Continuous values support ranges, curves and accelerated stepping; enums store option indices as floats, support wrap policy and include boolean toggles as two-option enums. Integers round to whole values. `TimeParameter` stores milliseconds, derives time/BPM display mode from a linked `EnumParameter` (index 1 means tempo), and supports BPM-aware stepping. An unlinked time parameter stays in time mode; link a toggle when tempo mode is intended.
+Kind and binding are independent. Continuous values support ranges, curves and accelerated stepping; enums store option indices as floats, support wrap policy and include boolean toggles as two-option enums. Integers round to whole values. `TimeParameter` stores milliseconds, derives time/BPM display mode from a linked `EnumParameter` (index 1 means tempo), and supports BPM-aware stepping. An unlinked time parameter stays in time mode; link a toggle when tempo mode is intended. A time parameter can also be linked to a separate tempo parameter in BPM (`SetTempoParameter()`): in tempo mode its display row then shows and edits that parameter, so one row serves both while each is stored on its own.
 
-Use `ApplyPotCurve()` for supported tapers. Names, units, display order and physical binding are distinct from the parameter's ID; presets store only the ID and the raw value. Display names carry a control label such as `K1 ` or `E2 `; `GetPlainName()` strips it for the control app. Enum options that are display-font glyphs (the tempo subdivisions) also have plain-text labels (`SetOptionLabels()`). Parameter display callbacks update only visible rows, with `Perspective` adding one to reserve the title row.
+Tempo effects (the delays) have Mode (the toggle), Note (the subdivision), Ratio, Time and Tempo parameters, the last two hidden. In tempo mode the delay is 60 / Tempo × note × ratio; in time mode it is Time alone. Tap tempo sets Tempo; a compound's tap tempo sets its own time parameters that are in tempo mode, and its `Update()` passes them on. Presets saved before Tempo existed are converted when they load (`TempoEffect::OnPresetApplied()`): in tempo mode Tempo is taken from Time, and in time mode Time is multiplied by the note, so the delay time is unchanged.
+
+Use `ApplyPotCurve()` for supported tapers. Names, units, display order and physical binding are distinct from the parameter's ID; presets store only the ID and the raw value. Display names of knob-bound parameters carry a control label such as `K1 `; `GetPlainName()` strips it for the control app. Effect parameters bound to encoders carry no `E1 `/`E2 ` label, because in effect mode encoder 1 selects any parameter and encoder 2 edits it; the settings that encoders drive directly in settings mode keep theirs. Enum options that are display-font glyphs (the tempo subdivisions) also have plain-text labels (`SetOptionLabels()`). Parameter display callbacks update only visible rows, with `Perspective` adding one to reserve the title row.
 
 Knobs 1..5 conventionally map to Mix, Depth, Rate, Feedback and Subdivision. The role-to-knob pairing is a convention in effect initialization, not a type-enforced lookup. Knob 6 and expression may have effect-specific roles.
 
@@ -46,7 +48,7 @@ The table describes registered handlers; hold suppression and mode guards determ
 | Switch 1 + 2 hold | Enter SETTINGS | Only accepted from EFFECT |
 | Switch 3 release | Toggle bypass | Also in PRESET |
 | Switch 3 hold | Toggle expression-volume mode if allowed | Also in PRESET |
-| Switch 4 release | Tap tempo | Also in PRESET; taps must be under 2000 ms apart |
+| Switch 4 release | Tap tempo | Also in PRESET; taps must be under 2000 ms apart. Sets the effect's tempo, then updates it and redraws the display |
 | Switch 4 hold | Toggle metronome | Also in PRESET |
 | Encoder 1 rotation | Select visible parameter, unless editing | PRESET allows tempo-effect encoder-1 bindings; SETTINGS uses direct bindings |
 | Encoder 2 rotation | Edit selected parameter while edit mode is active | PRESET edit action selection; SETTINGS uses direct bindings |

@@ -190,6 +190,14 @@ MacroRole EffectParameter::GetMacroRole() const {
     return macroRole_;
 }
 
+void EffectParameter::SetInternal(bool internal) {
+    internal_ = internal;
+}
+
+bool EffectParameter::IsInternal() const {
+    return internal_;
+}
+
 bool EffectParameter::IsMacroPrimary() const {
     return macroPrimary_;
 }

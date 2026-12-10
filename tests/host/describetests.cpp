@@ -127,9 +127,13 @@ struct Parsed {
     bool ok = true;
 };
 
+// Each record is its tag, its length, then its fields: the fields read must
+// fill the length exactly (an app skips fields it does not know, but these
+// tests know them all)
 void ParseRecords(Reader& r, int count, Parsed& out) {
     for (int i = 0; i < count; ++i) {
         uint8_t tag = r.U8();
+        size_t end = r.pos + 1 + r.U8();
         if (tag == describe::kRecordNode) {
             NodeRec n;
             n.index = r.U8(); n.parent = r.U8(); n.routing = r.U8(); n.schema = r.U16();
@@ -149,6 +153,10 @@ void ParseRecords(Reader& r, int count, Parsed& out) {
             }
             out.params.push_back(p);
         } else {
+            out.ok = false;
+            return;
+        }
+        if (r.pos != end) {
             out.ok = false;
             return;
         }
@@ -316,6 +324,70 @@ void TestDescription() {
     CHECK(parsed.params[5].node == 2 && parsed.params[5].value == 0.75f);
 }
 
+// A stand-in for a chain: any effect with a record is one
+class FakeChain : public Pair {
+public:
+    uint8_t record[700];
+    FakeChain() {
+        for (size_t i = 0; i < sizeof(record); ++i) record[i] = static_cast<uint8_t>(i * 7);
+    }
+    const uint8_t* GetChainRecord(size_t& size) const override {
+        size = sizeof(record);
+        return record;
+    }
+};
+
+void TestChain() {
+    Pair pair;
+    pair.Init(48000.0f);
+    FakeChain chain;
+    chain.Init(48000.0f);
+    uint8_t buf[link::kMaxPayload];
+
+    // Not a chain: no record, and not flagged in the effect list
+    CHECK(!describe::IsChain(&pair));
+    CHECK(describe::WriteChain(&pair, 0, 0, buf, sizeof(buf)) == 0);
+    CHECK(describe::IsChain(&chain));
+    std::vector<Effect*> effects = {&pair, &chain};
+    size_t n = describe::WriteEffectList(effects, 0, buf, sizeof(buf));
+    Reader r{buf, n};
+    r.U8(); r.U8(); r.U8();
+    r.Str(); r.Str();
+    CHECK(r.U8() == describe::kListCompound);
+    r.U16();
+    r.Str(); r.Str();
+    CHECK(r.U8() == (describe::kListCompound | describe::kListChain));
+
+    // Paged by byte offset: the pages join to the record
+    for (size_t cap : {size_t{16}, size_t{100}, link::kMaxPayload}) {
+        Bytes joined;
+        uint16_t start = 0;
+        int pages = 0;
+        bool ok = true;
+        while (ok && pages < 200) {
+            n = describe::WriteChain(&chain, 9, start, buf, cap);
+            Reader h{buf, n};
+            ok = n >= 7 && h.U8() == 9 && h.U16() == sizeof(chain.record) && h.U16() == start;
+            uint16_t count = h.U16();
+            ok = ok && n == 7u + count && count > 0;
+            if (!ok) break;
+            joined.insert(joined.end(), buf + 7, buf + n);
+            start = static_cast<uint16_t>(start + count);
+            ++pages;
+            if (start == sizeof(chain.record)) break;
+        }
+        CHECK(ok);
+        CHECK(joined.size() == sizeof(chain.record) &&
+              std::memcmp(joined.data(), chain.record, joined.size()) == 0);
+        if (cap == link::kMaxPayload) CHECK(pages == 2);
+    }
+    // At the end: an empty page; past it: refused
+    n = describe::WriteChain(&chain, 9, sizeof(chain.record), buf, sizeof(buf));
+    CHECK(n == 7 && buf[5] == 0 && buf[6] == 0);
+    CHECK(describe::WriteChain(&chain, 9, sizeof(chain.record) + 1, buf, sizeof(buf)) == 0);
+    CHECK(describe::WriteChain(&chain, 9, 0, buf, 6) == 0);
+}
+
 void TestDescriptionPaging() {
     Pair pair;
     pair.Init(48000.0f);
@@ -413,6 +485,7 @@ int main() {
     TestEffectList();
     TestDescription();
     TestDescriptionPaging();
+    TestChain();
     TestValues();
     TestPresets();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

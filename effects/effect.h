@@ -10,6 +10,8 @@
 
 namespace perspective {
 
+struct PresetData;
+
 // How a compound effect combines its children.
 enum class RoutingMode {
     SERIES,    // Effects process in sequence (output of one feeds into next)
@@ -63,6 +65,11 @@ public:
     virtual void OnSelected();
     virtual void OnDeselected();
 
+    // Called after ApplyPresetValues() has set this effect's parameters from
+    // a preset, so an effect can convert values saved before one of its
+    // parameters changed meaning. Not called on the audio path.
+    virtual void OnPresetApplied(const PresetData& preset);
+
     // Get effect name
     const char* GetName() const;
 
@@ -74,6 +81,10 @@ public:
     virtual size_t GetChildCount() const;
     virtual Effect* GetChild(size_t index) const;
     virtual RoutingMode GetRoutingMode() const;
+
+    // The chain record the effect was built from (docs/design/chains.md),
+    // for GET_CHAIN; nullptr, with size 0, if it is not a chain
+    virtual const uint8_t* GetChainRecord(size_t& size) const { size = 0; return nullptr; }
 
     // Enable/disable the effect
     void SetEnabled(bool enabled);
