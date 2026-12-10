@@ -8,6 +8,13 @@
 
 namespace perspective {
 
+// Bytes of external RAM claimed by effect instances from their pools, so
+// startup can report what each effect costs (Perspective::LoadEffects())
+inline size_t& ExternalBytesClaimed() {
+    static size_t bytes = 0;
+    return bytes;
+}
+
 // A fixed number of large DSP objects (delay lines, a reverb, a pitch
 // shifter), for effects whose buffers are too big for the heap. Define the
 // storage in external RAM:
@@ -33,6 +40,7 @@ public:
         for (size_t i = 0; i < N; ++i) {
             if (!used_[i]) {
                 used_[i] = true;
+                ExternalBytesClaimed() += sizeof(T);
                 std::memset(static_cast<void*>(&storage_[i]), 0, sizeof(T));
                 return &storage_[i];
             }
@@ -42,7 +50,10 @@ public:
 
     void Release(T* object) {
         for (size_t i = 0; i < N; ++i) {
-            if (object == &storage_[i]) used_[i] = false;
+            if (object == &storage_[i] && used_[i]) {
+                used_[i] = false;
+                ExternalBytesClaimed() -= sizeof(T);
+            }
         }
     }
 

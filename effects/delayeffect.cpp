@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "delayeffect.h"
+#include "instancepool.h"
 #include "../controls.h"
 #include "../parameters/valueparameter.h"
 #include "../parameters/enumparameter.h"
@@ -23,6 +24,7 @@ static int AllocateDelayInstance() {
     for (size_t i = 0; i < MAX_DELAY_INSTANCES; i++) {
         if (!delayPoolUsed_[i]) {
             delayPoolUsed_[i] = true;
+            ExternalBytesClaimed() += sizeof(delayPoolL_[0]) + sizeof(delayPoolR_[0]);
             return static_cast<int>(i);
         }
     }
@@ -31,8 +33,9 @@ static int AllocateDelayInstance() {
 
 // Free a delay line pair back to the pool
 static void FreeDelayInstance(int id) {
-    if (id >= 0 && static_cast<size_t>(id) < MAX_DELAY_INSTANCES) {
+    if (id >= 0 && static_cast<size_t>(id) < MAX_DELAY_INSTANCES && delayPoolUsed_[id]) {
         delayPoolUsed_[id] = false;
+        ExternalBytesClaimed() -= sizeof(delayPoolL_[0]) + sizeof(delayPoolR_[0]);
     }
 }
 

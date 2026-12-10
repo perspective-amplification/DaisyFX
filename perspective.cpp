@@ -11,6 +11,7 @@
 #include "core/describe/description.h"
 #include <cmath>
 #include <cstring>
+#include <malloc.h>
 
 using namespace perspective;
 
@@ -144,6 +145,7 @@ void Perspective::Exec() {
         }
 
         // Control link: runs in every mode, including the tuner.
+        LogEffectCosts();
         ServiceAppSync();
         hardware.ServiceLink();
     }
@@ -913,10 +915,23 @@ bool Perspective::CanEnterVolumeMode() const {
         && !currentEffect_->UsesExpressionPedal();
 }
 
+namespace {
+
+// The heap is RAM_D2 from the end symbol (STM32H750IB_sram.lds); nothing
+// stops it growing past the end of that RAM, so watch the headroom
+constexpr size_t kHeapRegionBytes = 256 * 1024;
+
+size_t HeapInUseBytes() {
+    return static_cast<size_t>(mallinfo().uordblks);
+}
+
+} // namespace
+
 void Perspective::LoadEffects() {
     // Populate effects vector using the factory function
     float sampleRate = hardware.AudioSampleRate();
-    PopulateEffects(&effects_, sampleRate);
+    PopulateEffects(&effects_, sampleRate, &effectCosts_, HeapInUseBytes);
+    MeasureEffectCosts();
     
     // Initialize tuner separately (not part of effects list)
     tunerEffect_ = new TunerEffect();
@@ -1147,6 +1162,101 @@ void Perspective::LogSwitchTiming(const char* what, uint32_t startTick) {
         ? static_cast<unsigned long>(blockSize_ * 1000000.0f / sampleRate) : 0;
     logging::Debug("Timing: %s switch to %s %lu us dry; block %lu us", what,
                    currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsed / ticksPerUs_), blockUs);
+}
+
+void Perspective::MeasureEffectCosts() {
+    // libDaisy's default block: 48 samples, 1 ms at 48 kHz
+    constexpr size_t kBlock  = 48;
+    constexpr int    kBlocks = 16;
+    static float silence[kBlock] = {};
+    static float outL[kBlock];
+#if !defined(PERSPECTIVE_PLATFORM_AMP)
+    static float outR[kBlock];
+#endif
+
+    // Longest block of kBlocks, after one to warm the caches. Silence leaves
+    // every buffer as Init() left it, so nothing is heard later; an effect
+    // that does more work on a signal (an open gate) can cost more in play,
+    // which the Update() timing line's callback maximum shows.
+    auto longestBlock = [&](Effect* effect) {
+        uint32_t longest = 0;
+        for (int b = 0; b <= kBlocks; ++b) {
+            uint32_t start = System::GetTick();
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+            effect->Process(silence, outL, kBlock);
+#else
+            effect->ProcessStereo(silence, silence, outL, outR, kBlock);
+#endif
+            uint32_t elapsed = System::GetTick() - start;
+            if (b > 0 && elapsed > longest) longest = elapsed;
+        }
+        return longest;
+    };
+
+    std::vector<float> saved;
+    for (size_t i = 0; i < effects_.size() && i < effectCosts_.size(); ++i) {
+        Effect* effect = effects_[i];
+        effect->OnSelected();
+        effectCosts_[i].defaultTicks = longestBlock(effect);
+
+        // Every parameter at its maximum (an enum at its last option), then
+        // back to what it was
+        size_t count = effect->GetParameterCount();
+        saved.assign(count, 0.0f);
+        for (size_t p = 0; p < count; ++p) {
+            EffectParameter* param = effect->GetParameter(p);
+            saved[p] = param->GetValue();
+            param->SetValue(param->GetMax());
+        }
+        effect->Update();
+        effectCosts_[i].maxTicks = longestBlock(effect);
+        for (size_t p = 0; p < count; ++p) {
+            effect->GetParameter(p)->SetValue(saved[p]);
+        }
+        effect->Update();
+        effect->OnDeselected();
+    }
+}
+
+void Perspective::LogEffectCosts() {
+    // Logs written before the app connects are lost, so the lines wait for
+    // the Debug log level, and repeat each time it is set
+    if (hardware.GetLink().GetLogLevel() != link::LogLevel::Debug) {
+        costLogLine_ = 0;
+        return;
+    }
+    if (costLogLine_ > effectCosts_.size()) return;
+    // One line every 20 ms, so the link's queue keeps up
+    uint32_t now = System::GetNow();
+    if (now - costLogLastMs_ < 20) return;
+    costLogLastMs_ = now;
+
+    if (costLogLine_ == 0) {
+        struct mallinfo info = mallinfo();
+        size_t inUse = static_cast<size_t>(info.uordblks);
+        size_t free  = kHeapRegionBytes - static_cast<size_t>(info.arena) + static_cast<size_t>(info.fordblks);
+        size_t effectsHeap = 0;
+        size_t external = 0;
+        for (const auto& cost : effectCosts_) {
+            effectsHeap += cost.heapBytes;
+            external += cost.externalBytes;
+        }
+        logging::Debug("Cost: heap %u KB in use, %u KB free of %u KB; effects %u KB heap, %u KB external RAM",
+                       static_cast<unsigned>(inUse / 1024), static_cast<unsigned>(free / 1024),
+                       static_cast<unsigned>(kHeapRegionBytes / 1024), static_cast<unsigned>(effectsHeap / 1024),
+                       static_cast<unsigned>(external / 1024));
+    } else {
+        size_t i = costLogLine_ - 1;
+        const EffectCost& cost = effectCosts_[i];
+        unsigned defaultUs = static_cast<unsigned>(cost.defaultTicks / ticksPerUs_);
+        unsigned maxUs     = static_cast<unsigned>(cost.maxTicks / ticksPerUs_);
+        // Percent of the 1000 us block
+        logging::Debug("Cost: %s heap %u B, external %u KB; %u us (%u%%) at defaults, %u us (%u%%) at maximum",
+                       effects_[i]->GetTypeKey(), static_cast<unsigned>(cost.heapBytes),
+                       static_cast<unsigned>(cost.externalBytes / 1024), defaultUs, defaultUs / 10,
+                       maxUs, maxUs / 10);
+    }
+    ++costLogLine_;
 }
 
 // Each effect gets its own maxima

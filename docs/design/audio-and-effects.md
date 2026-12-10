@@ -82,6 +82,12 @@ The delay pool holds a whole configuration's delays; the other counts are provis
 
 Because nothing is cleared on selection, an effect selected again resumes from what its buffers held when it was left: the rest of a delay's repeats or a reverb's tail. Delays always behaved this way; the reverb and 12-string did not before December 2026, when they were cleared on each selection.
 
+### Measuring what each effect costs
+
+As the effect list is built, `PopulateEffects()` records the heap and external RAM each effect claims (`EffectCost`; external RAM is counted by `ExternalBytesClaimed()` in `effects/instancepool.h`). Before audio starts, `Perspective::MeasureEffectCosts()` times 16 blocks of silence through each effect, at its defaults and with every parameter at its maximum (an enum at its last option), then restores its values. Silence leaves its buffers as `Init()` left them. An effect that does more work on a signal, such as an open gate, can cost more in play; the `Timing:` line's callback maximum shows that.
+
+Logs written before the app connects are lost, so the results wait: when the log level is Debug, the pedal logs a `Cost:` summary of the heap (in use, free of the 256 KB in RAM_D2, and what the effects took) and one line per effect, then again each time Debug is set. The heap has no guard at the end of RAM_D2, so check the free figure when adding effects.
+
 Compound temporary buffers start at 128 samples. `EnsureBufferSize()` allocates/deletes from processing if a larger block arrives: current 48-sample blocks fit, but arbitrary block sizes are not allocation-free. Preallocation and a defined maximum block size are future work.
 
 Keep DSP work bounded and avoid flash, display, logging and blocking calls from processing. Parameter changes and filter coefficient updates currently cross foreground/audio contexts without a complete synchronization protocol. Validate rapid editing, switching and preset changes under audio load, not just steady tones.

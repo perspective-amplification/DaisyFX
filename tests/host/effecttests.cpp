@@ -86,14 +86,18 @@ void TestPool() {
     static Big storage[2];
     InstancePool<Big, 2> pool(storage);
     storage[0].values[5] = 3.0f;  // As external RAM holds garbage at startup
+    size_t claimedBefore = ExternalBytesClaimed();
     Big* a = pool.Claim();
     Big* b = pool.Claim();
     CHECK(a && b && a != b);
     CHECK(a && a->values[5] == 0.0f);  // Zeroed on claim
     CHECK(pool.Claim() == nullptr);
     CHECK(pool.Claimed() == 2);
+    CHECK(ExternalBytesClaimed() - claimedBefore == 2 * sizeof(Big));
     pool.Release(a);
+    pool.Release(a);  // Twice: counted once
     CHECK(pool.Claimed() == 1);
+    CHECK(ExternalBytesClaimed() - claimedBefore == sizeof(Big));
     CHECK(pool.Claim() == a);
 }
 
@@ -172,7 +176,9 @@ void TestDelayPool() {
     CHECK(Run(*extra, in) == in);
     CHECK(Run(*delays.back(), in) != in);
     extra.reset();
+    size_t claimed = ExternalBytesClaimed();
     delays.clear();
+    CHECK(claimed - ExternalBytesClaimed() == MAX_DELAY_INSTANCES * 2 * sizeof(DelayLine<float, MAX_DELAY>));
     CheckIndependent<DelayEffect>("delay");
     CheckKeptOnSelection<DelayEffect>("delay");
 }

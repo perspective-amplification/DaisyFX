@@ -30,6 +30,8 @@
 #include "waheffect.h"
 #include "chaineffect.h"
 #include "primitivefactory.h"
+#include "effectcost.h"
+#include "instancepool.h"
 
 namespace perspective {
 
@@ -52,112 +54,131 @@ inline void AddFactoryChain(std::vector<Effect*>* effects, const char* key, floa
     effects->push_back(chain);
 }
 
-inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate) {
+// Returns the bytes of heap in use; nullptr to skip measuring
+using HeapInUse = size_t (*)();
+
+// Builds the list, recording each effect's cost if asked
+class EffectListBuilder {
+public:
+    EffectListBuilder(std::vector<Effect*>* effects, float sampleRate,
+                      std::vector<EffectCost>* costs, HeapInUse heap)
+        : effects_(effects), sampleRate_(sampleRate), costs_(costs), heap_(heap) {}
+
+    template <typename T>
+    void Add() {
+        Begin();
+        T* effect = new T();
+        effect->Init(sampleRate_);
+        effects_->push_back(effect);
+        End();
+    }
+
+    void AddChain(const char* key) {
+        size_t before = effects_->size();
+        Begin();
+        AddFactoryChain(effects_, key, sampleRate_);
+        if (effects_->size() > before) End();
+    }
+
+private:
+    void Begin() {
+        heapBefore_     = heap_ ? heap_() : 0;
+        externalBefore_ = ExternalBytesClaimed();
+    }
+    void End() {
+        if (!costs_) return;
+        EffectCost cost;
+        cost.heapBytes     = heap_ ? static_cast<uint32_t>(heap_() - heapBefore_) : 0;
+        cost.externalBytes = static_cast<uint32_t>(ExternalBytesClaimed() - externalBefore_);
+        costs_->push_back(cost);
+    }
+
+    std::vector<Effect*>* effects_;
+    float sampleRate_;
+    std::vector<EffectCost>* costs_;
+    HeapInUse heap_;
+    size_t heapBefore_ = 0;
+    size_t externalBefore_ = 0;
+};
+
+// costs, if given, gets one entry per effect, in the same order
+inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate,
+                            std::vector<EffectCost>* costs = nullptr, HeapInUse heap = nullptr) {
     if (!effects) return;
+    // Reserved so growing the list does not count against an effect's heap
+    effects->reserve(32);
+    if (costs) costs->reserve(32);
+    EffectListBuilder builder(effects, sampleRate, costs, heap);
 
     logging::Info("Populating effects...");
     
     // Add delay effect
-    DelayEffect* delayEffect = new DelayEffect();
-    delayEffect->Init(sampleRate);
-    effects->push_back(delayEffect);
+    builder.Add<DelayEffect>();
     
     // Add mod delay effect
-    ModDelayEffect* modDelayEffect = new ModDelayEffect();
-    modDelayEffect->Init(sampleRate);
-    effects->push_back(modDelayEffect);
+    builder.Add<ModDelayEffect>();
     
     // Add slapback delay effect
-    SlapbackDelayEffect* slapbackDelayEffect = new SlapbackDelayEffect();
-    slapbackDelayEffect->Init(sampleRate);
-    effects->push_back(slapbackDelayEffect);
+    builder.Add<SlapbackDelayEffect>();
 
     // Add reverb effect
-    ReverbEffect* reverbEffect = new ReverbEffect();
-    reverbEffect->Init(sampleRate);
-    effects->push_back(reverbEffect);
+    builder.Add<ReverbEffect>();
     
     // Parallel Delay: two delays in parallel (factory chain)
-    AddFactoryChain(effects, "parallel_delay", sampleRate);
+    builder.AddChain("parallel_delay");
     
     // Add chorus effect
-    ChorusEffect* chorusEffect = new ChorusEffect();
-    chorusEffect->Init(sampleRate);
-    effects->push_back(chorusEffect);
+    builder.Add<ChorusEffect>();
     
     // Add flanger effect
-    FlangerEffect* flangerEffect = new FlangerEffect();
-    flangerEffect->Init(sampleRate);
-    effects->push_back(flangerEffect);
+    builder.Add<FlangerEffect>();
     
     // Add phaser effect
-    PhaserEffect* phaserEffect = new PhaserEffect();
-    phaserEffect->Init(sampleRate);
-    effects->push_back(phaserEffect);
+    builder.Add<PhaserEffect>();
 
     // Add tremolo effect
-    TremoloEffect* tremoloEffect = new TremoloEffect();
-    tremoloEffect->Init(sampleRate);
-    effects->push_back(tremoloEffect);
+    builder.Add<TremoloEffect>();
     
     // Add autowah effect
-    AutowahEffect* autowahEffect = new AutowahEffect();
-    autowahEffect->Init(sampleRate);
-    effects->push_back(autowahEffect);
+    builder.Add<AutowahEffect>();
 
     // Add improved autowah effect
-    AutowahV2Effect* autowahV2Effect = new AutowahV2Effect();
-    autowahV2Effect->Init(sampleRate);
-    effects->push_back(autowahV2Effect);
+    builder.Add<AutowahV2Effect>();
 
     // Add LFO-driven autowah effect
-    MotorWahEffect* motorWahEffect = new MotorWahEffect();
-    motorWahEffect->Init(sampleRate);
-    effects->push_back(motorWahEffect);
+    builder.Add<MotorWahEffect>();
     
     // Add wah effect
-    WahEffect* wahEffect = new WahEffect();
-    wahEffect->Init(sampleRate);
-    effects->push_back(wahEffect);
+    builder.Add<WahEffect>();
 
     // Add 12-string guitar emulation effect
-    TwelveStringEffect* twelveStringEffect = new TwelveStringEffect();
-    twelveStringEffect->Init(sampleRate);
-    effects->push_back(twelveStringEffect);
+    builder.Add<TwelveStringEffect>();
 
     // Add drive effect (cascaded asymmetric stages, 2x oversampled)
-    DriveEffect* driveEffect = new DriveEffect();
-    driveEffect->Init(sampleRate);
-    effects->push_back(driveEffect);
+    builder.Add<DriveEffect>();
 
     // Add compressor effect
-    CompressorEffect* compressorEffect = new CompressorEffect();
-    compressorEffect->Init(sampleRate);
-    effects->push_back(compressorEffect);
+    builder.Add<CompressorEffect>();
 
     // Add noise gate effect
-    NoiseGateEffect* noiseGateEffect = new NoiseGateEffect();
-    noiseGateEffect->Init(sampleRate);
-    effects->push_back(noiseGateEffect);
+    builder.Add<NoiseGateEffect>();
 
     // Add tone stack effect
-    ToneStackEffect* toneStackEffect = new ToneStackEffect();
-    toneStackEffect->Init(sampleRate);
-    effects->push_back(toneStackEffect);
+    builder.Add<ToneStackEffect>();
 
     // --- Compound effects and factory chains (chains/*.json) below this line ---
 
     // Streets: two delays in parallel, then a slapback
-    AddFactoryChain(effects, "streets", sampleRate);
+    builder.AddChain("streets");
 
     // Fly: autowah V2 -> delay at 3/16 (factory chain)
-    AddFactoryChain(effects, "fly", sampleRate);
+    builder.AddChain("fly");
 
     // Mysterious: compressor -> twelve string -> autowah V2 -> flanger -> delay -> reverb
-    AddFactoryChain(effects, "mysterious", sampleRate);
+    builder.AddChain("mysterious");
 
     // Sandman: drive -> tone stack -> gate
-    AddFactoryChain(effects, "sandman", sampleRate);
+    builder.AddChain("sandman");
 
     logging::Info("Done populating effects.");
 }
