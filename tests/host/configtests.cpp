@@ -28,6 +28,9 @@
 #include "core/chain/chain.h"
 #include <algorithm>
 #include "configlimits.h"
+#include "globalsettings.h"
+#include "parameters/enumparameter.h"
+#include "parameters/valueparameter.h"
 #include "effects/tempoeffect.h"
 #include "preset.h"
 #include "sounds.h"
@@ -834,6 +837,87 @@ void TestInnerParameters() {
     for (Effect* e : effects) delete e;
 }
 
+// The settings record: as Perspective's constructor builds the settings,
+// stereo the first four, amp all seven
+std::vector<EffectParameter*> MakeSettings(bool amp) {
+    static const char* kModes[] = {"Bass", "Snare", "High", "Click"};
+    static const char* kBypass[] = {"Pass", "True"};
+    std::vector<EffectParameter*> s = {new ValueParameter("E1 Tuner Ref", 420.0f, 460.0f, 440.0f, 2),
+                                       new ValueParameter("K1 Met Vol", 0.0f, 1.0f, 0.7f, 0),
+                                       new EnumParameter("K2 Met Mode", kModes, 4, 0, 1),
+                                       new EnumParameter("E2 Bypass", kBypass, 2, 0, 3)};
+    if (amp) {
+        s.push_back(new ValueParameter("K3 Cab Roll", 2500.0f, 7000.0f, 4200.0f, 4));
+        s.push_back(new ValueParameter("K4 Cab Pres", -6.0f, 9.0f, 4.0f, 5));
+        s.push_back(new ValueParameter("K5 Cab Vol", -12.0f, 12.0f, 0.0f, 6));
+    }
+    for (size_t i = 0; i < s.size(); i++) s[i]->SetId(static_cast<uint8_t>(i));
+    return s;
+}
+
+void TestGlobalSettings() {
+    std::vector<EffectParameter*> amp = MakeSettings(true), stereo = MakeSettings(false);
+    amp[0]->SetValue(432.0f);
+    amp[1]->SetValue(0.25f);
+    amp[2]->SetValue(3.0f);
+    amp[3]->SetValue(1.0f);
+    amp[4]->SetValue(5000.0f);
+    amp[5]->SetValue(-2.0f);
+    amp[6]->SetValue(3.5f);
+    uint8_t buf[64];
+    size_t len = settings::Encode(amp, buf, sizeof(buf));
+    CHECK(len == 2 + 7 * 5 && buf[0] == settings::kFormat && buf[1] == 7);
+    CHECK(settings::Encode(amp, buf, len - 1) == 0);
+
+    // Round trip, onto settings at their defaults
+    std::vector<EffectParameter*> back = MakeSettings(true);
+    CHECK(settings::Apply(buf, len, back));
+    for (size_t i = 0; i < back.size(); i++) CHECK(back[i]->GetValue() == amp[i]->GetValue());
+
+    // An amp record on a stereo pedal sets the four it has; a stereo record
+    // on an amp pedal leaves the cab at its defaults
+    CHECK(settings::Apply(buf, len, stereo));
+    for (size_t i = 0; i < stereo.size(); i++) CHECK(stereo[i]->GetValue() == amp[i]->GetValue());
+    uint8_t small[64];
+    size_t smallLen = settings::Encode(stereo, small, sizeof(small));
+    CHECK(smallLen == 2 + 4 * 5);
+    std::vector<EffectParameter*> fresh = MakeSettings(true);
+    CHECK(settings::Apply(small, smallLen, fresh));
+    CHECK(fresh[0]->GetValue() == 432.0f && fresh[3]->GetValue() == 1.0f);
+    CHECK(fresh[4]->GetValue() == 4200.0f && fresh[5]->GetValue() == 4.0f && fresh[6]->GetValue() == 0.0f);
+
+    // Unknown IDs are ignored, values clamped, enums rounded, non-finite
+    // values skipped
+    auto put = [](uint8_t* p, uint8_t id, float v) {
+        p[0] = id;
+        std::memcpy(p + 1, &v, sizeof(v));
+    };
+    uint8_t odd[2 + 5 * 5] = {settings::kFormat, 5};
+    put(odd + 2, 40, 1.0f);
+    put(odd + 7, 0, 999.0f);
+    put(odd + 12, 2, 1.6f);
+    put(odd + 17, 1, std::nanf(""));
+    put(odd + 22, 6, -50.0f);
+    std::vector<EffectParameter*> clamped = MakeSettings(true);
+    CHECK(settings::Apply(odd, sizeof(odd), clamped));
+    CHECK(clamped[0]->GetValue() == 460.0f && clamped[2]->GetValue() == 2.0f);
+    CHECK(clamped[1]->GetValue() == 0.7f && clamped[6]->GetValue() == -12.0f);
+
+    // Not a record this firmware reads: nothing changes
+    std::vector<EffectParameter*> untouched = MakeSettings(true);
+    uint8_t wrongFormat[sizeof(odd)];
+    std::memcpy(wrongFormat, odd, sizeof(odd));
+    wrongFormat[0] = 2;
+    CHECK(!settings::Apply(wrongFormat, sizeof(wrongFormat), untouched));
+    CHECK(!settings::Apply(odd, sizeof(odd) - 1, untouched));
+    CHECK(!settings::Apply(odd, 1, untouched));
+    CHECK(untouched[0]->GetValue() == 440.0f);
+
+    for (auto* list : {&amp, &stereo, &back, &fresh, &clamped, &untouched}) {
+        for (EffectParameter* p : *list) delete p;
+    }
+}
+
 void TestDecodeRefuses() {
     config::Configuration base;
     config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), base);
@@ -913,6 +997,7 @@ int main() {
     TestLimits();
     TestThreeDelays();
     TestInnerParameters();
+    TestGlobalSettings();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -71,6 +71,12 @@ protected:
     void UpdateTunerDisplay();
     void EnterSettingsMode();
     void ExitSettingsMode();
+    // The settings menu's values: applied to the tuner, metronome, bypass
+    // relay and cab sim; read from flash at startup; written on leaving the
+    // menu if any changed
+    void ApplySettings();
+    void LoadSettings();
+    void SaveSettings();
 
     // Sounds (docs/design/sounds.md)
     // Loads the stored list, or makes one from the presets and the
@@ -183,6 +189,7 @@ protected:
 
     // Settings parameters (unified model)
     std::vector<EffectParameter*> settingsParameters_;
+    std::vector<float> settingsAtEntry_;  // Values on entering the menu, to see if any changed
     // Indices for settings parameters
     static constexpr int kSettingsParamTuningReference = 0;
     static constexpr int kSettingsParamMetronomeLevel = 1;
@@ -262,6 +269,11 @@ protected:
     static constexpr uint32_t kConfigStoreOffset =
         kSoundStoreOffset - storage::SlotStore::RegionSize(1, kConfigStoreSectors);
     storage::SlotStore configStore_{presetFlash_, kConfigStoreOffset, 1, kConfigStoreSectors};
+    // The settings menu's values: one slot of one sector a copy, at the top
+    // of the area kept for global settings, below the configuration
+    static constexpr uint32_t kSettingsStoreOffset =
+        kConfigStoreOffset - storage::SlotStore::RegionSize(1, 1);
+    storage::SlotStore settingsStore_{presetFlash_, kSettingsStoreOffset, 1, 1};
 
     // Parameter select/edit state (PLAY mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none

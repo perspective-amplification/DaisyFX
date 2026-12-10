@@ -16,7 +16,8 @@ The top 512 KiB of the 8 MiB QSPI device, `0x780000`-`0x7FFFFF`, is reserved for
 
 | QSPI offset | Contents |
 | --- | --- |
-| `0x780000`-`0x7AEFFF` | Unused, reserved for global settings |
+| `0x780000`-`0x7ACFFF` | Unused, reserved for global settings |
+| `0x7AD000`-`0x7AEFFF` | The settings menu's values ([global settings](#global-settings)): one slot, two copies of one sector |
 | `0x7AF000`-`0x7CEFFF` | The configuration ([configurations](configurations.md#storing-and-uploading)): one slot, two copies of sixteen sectors |
 | `0x7CF000`-`0x7DEFFF` | The sound list ([sounds](sounds.md)): one slot, two copies of eight sectors |
 | `0x7DF000`-`0x7FEFFF` | Preset slots: two 4 KiB sectors per slot, slot 0 first; read once to convert |
@@ -59,3 +60,9 @@ Nothing is written to the preset slots or the format 2 sector, so earlier firmwa
 ## Limits
 
 Presets read from flash are checked only for a well-formed record; a sound's key and schema version are checked when it is selected, and its values are applied as stored, clamped by each parameter.
+
+## Global settings
+
+The settings menu's values are stored as one slot of the slot store at `0x7AD000`, one sector a copy (`globalsettings.h/.cpp`, `Perspective::LoadSettings()` and `SaveSettings()`). The record is a format byte (1), a count, then (ID u8, value f32) pairs. Each setting's ID is its stable index (`kSettingsParam...` in `perspective.h`): tuner reference 0, metronome level 1, metronome sound 2, bypass type 3, and on the amp build cab rolloff 4, presence 5 and level 6. Never renumber one; a new setting takes the next ID. An unknown ID is ignored, a missing one keeps its default and a value is clamped to its range, so a setting can be added without a migration and a record from the other build loads.
+
+Leaving the settings menu writes the record if any value changed since entering it, with the effect passing audio through dry during the write, as a sound save does. Startup reads it after building the tuner and the cab sim and applies it through `ApplySettings()`, the same code leaving the menu runs. A record that does not read is logged and the defaults apply; a failed write is logged and the values apply until the next restart. Settings belong to the pedal, so configurations do not carry them, and the control protocol does not read or set them yet.
