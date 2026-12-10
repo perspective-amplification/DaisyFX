@@ -11,6 +11,7 @@
 #include "effects/tempoeffect.h"
 #include "sounds.h"
 #include "core/link/log.h"
+#include "core/link/pages.h"
 #include "core/describe/description.h"
 #include <cmath>
 #include <cstring>
@@ -154,6 +155,11 @@ void Perspective::Exec() {
         LogEffectCosts();
         ServiceAppSync();
         hardware.ServiceLink();
+
+        // A new configuration is stored: restart into it once the reply has gone
+        if (restartPending_ && System::GetNow() - restartRequestedMs_ >= kRestartDelayMs) {
+            NVIC_SystemReset();
+        }
     }
 }     
 // ---------------------------------------------------------------------------
@@ -161,6 +167,10 @@ void Perspective::Exec() {
 // ServiceLink(), like the UI, so it can read effects and parameters directly.
 
 namespace {
+
+// The stored configuration the effects were built from: their chain
+// entries point into it, so it lives as long as they do
+uint8_t DSY_SDRAM_BSS g_configRecord[0xFFFF];
 
 uint16_t ReadU16(const uint8_t* p) {
     return static_cast<uint16_t>(p[0] | (p[1] << 8));
@@ -341,6 +351,12 @@ bool Perspective::HandleMessage(link::Link& link, link::MessageType type, uint8_
             return true;
         case MessageType::SaveSound:
             HandleSaveSound(link, seq, len);
+            return true;
+        case MessageType::GetConfiguration:
+            HandleGetConfiguration(link, seq, payload, len);
+            return true;
+        case MessageType::PutConfiguration:
+            HandlePutConfiguration(link, seq, payload, len);
             return true;
         case MessageType::SelectSound: {
             if (len != 1 || payload[0] >= sounds_.size()) break;
@@ -866,17 +882,27 @@ size_t HeapFreeBytes() {
 } // namespace
 
 void Perspective::LoadEffects() {
-    // Populate effects vector using the factory function
     float sampleRate = hardware.AudioSampleRate();
-    config::Error error = config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), configuration_);
-    if (error != config::Error::None) {
-        // The host tests decode and build it, so this means a broken build
-        logging::Error("Configuration: the built-in one does not decode (%s)", config::ErrorName(error));
-        configuration_ = config::Configuration{};
+    // The stored configuration, then the copy before it, then the built-in
+    // one: a stored configuration that cannot be built in full is not used
+    size_t len = 0;
+    if (configStore_.MaxPayload() <= sizeof(g_configRecord)
+        && configStore_.Load(0, g_configRecord, len) == storage::SlotStore::Status::Present) {
+        if (BuildConfiguration(g_configRecord, len, "stored", true)) {
+            configSource_ = ConfigSource::Stored;
+        } else if (configStore_.LoadPrevious(0, g_configRecord, len) == storage::SlotStore::Status::Present
+                   && BuildConfiguration(g_configRecord, len, "previous", true)) {
+            configSource_ = ConfigSource::PreviousAfterRefusal;
+            logging::Warn("Configuration: using the one stored before");
+        } else {
+            configSource_ = ConfigSource::BuiltInAfterRefusal;
+            logging::Warn("Configuration: using the built-in one");
+        }
     }
-    PopulateEffects(&effects_, sampleRate, configuration_, &effectCosts_, HeapFreeBytes);
-    MeasureEffectCosts();
-    ApplyCpuLimits();
+    if (configSource_ == ConfigSource::BuiltIn || configSource_ == ConfigSource::BuiltInAfterRefusal) {
+        // The host tests decode and build it, so a failure means a broken build
+        BuildConfiguration(kDefaultConfiguration, sizeof(kDefaultConfiguration), "built-in", false);
+    }
     CheckSounds();
     
     // Initialize tuner separately (not part of effects list)
@@ -1146,6 +1172,37 @@ void Perspective::ApplyCpuLimits() {
         }
         ++i;
     }
+}
+
+bool Perspective::BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict) {
+    config::Error error = config::Decode(record, size, configuration_);
+    if (error != config::Error::None) {
+        logging::Error("Configuration: the %s one does not decode (%s)", what, config::ErrorName(error));
+        configuration_ = config::Configuration{};
+        return false;
+    }
+    char why[64];
+    if (strict && !ConfigurationFits(configuration_, why, sizeof(why))) {
+        logging::Error("Configuration %s (%s): %s", configuration_.name, what, why);
+        return false;
+    }
+    PopulateEffects(&effects_, hardware.AudioSampleRate(), configuration_, &effectCosts_, HeapFreeBytes);
+    MeasureEffectCosts();
+    ApplyCpuLimits();
+    if (strict && effects_.size() != configuration_.chains.size()) {
+        logging::Error("Configuration %s (%s): %u of %u chains could be built; not used", configuration_.name, what,
+                       static_cast<unsigned>(effects_.size()), static_cast<unsigned>(configuration_.chains.size()));
+        ClearEffects();
+        return false;
+    }
+    return true;
+}
+
+void Perspective::ClearEffects() {
+    for (Effect* effect : effects_) delete effect;  // Each releases its pooled buffers
+    effects_.clear();
+    effectCosts_.clear();
+    costLogLine_ = 0;
 }
 
 void Perspective::CheckSounds() {
@@ -1432,11 +1489,19 @@ namespace {
 // buffer for flash
 uint8_t DSY_SDRAM_BSS g_soundListBuffer[config::kMaxSoundListBytes + 256];
 
+// The configuration record: the stored one the effects were built from
+// (their chain entries point into it), what GET_CONFIGURATION reads, and
+// what PUT_CONFIGURATION is sending
+constexpr size_t kMaxConfigBytes = 0xFFFF;
+uint8_t DSY_SDRAM_BSS g_configReadBuffer[kMaxConfigBytes];
+uint8_t DSY_SDRAM_BSS g_configUploadBuffer[kMaxConfigBytes];
+link::PagedUpload g_configUpload(g_configUploadBuffer, kMaxConfigBytes);
+
 // The list as GET_SOUNDS reads it, encoded once per list version, and the
 // list PUT_SOUNDS is sending
 uint8_t DSY_SDRAM_BSS g_soundReadBuffer[config::kMaxSoundListBytes + 256];
 uint8_t DSY_SDRAM_BSS g_soundUploadBuffer[config::kMaxSoundListBytes + 256];
-SoundListUpload g_soundUpload(g_soundUploadBuffer, config::kMaxSoundListBytes);
+link::PagedUpload g_soundUpload(g_soundUploadBuffer, config::kMaxSoundListBytes);
 
 } // namespace
 
@@ -1890,12 +1955,12 @@ void Perspective::HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* 
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
     }
-    SoundListUpload::Result result = g_soundUpload.Accept(ReadU16(payload), ReadU16(payload + 2), payload + 4, len - 4);
-    if (result == SoundListUpload::Result::Bad) {
+    link::PagedUpload::Result result = g_soundUpload.Accept(ReadU16(payload), ReadU16(payload + 2), payload + 4, len - 4);
+    if (result == link::PagedUpload::Result::Bad) {
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
     }
-    if (result == SoundListUpload::Result::More) {
+    if (result == link::PagedUpload::Result::More) {
         link.Send(link::MessageType::Ack, seq, nullptr, 0);
         return;
     }
@@ -1956,5 +2021,111 @@ void Perspective::HandleSaveSound(link::Link& link, uint8_t seq, size_t len) {
         soundEdited_ = false;
         if (mode_ == PerspectiveMode::PLAY) ShowSoundTitle();
     }
+    link.Send(link::MessageType::Ack, seq, nullptr, 0);
+}
+
+// ---------------------------------------------------------------------------
+// The configuration in the control app (protocol version 7)
+
+void Perspective::HandleGetConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetConfiguration);
+    if (len != 2) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    // The running configuration with the pedal's sounds, encoded once for
+    // each version of the sound list. A sound on a chain not in the
+    // configuration cannot be part of one, so it is left out.
+    if (configReadSize_ == 0 || configReadVersion_ != soundListVersion_) {
+        static config::Configuration copy;
+        copy = configuration_;
+        copy.sounds.clear();
+        for (const config::Sound& sound : sounds_) {
+            if (configuration_.FindChain(sound.chain) >= 0) copy.sounds.push_back(sound);
+        }
+        configReadSize_ = config::Encode(copy, g_configReadBuffer, sizeof(g_configReadBuffer));
+        configReadVersion_ = soundListVersion_;
+        if (copy.sounds.size() != sounds_.size()) {
+            logging::Warn("Configuration: %u sounds on chains it does not have are left out",
+                          static_cast<unsigned>(sounds_.size() - copy.sounds.size()));
+        }
+    }
+    if (configReadSize_ == 0) {
+        link.SendError(link::ErrorCode::NotSupported, type, seq);  // Too large to encode
+        return;
+    }
+    static uint8_t reply[link::kMaxPayload];
+    const uint8_t header[] = {static_cast<uint8_t>(configSource_)};
+    size_t n = link::WritePage(header, sizeof(header), g_configReadBuffer, configReadSize_, ReadU16(payload),
+                               reply, sizeof(reply));
+    if (n == 0) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    link.Send(link::MessageType::Configuration, seq, reply, n);
+}
+
+void Perspective::HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::PutConfiguration);
+    if (len < 5) {
+        g_configUpload.Reset();
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    link::PagedUpload::Result result = g_configUpload.Accept(ReadU16(payload), ReadU16(payload + 2), payload + 4, len - 4);
+    if (result == link::PagedUpload::Result::Bad) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (result == link::PagedUpload::Result::More) {
+        link.Send(link::MessageType::Ack, seq, nullptr, 0);
+        return;
+    }
+
+    // The last page: check what can be checked without building it
+    static config::Configuration incoming;
+    const uint8_t* record = g_configUpload.Data();
+    size_t size = g_configUpload.Size();
+    g_configUpload.Reset();
+    config::Error error = config::Decode(record, size, incoming);
+    char why[64];
+    if (error != config::Error::None) {
+        logging::Warn("Configuration: upload refused, the record does not decode (%s)", config::ErrorName(error));
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (!ConfigurationFits(incoming, why, sizeof(why))) {
+        logging::Warn("Configuration %s: upload refused, %s", incoming.name, why);
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (mode_ != PerspectiveMode::PLAY || soundMenuOpen_ || restartPending_) {
+        link.SendError(link::ErrorCode::BadState, type, seq);
+        return;
+    }
+
+    // Stored in the copy not in use, so the running one stays until the
+    // restart, and is the one to fall back to if this cannot be built
+    switchingEffect_ = true;
+    if (!configStore_.Save(0, record, size)) {
+        switchingEffect_ = false;
+        logging::Error("Configuration %s: storing it failed", incoming.name);
+        link.SendError(link::ErrorCode::StorageFailed, type, seq);
+        return;
+    }
+    // Its sounds, if it has any, replace the pedal's
+    if (!incoming.sounds.empty()) {
+        size_t n = config::EncodeSoundList(incoming.sounds, g_soundListBuffer, sizeof(g_soundListBuffer));
+        if (n == 0 || !soundStore_.Save(0, g_soundListBuffer, n)) {
+            logging::Error("Configuration %s: storing its sounds failed; the previous sounds stay", incoming.name);
+        }
+    }
+    pendingSoundSave_ = false;  // Whatever the menu had queued is replaced
+    logging::Info("Configuration %s: stored (%u bytes, %u chains, %u sounds); restarting", incoming.name,
+                  static_cast<unsigned>(size), static_cast<unsigned>(incoming.chains.size()),
+                  static_cast<unsigned>(incoming.sounds.size()));
+    // Audio stays dry until the restart
+    restartPending_ = true;
+    restartRequestedMs_ = System::GetNow();
     link.Send(link::MessageType::Ack, seq, nullptr, 0);
 }

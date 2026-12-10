@@ -1,6 +1,6 @@
 # Configurations
 
-Status: roadmap phase 7, in progress (December 2026). In place: the configuration record (`core/config/`), the built-in default (`configs/default.json`, compiled into `effects/defaultconfiguration.h`), and building the effect list from it at startup, with CPU limits and sound checks. Its sounds start the pedal's [sound list](sounds.md) when none is stored. Not yet: storing or uploading a configuration, and downloading one. The plan is in the [roadmap](../../roadmap.md).
+Status: roadmap phase 7, in progress (December 2026). In place: the configuration record (`core/config/`), the built-in default (`configs/default.json`, compiled into `effects/defaultconfiguration.h`), building the effect list from it at startup, with CPU limits and sound checks, and storing, uploading and downloading a configuration (protocol version 7), with fallback at startup. Its sounds start the pedal's [sound list](sounds.md) when none is stored. DaisyControl does not upload configurations yet. The plan is in the [roadmap](../../roadmap.md).
 
 ## Model
 
@@ -41,11 +41,22 @@ The host tests (`tests/host/configtests.cpp`) decode the default, encode it back
 
 ## Startup
 
-`Perspective::LoadEffects()`:
+`Perspective::LoadEffects()` builds the stored configuration if there is one, through `BuildConfiguration()`. If it cannot be built in full, it builds the copy stored before it, then the built-in one (below). For each:
 
-1. Decodes the built-in record. It cannot fail in a released build; if it did, the pedal would start with no effects and log the error.
+1. Decodes the record. The built-in one cannot fail in a released build; if it did, the pedal would start with no effects and log the error. For a stored one, checks it fits (`ConfigurationFits()`, as for an upload).
 2. Builds each chain in order (`PopulateEffects()`): a single effect through `CreatePrimitiveEffect()`, a chain through `CreateChain()`. An unknown effect or a chain record that does not decode is left out, with an error. A chain that decodes but cannot be built is listed, passes audio through and shows the fault. No more are built once less than 32 KB of heap is free.
 3. Times each effect ([audio and effects](audio-and-effects.md#measuring-what-each-effect-costs)) and applies the CPU limits: a chain taking 70% of a block or more is logged as a warning; one at 85% or more is left out, with an error. Only the selected chain runs, so each is checked alone. The thresholds are starting values, to be tuned on hardware; today's costliest chain, Mysterious, takes 60%.
-4. Checks each sound against the built effects and logs any it could not apply.
+4. For a stored configuration: if any chain was left out (step 2 for heap, step 3 for CPU), deletes every effect it built, which releases their pooled buffers, and goes on to the next candidate. A chain that is built but cannot be set up does not count.
+5. Checks each sound against the built effects and logs any it could not apply.
 
-The effect list, and so the control protocol's effect indices and the chains New sound offers, is the configuration's chain order. The configuration's sounds are used only when the pedal has no stored sound list ([sounds](sounds.md#startup)).
+The effect list, and so the control protocol's effect indices and the chains New sound offers, is the configuration's chain order.
+
+## Storing and uploading
+
+The configuration is stored as one slot of the slot store ([presets and storage](presets-and-storage.md)) at `0x7AF000`-`0x7CEFFF`: two copies of 16 sectors, so a record of up to 65,535 bytes (the built-in one is 4,199). A save writes the copy not in use and makes it current only once it reads back intact, so the copy before it stays: a cut save leaves the running configuration in place, and a configuration that cannot be built at startup falls back to the previous one (`SlotStore::LoadPrevious()`). A later upload writes over that previous copy.
+
+The control app reads the running configuration with `GET_CONFIGURATION` and replaces it with `PUT_CONFIGURATION` ([protocol](../protocol.md#configuration)), in pages, collected in external RAM (`link::PagedUpload`). Before storing an upload the pedal checks what it can without building: that it decodes, has chains, names only effects the firmware has, that its chain records decode, and that no effect is used more times than its pool holds (`PrimitiveInstanceLimit()`, the pool sizes in [audio and effects](audio-and-effects.md); the host tests check the table against the pools). Heap and CPU are checked when it is built, after the restart that follows the upload. A configuration with sounds replaces the sound list when it is stored; one without leaves the list alone, as does a fallback at startup.
+
+The download is the running configuration with the pedal's current sounds, so a file DaisyControl keeps includes changes made on the pedal. Sounds on chains the configuration does not have cannot be part of a configuration and are left out.
+
+`python tools/chains/chainc.py --config file.json --out file.bin` compiles a configuration written as `configs/default.json` is into a record file, and the test page (`tools/link-test`) uploads and downloads them. The configuration's sounds are used only when the pedal has no stored sound list ([sounds](sounds.md#startup)).

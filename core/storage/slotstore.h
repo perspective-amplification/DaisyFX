@@ -63,6 +63,10 @@ public:
     // (which must hold MaxPayload() bytes) and sets len.
     Status Load(size_t slot, uint8_t* out, size_t& len);
 
+    // Reads the other copy, the one saved before the newest, if it is valid:
+    // what Load() returned before the last save. Missing if there is none.
+    Status LoadPrevious(size_t slot, uint8_t* out, size_t& len);
+
     // Returns true once the record is written and read back intact.
     bool Save(size_t slot, const uint8_t* payload, size_t len);
     bool Delete(size_t slot);
