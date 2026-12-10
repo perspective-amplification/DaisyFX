@@ -68,7 +68,19 @@ Children added before compound initialization are initialized by `CompoundEffect
 
 ## Memory and deadlines
 
-Large delays use static SDRAM pools; for example `DelayEffect` claims a left/right pair during `Init()` and retains it until destruction. All startup instances, including nested compounds, contribute to finite pool demand even when inactive. Review allocation failure behaviour when adding effects.
+Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never clears or sets up a buffer: `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter`), slapback and mod delay (left/right delay lines) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
+
+| Pool | Instances | Each | Total |
+| --- | --- | --- | --- |
+| Delay (4 s stereo) | 8 | 1.5 MB | 12.3 MB |
+| Reverb | 4 | 396 KB | 1.6 MB |
+| 12-string pitch shifter | 4 | 128 KB | 512 KB |
+| Slapback (1 s stereo) | 4 | 384 KB | 1.5 MB |
+| Mod delay (4 s stereo) | 2 | 1.5 MB | 3.1 MB |
+
+The counts are provisional, to be set from the configuration memory budget ([roadmap](../../roadmap.md) phase 7). The build uses 19.9 MB of the 64 MB of SDRAM.
+
+Because nothing is cleared on selection, an effect selected again resumes from what its buffers held when it was left: the rest of a delay's repeats or a reverb's tail. Delays always behaved this way; the reverb and 12-string did not before December 2026, when they were cleared on each selection.
 
 Compound temporary buffers start at 128 samples. `EnsureBufferSize()` allocates/deletes from processing if a larger block arrives: current 48-sample blocks fit, but arbitrary block sizes are not allocation-free. Preallocation and a defined maximum block size are future work.
 

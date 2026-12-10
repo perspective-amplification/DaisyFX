@@ -3,7 +3,9 @@
 #include "reverbeffect.h"
 
 #include "../controls.h"
+#include "../core/link/log.h"
 #include "../parameters/valueparameter.h"
+#include "instancepool.h"
 
 #include <algorithm>
 
@@ -12,26 +14,12 @@ using namespace daisysp;
 
 namespace {
 
-static constexpr size_t kMaxReverbInstances = 1;
-
-static daisysp::ReverbSc DSY_SDRAM_BSS reverbPool_[kMaxReverbInstances];
-static bool reverbPoolUsed_[kMaxReverbInstances] = {false};
-
-static int AllocateReverbInstance() {
-    for (size_t i = 0; i < kMaxReverbInstances; ++i) {
-        if (!reverbPoolUsed_[i]) {
-            reverbPoolUsed_[i] = true;
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
-
-static void FreeReverbInstance(int id) {
-    if (id >= 0 && static_cast<size_t>(id) < kMaxReverbInstances) {
-        reverbPoolUsed_[id] = false;
-    }
-}
+// Each reverb has its own ReverbSc (about 400 KB), claimed at Init() and
+// kept, so selecting a chain with a reverb clears nothing. Before, one shared
+// ReverbSc was cleared on every selection: 435 us of dry audio.
+static constexpr size_t kReverbInstances = 4;
+static daisysp::ReverbSc DSY_SDRAM_BSS g_reverbStorage[kReverbInstances];
+static InstancePool<daisysp::ReverbSc, kReverbInstances> g_reverbPool(g_reverbStorage);
 
 static float Clamp01(float value) {
     return std::max(0.0f, std::min(1.0f, value));
@@ -44,41 +32,23 @@ ReverbEffect::ReverbEffect()
     , reverb_(nullptr)
     , mix_(0.15f)
     , feedback_(0.82f)
-    , lpFreq_(2800.0f)
-    , instanceId_(-1)
-    , reverbAllocated_(false) {
+    , lpFreq_(2800.0f) {
 }
 
 ReverbEffect::~ReverbEffect() {
-    ReleaseReverb();
-}
-
-bool ReverbEffect::TryAllocateReverb() {
-    if (reverbAllocated_) {
-        return true;
-    }
-
-    instanceId_ = AllocateReverbInstance();
-    if (instanceId_ < 0) {
-        return false;
-    }
-
-    reverb_ = &reverbPool_[instanceId_];
-    reverb_->Init(sampleRate_);
-    reverbAllocated_ = true;
-    return true;
-}
-
-void ReverbEffect::ReleaseReverb() {
-    if (instanceId_ >= 0) {
-        FreeReverbInstance(instanceId_);
-        instanceId_ = -1;
-    }
-    reverbAllocated_ = false;
+    if (reverb_) g_reverbPool.Release(reverb_);
 }
 
 void ReverbEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
+
+    reverb_ = g_reverbPool.Claim();
+    if (reverb_) {
+        reverb_->Init(sampleRate_);
+    } else {
+        logging::Error("Reverb: all %u reverbs are in use; this one passes audio through",
+                       static_cast<unsigned>(kReverbInstances));
+    }
 
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.15f);
     mixParam->BindPotentiometer(MACRO_KNOB_MIX_IDX, PotCurve::LIN);
@@ -96,12 +66,7 @@ void ReverbEffect::Init(float sampleRate) {
 }
 
 void ReverbEffect::OnSelected() {
-    TryAllocateReverb();
     Update();
-}
-
-void ReverbEffect::OnDeselected() {
-    ReleaseReverb();
 }
 
 void ReverbEffect::Process(const float* in, float* out, size_t size) {
@@ -109,7 +74,7 @@ void ReverbEffect::Process(const float* in, float* out, size_t size) {
 }
 
 void ReverbEffect::ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) {
-    if (!enabled_ || !reverbAllocated_ || !reverb_) {
+    if (!enabled_ || !reverb_) {
         for (size_t i = 0; i < size; ++i) {
             outL[i] = inL[i];
             outR[i] = inR[i];
@@ -140,7 +105,7 @@ void ReverbEffect::Update() {
     SetFeedback(feedback);
     SetLpFreq(lpFreq);
 
-    if (!reverbAllocated_ || !reverb_) {
+    if (!reverb_) {
         return;
     }
 

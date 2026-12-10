@@ -2,7 +2,9 @@
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "moddelayeffect.h"
 #include "../controls.h"
+#include "../core/link/log.h"
 #include "../parameters/valueparameter.h"
+#include "instancepool.h"
 #include "../parameters/enumparameter.h"
 #include "../parameters/timeparameter.h"
 #include <cmath>
@@ -13,9 +15,16 @@ using namespace daisysp;
 // Epsilon for delay time comparison (0.5 samples is imperceptible)
 static constexpr float DELAY_EPSILON = 0.5f;
 
+// Each mod delay has its own pair of delay lines (about 1.5 MB), claimed at
+// Init() and kept. Before, every mod delay shared one pair.
 constexpr size_t MAX_DELAY = 48000 * 4; // 4 seconds max delay at 48kHz
-static DelayLine<float, MAX_DELAY> DSY_SDRAM_BSS delayL_;
-static DelayLine<float, MAX_DELAY> DSY_SDRAM_BSS delayR_;
+struct ModDelayEffect::Lines {
+    DelayLine<float, MAX_DELAY> left;
+    DelayLine<float, MAX_DELAY> right;
+};
+static constexpr size_t kModDelayInstances = 2;
+static ModDelayEffect::Lines DSY_SDRAM_BSS g_modDelayStorage[kModDelayInstances];
+static InstancePool<ModDelayEffect::Lines, kModDelayInstances> g_modDelayPool(g_modDelayStorage);
 
 
 static const char *lfoWaveShapes[8] = {
@@ -27,14 +36,21 @@ ModDelayEffect::ModDelayEffect()
 }
 
 ModDelayEffect::~ModDelayEffect() {
+    if (lines_) g_modDelayPool.Release(lines_);
 }
 
 void ModDelayEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
     
     // Initialize delay lines for stereo
-    delayL_.Init();
-    delayR_.Init();
+    lines_ = g_modDelayPool.Claim();
+    if (lines_) {
+        lines_->left.Init();
+        lines_->right.Init();
+    } else {
+        logging::Error("Mod delay: all %u delay pairs are in use; this one passes audio through",
+                       static_cast<unsigned>(kModDelayInstances));
+    }
     
     // Initialize metronome bass drum
     metronomeDrum_.Init(sampleRate);
@@ -115,7 +131,7 @@ void ModDelayEffect::Init(float sampleRate) {
 }
 
 void ModDelayEffect::Process(const float* in, float* out, size_t size) {
-    if (!enabled_) {
+    if (!enabled_ || !lines_) {
         // Bypass - pass through dry signal
         for (size_t i = 0; i < size; i++) {
             out[i] = in[i];
@@ -143,21 +159,21 @@ void ModDelayEffect::Process(const float* in, float* out, size_t size) {
             float modulatedTime = effectiveDelayTime + (lfoValue * modDepth * 0.001f); // modDepth in ms
             modulatedTime = fclamp(modulatedTime, 0.001f, 2.0f);
             float delaySamples = sampleRate_ * modulatedTime;
-            delayL_.SetDelay(delaySamples);
+            lines_->left.SetDelay(delaySamples);
         } else {
             // Skip LFO processing when not modulating
             lfoL_.Process();
         }
         
-        float delayed = delayL_.Read();
-        delayL_.Write(in[i] + delayed * feedback);
+        float delayed = lines_->left.Read();
+        lines_->left.Write(in[i] + delayed * feedback);
         
         out[i] = wetOnly_ ? (delayed * mix) : (in[i] + delayed * mix);
     }
 }
 
 void ModDelayEffect::ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) {
-    if (!enabled_) {
+    if (!enabled_ || !lines_) {
         // Bypass - pass through dry signal
         for (size_t i = 0; i < size; i++) {
             outL[i] = inL[i];
@@ -190,19 +206,19 @@ void ModDelayEffect::ProcessStereo(const float* inL, const float* inR, float* ou
             modulatedTimeL = fclamp(modulatedTimeL, 0.001f, 2.0f);
             modulatedTimeR = fclamp(modulatedTimeR, 0.001f, 2.0f);
             
-            delayL_.SetDelay(sampleRate_ * modulatedTimeL);
-            delayR_.SetDelay(sampleRate_ * modulatedTimeR);
+            lines_->left.SetDelay(sampleRate_ * modulatedTimeL);
+            lines_->right.SetDelay(sampleRate_ * modulatedTimeR);
         } else {
             // Skip LFO processing when not modulating
             lfoL_.Process();
             lfoR_.Process();
         }
         
-        float delayedL = delayL_.Read();
-        float delayedR = delayR_.Read();
+        float delayedL = lines_->left.Read();
+        float delayedR = lines_->right.Read();
         
-        delayL_.Write(inL[i] + delayedL * feedback);
-        delayR_.Write(inR[i] + delayedR * feedback);
+        lines_->left.Write(inL[i] + delayedL * feedback);
+        lines_->right.Write(inR[i] + delayedR * feedback);
         
         // Mix in metronome
         float metronome = ProcessMetronome();
@@ -255,10 +271,10 @@ void ModDelayEffect::Update() {
         
         // Update delay line only when parameters change (not on every audio callback)
         float delaySamples = sampleRate_ * effectiveDelayTime_;
-        if (std::abs(delaySamples - currentDelaySamples_) > DELAY_EPSILON) {
+        if (lines_ && std::abs(delaySamples - currentDelaySamples_) > DELAY_EPSILON) {
             currentDelaySamples_ = delaySamples;
-            delayL_.SetDelay(delaySamples);
-            delayR_.SetDelay(delaySamples);
+            lines_->left.SetDelay(delaySamples);
+            lines_->right.SetDelay(delaySamples);
         }
     }
     

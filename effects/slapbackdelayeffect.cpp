@@ -2,15 +2,24 @@
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "slapbackdelayeffect.h"
 #include "../controls.h"
+#include "../core/link/log.h"
 #include "../parameters/valueparameter.h"
+#include "instancepool.h"
 #include <cmath>
 
 using namespace perspective;
 using namespace daisysp;
 
+// Each slapback has its own pair of delay lines (about 380 KB), claimed at
+// Init() and kept. Before, every slapback shared one pair.
 constexpr size_t MAX_DELAY = 48000; // 1 second max delay at 48kHz
-static DelayLine<float, MAX_DELAY> DSY_SDRAM_BSS slapbackDelayL_;
-static DelayLine<float, MAX_DELAY> DSY_SDRAM_BSS slapbackDelayR_;
+struct SlapbackDelayEffect::Lines {
+    DelayLine<float, MAX_DELAY> left;
+    DelayLine<float, MAX_DELAY> right;
+};
+static constexpr size_t kSlapbackInstances = 4;
+static SlapbackDelayEffect::Lines DSY_SDRAM_BSS g_slapbackStorage[kSlapbackInstances];
+static InstancePool<SlapbackDelayEffect::Lines, kSlapbackInstances> g_slapbackPool(g_slapbackStorage);
 
 // Epsilon for delay time comparison (0.5 samples is imperceptible)
 static constexpr float DELAY_EPSILON = 0.5f;
@@ -20,14 +29,21 @@ SlapbackDelayEffect::SlapbackDelayEffect()
 }
 
 SlapbackDelayEffect::~SlapbackDelayEffect() {
+    if (lines_) g_slapbackPool.Release(lines_);
 }
 
 void SlapbackDelayEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
     
     // Initialize delay lines for stereo
-    slapbackDelayL_.Init();
-    slapbackDelayR_.Init();
+    lines_ = g_slapbackPool.Claim();
+    if (lines_) {
+        lines_->left.Init();
+        lines_->right.Init();
+    } else {
+        logging::Error("Slapback: all %u delay pairs are in use; this one passes audio through",
+                       static_cast<unsigned>(kSlapbackInstances));
+    }
     
     // Add parameters: Mix, Feedback, Time
     // Mix: 0-100%
@@ -57,7 +73,7 @@ void SlapbackDelayEffect::Init(float sampleRate) {
 }
 
 void SlapbackDelayEffect::Process(const float* in, float* out, size_t size) {
-    if (!enabled_) {
+    if (!enabled_ || !lines_) {
         // Bypass - pass through dry signal
         for (size_t i = 0; i < size; i++) {
             out[i] = in[i];
@@ -71,15 +87,15 @@ void SlapbackDelayEffect::Process(const float* in, float* out, size_t size) {
     
     // Process with wet/dry blend
     for (size_t i = 0; i < size; i++) {
-        float delayed = slapbackDelayL_.Read();
-        slapbackDelayL_.Write(in[i] + delayed * feedback);
+        float delayed = lines_->left.Read();
+        lines_->left.Write(in[i] + delayed * feedback);
         
         out[i] = wetOnly_ ? (delayed * mix) : (in[i] + delayed * mix);
     }
 }
 
 void SlapbackDelayEffect::ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) {
-    if (!enabled_) {
+    if (!enabled_ || !lines_) {
         // Bypass - pass through dry signal
         for (size_t i = 0; i < size; i++) {
             outL[i] = inL[i];
@@ -94,11 +110,11 @@ void SlapbackDelayEffect::ProcessStereo(const float* inL, const float* inR, floa
     
     // Process stereo signal with independent delays
     for (size_t i = 0; i < size; i++) {
-        float delayedL = slapbackDelayL_.Read();
-        float delayedR = slapbackDelayR_.Read();
+        float delayedL = lines_->left.Read();
+        float delayedR = lines_->right.Read();
         
-        slapbackDelayL_.Write(inL[i] + delayedL * feedback);
-        slapbackDelayR_.Write(inR[i] + delayedR * feedback);
+        lines_->left.Write(inL[i] + delayedL * feedback);
+        lines_->right.Write(inR[i] + delayedR * feedback);
         
         outL[i] = wetOnly_ ? (delayedL * mix) : (inL[i] + delayedL * mix);
         outR[i] = wetOnly_ ? (delayedR * mix) : (inR[i] + delayedR * mix);
@@ -117,10 +133,10 @@ void SlapbackDelayEffect::Update() {
         
         // Update delay line only when parameters change
         float delaySamples = sampleRate_ * delayTime_;
-        if (std::abs(delaySamples - currentDelaySamples_) > DELAY_EPSILON) {
+        if (lines_ && std::abs(delaySamples - currentDelaySamples_) > DELAY_EPSILON) {
             currentDelaySamples_ = delaySamples;
-            slapbackDelayL_.SetDelay(delaySamples);
-            slapbackDelayR_.SetDelay(delaySamples);
+            lines_->left.SetDelay(delaySamples);
+            lines_->right.SetDelay(delaySamples);
         }
     }
 }

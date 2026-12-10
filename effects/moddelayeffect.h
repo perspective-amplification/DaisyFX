@@ -20,6 +20,8 @@ public:
     void ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) override;
     void Update() override;
 
+    struct Lines;  // Left and right delay lines, in external RAM
+
 private:
     enum ParamIndex {
         kParamMix = 0,
@@ -37,6 +39,7 @@ protected:
     Oscillator lfoL_;
     Oscillator lfoR_;
     float currentDelaySamples_ = 0.0f;  // Cache current delay time in samples
+    Lines* lines_ = nullptr;  // Own pair, claimed in Init(); nullptr if none was free
 };
 
 } // namespace perspective

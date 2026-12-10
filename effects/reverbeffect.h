@@ -19,7 +19,6 @@ public:
     void ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) override;
     void Update() override;
     void OnSelected() override;
-    void OnDeselected() override;
 
     void SetMix(float mix);
     void SetFeedback(float feedback);
@@ -32,15 +31,10 @@ private:
         kParamCutoffHz
     };
 
-    daisysp::ReverbSc* reverb_;
+    daisysp::ReverbSc* reverb_ = nullptr;  // Own instance, claimed in Init(); nullptr if none was free
     float mix_;
     float feedback_;
     float lpFreq_;
-    int instanceId_;
-    volatile bool reverbAllocated_;
-
-    bool TryAllocateReverb();
-    void ReleaseReverb();
 };
 
 } // namespace perspective
