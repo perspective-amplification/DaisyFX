@@ -35,7 +35,7 @@
   #effectOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
   #liveMode { color: var(--muted); }
-  #configOut, #soundOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
+  #limitsOut, #configOut, #soundOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
   #editor { margin-bottom: 12px; }
   .node { font-weight: 600; margin: 10px 0 4px; }
@@ -140,6 +140,14 @@
   <div id="configOut"></div>
 </fieldset>
 
+<fieldset>
+  <legend>Limits</legend>
+  <div class="row">
+    <button id="limitsShow" disabled>Show limits and costs</button>
+  </div>
+  <div id="limitsOut"></div>
+</fieldset>
+
 <div id="log"></div>
 
 <script>
@@ -147,16 +155,16 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 7;
+const PROTOCOL_VERSION = 8;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
-  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16,
+  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18,
   SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25,
   GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32, PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99,
   PRESET: 0xA0, ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -403,7 +411,7 @@ function setConnected(on) {
   document.getElementById("level").disabled = !on;
   for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("liveOn").disabled = !on;
-  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload"]) {
+  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload", "limitsShow"]) {
     document.getElementById(id).disabled = !on;
   }
   if (!on) stopLive();
@@ -622,6 +630,7 @@ class PayloadReader {
   constructor(p) { this.p = p; this.pos = 0; this.view = new DataView(p.buffer, p.byteOffset, p.byteLength); }
   u8() { return this.p[this.pos++]; }
   u16() { const v = this.view.getUint16(this.pos, true); this.pos += 2; return v; }
+  u32() { const v = this.view.getUint32(this.pos, true); this.pos += 4; return v; }
   f32() { const v = this.view.getFloat32(this.pos, true); this.pos += 4; return v; }
   str() { const [s, pos] = readString(this.p, this.pos); this.pos = pos; return s; }
 }
@@ -1156,6 +1165,65 @@ $("soundRestore").onchange = async (e) => {
     await putSoundRecord(record);
     soundOut.textContent = soundLines(await readSounds()).join("\n") + `\n\nRestored ${file.name}`;
   } catch (err) { soundOut.textContent = `Restore failed: ${err.message}; the pedal keeps its sounds`; }
+};
+
+// ---- Limits and costs (protocol version 8) ---------------------------------
+//
+// GET_LIMITS gives what a configuration can hold; GET_COSTS, in pages, what
+// one of each effect type costs (measured at startup) and what each built
+// chain costs. CPU is in per mille of a block; 0xFFFF is not measured.
+
+const limitsOut = document.getElementById("limitsOut");
+const UNKNOWN = 0xFFFF, NO_LIMIT = 0xFF;
+
+function readLimits(payload) {
+  const r = new PayloadReader(payload);
+  return { blockUs: r.u16(), warn: r.u16(), refuse: r.u16(), heapFree: r.u32(), heapReserve: r.u32(),
+           maxChains: r.u8(), maxSounds: r.u8(), maxValues: r.u8(), maxNodes: r.u8(), maxMappings: r.u8(),
+           maxConfigBytes: r.u16() };
+}
+
+// Pages through one cost table: 0 effect types, 1 chains
+async function readCosts(table) {
+  const entries = [];
+  let total = 0;
+  do {
+    const r = new PayloadReader((await request(T.GET_COSTS, Uint8Array.of(table, entries.length))).payload);
+    r.u8();
+    total = r.u8(); r.u8();
+    const count = r.u8();
+    if (count === 0) break;
+    for (let i = 0; i < count; i++) {
+      const e = {};
+      if (table === 0) { e.key = r.str(); e.limit = r.u8(); e.used = r.u8(); }
+      e.heap = r.u32(); e.external = r.u32(); e.def = r.u16(); e.max = r.u16();
+      entries.push(e);
+    }
+  } while (entries.length < total);
+  return entries;
+}
+
+function cpu(perMille) { return perMille === UNKNOWN ? "     ?" : `${(perMille / 10).toFixed(1).padStart(5)}%`; }
+function kb(bytes) { return `${(bytes / 1024).toFixed(1).padStart(7)} KB`; }
+
+$("limitsShow").onclick = async () => {
+  try {
+    const l = readLimits((await request(T.GET_LIMITS)).payload);
+    const types = await readCosts(0), chains = await readCosts(1), effects = await listEffects();
+    const lines = [
+      `Block ${l.blockUs} µs; warn at ${l.warn / 10}%, left out at ${l.refuse / 10}%`,
+      `Heap ${(l.heapFree / 1024).toFixed(1)} KB free, ${(l.heapReserve / 1024).toFixed(0)} KB kept in reserve`,
+      `At most ${l.maxChains} chains, ${l.maxSounds} sounds, ${l.maxValues} values a sound, ` +
+        `${l.maxNodes} nodes and ${l.maxMappings} mappings a chain, ${l.maxConfigBytes} bytes`,
+      "", "Effect type        used/limit     heap   external   default    max",
+      ...types.map((t) => `${t.key.padEnd(16)} ${String(t.used).padStart(4)}/${(t.limit === NO_LIMIT ? "-" : String(t.limit)).padEnd(4)}` +
+                          `${kb(t.heap)} ${kb(t.external)}   ${cpu(t.def)}  ${cpu(t.max)}`),
+      "", "Chain                           heap   external   default    max",
+      ...chains.map((c, i) => `${String(i).padStart(2)} ${(effects[i]?.name ?? "?").padEnd(20)}` +
+                              `${kb(c.heap)} ${kb(c.external)}   ${cpu(c.def)}  ${cpu(c.max)}`),
+    ];
+    limitsOut.textContent = lines.join("\n");
+  } catch (err) { limitsOut.textContent = `Failed: ${err.message}`; }
 };
 
 // ---- Configuration: download and upload (protocol version 7) --------------

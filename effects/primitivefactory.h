@@ -20,6 +20,11 @@ Effect* CreatePrimitiveEffect(const char* key);
 // claims none. 0 if there is no such primitive.
 size_t PrimitiveInstanceLimit(const char* key);
 
+// The primitives, in key order: how many, and each one's key (nullptr past
+// the end)
+size_t PrimitiveCount();
+const char* PrimitiveKey(size_t index);
+
 class ChainEffect;
 
 // Creates an uninitialised ChainEffect from the factory chain with this key
@@ -42,6 +47,13 @@ struct Configuration;
 // is used more times than its pool holds. If not, writes the reason to why.
 // Heap and CPU are checked when it is built.
 bool ConfigurationFits(const config::Configuration& configuration, char* why, size_t cap);
+
+// Counts each primitive's uses in a configuration, as chains and inside
+// them, into uses (PrimitiveCount() entries, in PrimitiveKey() order).
+// False, with the reason in why, if it names an effect this firmware does
+// not have or a chain record does not decode; uses then counts only what
+// came before.
+bool CountPrimitiveUses(const config::Configuration& configuration, size_t* uses, char* why, size_t cap);
 
 } // namespace perspective
 

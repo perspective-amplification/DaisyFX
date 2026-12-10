@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **5**.
+Protocol version: **8**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -60,6 +60,8 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x14` | `GET_CHAIN` | app → pedal | `CHAIN` or `ERROR` |
 | `0x15` | `GET_SOUNDS` | app → pedal | `SOUNDS` or `ERROR` |
 | `0x16` | `GET_CONFIGURATION` | app → pedal | `CONFIGURATION` or `ERROR` |
+| `0x17` | `GET_LIMITS` | app → pedal | `LIMITS` or `ERROR` |
+| `0x18` | `GET_COSTS` | app → pedal | `COSTS` or `ERROR` |
 | `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
 | `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
@@ -84,6 +86,8 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x95` | `CHAIN` | pedal → app | |
 | `0x96` | `SOUNDS` | pedal → app | |
 | `0x97` | `CONFIGURATION` | pedal → app | |
+| `0x98` | `LIMITS` | pedal → app | |
+| `0x99` | `COSTS` | pedal → app | |
 | `0xA0` | `PRESET` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
@@ -531,6 +535,67 @@ Otherwise it writes the record to flash, in the copy not in use, so the running 
 
 Heap and CPU can only be measured by building. At startup, if the stored configuration cannot be built in full (a chain left out for heap or CPU), the pedal uses the copy stored before it, or else the built-in configuration, and reports it in `CONFIGURATION`'s source. Nothing stored is erased. A chain that is built but whose record cannot be set up (an unknown parameter, say) does not count: it is listed, passes audio through and shows the fault.
 
+## Limits
+
+Messages `0x17`, `0x18`, `0x98` and `0x99` (protocol version 8) say what a configuration can hold and what its parts cost, so the app can warn while one is edited. They are advice: `PUT_CONFIGURATION` and the pedal's startup still check for themselves ([configuration](#configuration)). CPU is given in per mille of an audio block; only the selected chain runs, so each chain is compared with a block on its own.
+
+### `GET_LIMITS` (0x17) and `LIMITS` (0x98)
+
+`GET_LIMITS` has no payload. `LIMITS`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| block | u16 | Microseconds in an audio block (48 samples; 1000 at 48 kHz) |
+| warn | u16 | Per mille: a chain at or over this is logged as a warning at startup (700) |
+| refuse | u16 | Per mille: a chain at or over this is left out at startup (850) |
+| heap free | u32 | Bytes of heap free now, with the configuration built |
+| heap reserve | u32 | Bytes: no more effects are built once less than this is free (32768) |
+| max chains | u8 | In a configuration (48) |
+| max sounds | u8 | In a configuration or the sound list (64) |
+| max values | u8 | In a sound (64) |
+| max nodes | u8 | In a chain record (32) |
+| max mappings | u8 | In a chain record (64) |
+| max configuration bytes | u16 | The longest configuration record the pedal stores |
+
+### `GET_COSTS` (0x18) and `COSTS` (0x99)
+
+`GET_COSTS`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| table | u8 | 0 effect types, 1 chains |
+| start | u8 | Index of the first entry |
+
+`COSTS`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| table | u8 | As requested |
+| total | u8 | Entries in the table |
+| start | u8 | As requested |
+| count | u8 | Entries in this message |
+| entries | | `count` entries, as below |
+
+Request again from `start + count` until it reaches `total`. A start past `total` or a table other than 0 or 1 gets `BAD_PAYLOAD`.
+
+An entry of table 0, one for each effect type the firmware has, in key order:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| key | str | The type key, as in a configuration or chain record |
+| limit | u8 | Instances its buffer pool holds; 255 for a type with no pool, limited only by the heap |
+| used | u8 | Instances the running configuration has, as chains and inside them |
+| heap | u32 | Bytes of heap one instance takes |
+| external | u32 | Bytes of external RAM one instance claims from its pool |
+| default | u16 | Per mille of a block at its defaults; 65535 if not measured |
+| max | u16 | The same, with every parameter at its maximum |
+
+The pedal measures one instance of each type at startup, before it builds the configuration, so every type has figures whatever the configuration holds. One left unmeasured (65535) means the heap was too low to build it.
+
+An entry of table 1, one for each chain the pedal built, in effect index order (`LIST_EFFECTS`): heap u32, external u32, default u16 and max u16, as above, measured on the chain itself.
+
+To estimate a chain being edited, the app can add up the entries of the effect types it uses: chains add little of their own, but the figure is an estimate, and the pedal measures the chain when it builds it. Heap and external RAM are needed for every chain at once, as all are built at startup; CPU only for each chain alone.
+
 ## Presets
 
 Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and write the pedal's preset slots, for backup and restore. Slots are numbered from 0; the pedal has 16. Since sounds the pedal replies `NOT_SUPPORTED` to `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET`; the record below remains the format of a preset converted to a sound. The rest of this section describes firmware before sounds.
@@ -608,6 +673,7 @@ The protocol version increases when a change would break an existing app or firm
 | 3 | Editing and notifications `0x20`-`0x24`, `VALUES_CHANGED`, error `BAD_STATE` |
 | 4 | Presets `0x30`-`0x32`, `PRESET`, error `STORAGE_FAILED` |
 | 5 | `GET_CHAIN` and `CHAIN`; `EFFECT_LIST` chain flag; a length byte in each `EFFECT_DESCRIPTION` record; the log level returns to info when the app is gone. Clarified: connection timing, one request at a time, USB IDs, control indices |
+| 8 | `GET_LIMITS`, `LIMITS`, `GET_COSTS` and `COSTS`: what a configuration can hold and what each effect type and chain costs |
 | 7 | `GET_CONFIGURATION`, `CONFIGURATION` and `PUT_CONFIGURATION`: the configuration is read and replaced, and the pedal restarts to build it |
 | 6 | Sounds replace effect and preset modes: `GET_SOUNDS`, `SOUNDS`, `PUT_SOUNDS`, `SELECT_SOUND`, `SAVE_SOUND`; `STATE` reports the sound index, the edited flag and the sound count; `LOAD_PRESET` and the preset messages `0x30`-`0x32` reply `NOT_SUPPORTED` |
 
