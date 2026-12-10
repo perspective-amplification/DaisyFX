@@ -28,7 +28,7 @@ The layout is fixed. A new layout would use a new magic.
    git tag -a v0.2.0 -m "DaisyFX v0.2.0"
    git push origin v0.2.0
    ```
-3. The `Release` workflow (`.github/workflows/release.yml`) builds both platforms with Arm GNU Toolchain 15.2.Rel1, checks each binary's identity record (platform, name and exact tag version), creates the GitHub release, and republishes the Pages site.
+3. The `Release` workflow (`.github/workflows/release.yml`) builds both platforms with Arm GNU Toolchain 15.2.Rel1, checks each binary's identity record (platform, name and exact tag version), creates the GitHub release, and republishes the Pages site. The Pages job fetches the new release by its tag as well as listing all of them, since a release published seconds earlier may not be listed yet (v0.5.0 was not); if it cannot get the new release within a minute it fails rather than publish a site without it. If GitHub fails part way, for example an HTTP 500 creating the release, re-run the failed jobs.
 
 Each release holds `DaisyFX-<version>-stereo.bin`, `DaisyFX-<version>-amp.bin`, `release.json` (sizes and SHA-256 hashes) and `NOTICE.txt` (the GPL source link and the licences of everything in the firmware, including the display fonts as the OFL requires).
 
