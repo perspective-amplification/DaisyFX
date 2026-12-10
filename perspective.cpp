@@ -128,6 +128,8 @@ void Perspective::Init() {
         static_cast<Perspective*>(context)->switchingEffect_ = true;
     }, this);
 
+    store_.SetDryFlag(&switchingEffect_);
+
     LoadEffects(); // Load effects before registering listeners so we can populate effect selection menu
 
     LoadSounds();
@@ -183,9 +185,7 @@ void Perspective::Exec() {
         // switchingEffect_ passes audio through dry during the write.
         if (pendingSoundSave_) {
             pendingSoundSave_ = false;
-            switchingEffect_ = true;
-            SaveSoundsToFlash();
-            switchingEffect_ = false;
+            SaveSoundsToFlash(true);
         }
 
         if (volumeMode_) {
@@ -213,7 +213,7 @@ namespace {
 
 // The stored configuration the effects were built from: their chain
 // entries point into it, so it lives as long as they do
-uint8_t DSY_SDRAM_BSS g_configRecord[0xFFFF];
+uint8_t DSY_SDRAM_BSS g_configRecord[PedalStore::kMaxConfigBytes];
 
 uint16_t ReadU16(const uint8_t* p) {
     return static_cast<uint16_t>(p[0] | (p[1] << 8));
@@ -986,14 +986,12 @@ void Perspective::LoadEffects() {
     float sampleRate = hardware.AudioSampleRate();
     // The stored configuration, then the copy before it, then the built-in
     // one: a stored configuration that cannot be built in full is not used
-    static_assert(sizeof(g_configRecord) >= storage::SlotStore::PayloadFor(kConfigStoreSectors),
-                  "room to load the slot");
     MeasurePrimitiveCosts();
     size_t len = 0;
-    if (configStore_.Load(0, g_configRecord, len) == storage::SlotStore::Status::Present) {
+    if (store_.LoadConfiguration(g_configRecord, len) == PedalStore::LoadResult::Loaded) {
         if (BuildConfiguration(g_configRecord, len, "stored", true)) {
             configSource_ = ConfigSource::Stored;
-        } else if (configStore_.LoadPrevious(0, g_configRecord, len) == storage::SlotStore::Status::Present
+        } else if (store_.LoadPreviousConfiguration(g_configRecord, len) == PedalStore::LoadResult::Loaded
                    && BuildConfiguration(g_configRecord, len, "previous", true)) {
             configSource_ = ConfigSource::PreviousAfterRefusal;
             logging::Warn("Configuration: using the one stored before");
@@ -1721,18 +1719,15 @@ void Perspective::ApplySettings() {
 }
 
 void Perspective::LoadSettings() {
-    static_assert(kSettingsStoreOffset >= 0x780000, "inside the reserved area");
-    static_assert(kSettingsStoreOffset + storage::SlotStore::RegionSize(1, 1) == kConfigStoreOffset,
-                  "just below the configuration");
-    static uint8_t record[storage::SlotStore::kMaxPayload];  // A sector: not on the stack
-    size_t len = 0;
-    storage::SlotStore::Status status = settingsStore_.Load(0, record, len);
-    if (status == storage::SlotStore::Status::Present) {
-        if (settings::Apply(record, len, settingsParameters_)) {
+    switch (store_.LoadSettings(settingsParameters_)) {
+        case PedalStore::LoadResult::Loaded:
             logging::Info("Settings: loaded");
-        } else {
+            break;
+        case PedalStore::LoadResult::Unreadable:
             logging::Warn("Settings: the stored record is not one this firmware reads; using the defaults");
-        }
+            break;
+        case PedalStore::LoadResult::Absent:
+            break;
     }
     ApplySettings();  // The defaults if none are stored, as before
 }
@@ -1748,12 +1743,7 @@ bool Perspective::SaveSettings() {
 }
 
 bool Perspective::WriteSettings(bool dry) {
-    static uint8_t record[storage::SlotStore::kMaxPayload];  // A sector: not on the stack
-    size_t len = settings::Encode(settingsParameters_, record, sizeof(record));
-    // As a sound save: the effect passes audio through dry during the write
-    if (dry) switchingEffect_ = true;
-    bool saved = len > 0 && settingsStore_.Save(0, record, len);
-    if (dry) switchingEffect_ = false;
+    bool saved = store_.SaveSettings(settingsParameters_, dry);
     if (saved) {
         logging::Info("Settings: saved");
     } else {
@@ -1785,15 +1775,10 @@ void Perspective::ApplyCabSettings() {
 
 namespace {
 
-// Room for the longest sound list, in external RAM: it is only a staging
-// buffer for flash. Loading needs room for the whole slot (LoadSounds()
-// checks), which is more than the longest list.
-uint8_t DSY_SDRAM_BSS g_soundListBuffer[8 * storage::Flash::kSectorSize];
-
 // The configuration record: the stored one the effects were built from
 // (their chain entries point into it), what GET_CONFIGURATION reads, and
 // what PUT_CONFIGURATION is sending
-constexpr size_t kMaxConfigBytes = 0xFFFF;
+constexpr size_t kMaxConfigBytes = PedalStore::kMaxConfigBytes;
 uint8_t DSY_SDRAM_BSS g_configReadBuffer[kMaxConfigBytes];
 uint8_t DSY_SDRAM_BSS g_configUploadBuffer[kMaxConfigBytes];
 link::PagedUpload g_configUpload(g_configUploadBuffer, kMaxConfigBytes);
@@ -1807,20 +1792,16 @@ link::PagedUpload g_soundUpload(g_soundUploadBuffer, config::kMaxSoundListBytes)
 } // namespace
 
 void Perspective::LoadSounds() {
-    static_assert(sizeof(g_soundListBuffer) >= config::kMaxSoundListBytes, "room for the list");
-    static_assert(sizeof(g_soundListBuffer) >= storage::SlotStore::PayloadFor(kSoundStoreSectors),
-                  "room to load the slot");
-    size_t len = 0;
-    storage::SlotStore::Status status = soundStore_.Load(0, g_soundListBuffer, len);
-    if (status == storage::SlotStore::Status::Present) {
-        config::Error error = config::DecodeSoundList(g_soundListBuffer, len, sounds_);
-        if (error == config::Error::None && !sounds_.empty()) {
-            unsigned invalid = 0;
-            for (const config::Sound& sound : sounds_) invalid += SoundIsPlayable(sound, effects_) ? 0 : 1;
-            logging::Info("Sounds: %u loaded", static_cast<unsigned>(sounds_.size()));
-            if (invalid > 0) logging::Warn("Sounds: %u cannot be played with this configuration", invalid);
-            return;
-        }
+    config::Error error = config::Error::None;
+    PedalStore::LoadResult result = store_.LoadSounds(sounds_, error);
+    if (result == PedalStore::LoadResult::Loaded) {
+        unsigned invalid = 0;
+        for (const config::Sound& sound : sounds_) invalid += SoundIsPlayable(sound, effects_) ? 0 : 1;
+        logging::Info("Sounds: %u loaded", static_cast<unsigned>(sounds_.size()));
+        if (invalid > 0) logging::Warn("Sounds: %u cannot be played with this configuration", invalid);
+        return;
+    }
+    if (result == PedalStore::LoadResult::Unreadable) {
         logging::Error("Sounds: the stored list does not decode (%s); making one again",
                        config::ErrorName(error));
     }
@@ -1834,14 +1815,13 @@ void Perspective::LoadSounds() {
         sounds_.push_back(sound);
     }
     logging::Info("Sounds: made %u from the configuration", static_cast<unsigned>(sounds_.size()));
-    SaveSoundsToFlash();
+    SaveSoundsToFlash(false);  // At startup, as before: not passed dry
 }
 
-bool Perspective::SaveSoundsToFlash() {
-    size_t len = config::EncodeSoundList(sounds_, g_soundListBuffer, sizeof(g_soundListBuffer));
-    bool ok = len > 0 && soundStore_.Save(0, g_soundListBuffer, len);
+bool Perspective::SaveSoundsToFlash(bool dry) {
+    bool ok = store_.SaveSounds(sounds_, dry);
     if (ok) {
-        logging::Info("Sounds: saved (%u bytes)", static_cast<unsigned>(len));
+        logging::Info("Sounds: saved (%u sounds)", static_cast<unsigned>(sounds_.size()));
     } else {
         logging::Error("Sounds: saving the list failed");
     }
@@ -2182,9 +2162,7 @@ void Perspective::HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* 
         return;
     }
     std::swap(sounds_, incoming);
-    switchingEffect_ = true;
-    bool saved = SaveSoundsToFlash();
-    switchingEffect_ = false;
+    bool saved = SaveSoundsToFlash(true);
     if (!saved) {
         std::swap(sounds_, incoming);  // Back to the list that is stored
         link.SendError(link::ErrorCode::StorageFailed, type, seq);
@@ -2210,9 +2188,7 @@ void Perspective::HandleSaveSound(link::Link& link, uint8_t seq, size_t len) {
     static config::Sound previous;
     previous = sounds_[currentSound_];
     CaptureSound(currentEffect_, sounds_[currentSound_]);
-    switchingEffect_ = true;
-    bool saved = SaveSoundsToFlash();
-    switchingEffect_ = false;
+    bool saved = SaveSoundsToFlash(true);
     if (!saved) {
         sounds_[currentSound_] = previous;
         link.SendError(link::ErrorCode::StorageFailed, type, seq);
@@ -2308,8 +2284,9 @@ void Perspective::HandlePutConfiguration(link::Link& link, uint8_t seq, const ui
 
     // Stored in the copy not in use, so the running one stays until the
     // restart, and is the one to fall back to if this cannot be built
+    // Audio passes through dry from here until the restart
     switchingEffect_ = true;
-    if (!configStore_.Save(0, record, size)) {
+    if (!store_.SaveConfiguration(record, size, false)) {
         switchingEffect_ = false;
         logging::Error("Configuration %s: storing it failed", incoming.name);
         link.SendError(link::ErrorCode::StorageFailed, type, seq);
@@ -2317,8 +2294,7 @@ void Perspective::HandlePutConfiguration(link::Link& link, uint8_t seq, const ui
     }
     // Its sounds, if it has any, replace the pedal's
     if (!incoming.sounds.empty()) {
-        size_t n = config::EncodeSoundList(incoming.sounds, g_soundListBuffer, sizeof(g_soundListBuffer));
-        if (n == 0 || !soundStore_.Save(0, g_soundListBuffer, n)) {
+        if (!store_.SaveSounds(incoming.sounds, false)) {
             logging::Error("Configuration %s: storing its sounds failed; the previous sounds stay", incoming.name);
         }
     }
@@ -2350,7 +2326,7 @@ void Perspective::HandleGetLimits(link::Link& link, uint8_t seq, size_t len) {
     l.maxValues = static_cast<uint8_t>(config::kMaxValues);
     l.maxNodes = static_cast<uint8_t>(chain::kMaxNodes);
     l.maxMappings = static_cast<uint8_t>(chain::kMaxMappings);
-    l.maxConfigBytes = static_cast<uint16_t>(configStore_.MaxPayload());
+    l.maxConfigBytes = static_cast<uint16_t>(store_.MaxConfigurationBytes());
     uint8_t reply[32];
     link.Send(link::MessageType::Limits, seq, reply, limits::WriteLimits(l, reply, sizeof(reply)));
 }

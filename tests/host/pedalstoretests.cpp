@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Oliver Gardiner
+//
+// Host tests for PedalStore: the configuration, the sound list and the
+// settings at their fixed addresses, against a fake 8 MiB NOR flash, and
+// the flag that passes audio through dry during a write. Build and run on
+// a PC with MSVC, for example:
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\pedalstoretests.cpp pedal\pedalstore.cpp core\storage\crc32.cpp core\storage\slotstore.cpp core\config\config.cpp core\chain\chain.cpp globalsettings.cpp parameters\*.cpp core\link\*.cpp /Fe:pedalstoretests.exe && pedalstoretests.exe
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "fakeflash.h"
+#include "globalsettings.h"
+#include "parameters/enumparameter.h"
+#include "parameters/valueparameter.h"
+#include "pedal/pedalstore.h"
+
+using namespace perspective;
+using storage::Flash;
+
+namespace {
+
+int g_failures = 0;
+int g_checks   = 0;
+
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        g_checks++;                                                          \
+        if (!(cond)) {                                                       \
+            g_failures++;                                                    \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);      \
+        }                                                                    \
+    } while (0)
+
+constexpr size_t kFlashSize = 8 * 1024 * 1024;
+
+// Notes what the dry flag was while bytes were programmed
+class WatchedFlash : public FakeFlash {
+public:
+    WatchedFlash() : FakeFlash(kFlashSize) {}
+    bool Program(uint32_t offset, const void* src, size_t len) override {
+        if (flag) {
+            sawDry = sawDry || *flag;
+            sawLive = sawLive || !*flag;
+        }
+        lowest = offset < lowest ? offset : lowest;
+        highest = offset + len > highest ? static_cast<uint32_t>(offset + len) : highest;
+        return FakeFlash::Program(offset, src, len);
+    }
+    void Watch() {
+        sawDry = sawLive = false;
+        lowest = UINT32_MAX;
+        highest = 0;
+    }
+
+    const bool* flag = nullptr;
+    bool sawDry = false, sawLive = false;
+    uint32_t lowest = UINT32_MAX, highest = 0;
+};
+
+config::Sound MakeSound(const char* chain, int values) {
+    config::Sound sound;
+    std::strncpy(sound.chain, chain, config::kKeyLen - 1);
+    std::snprintf(sound.name, config::kNameLen, "%s %d", chain, values);
+    sound.schemaVersion = 1;
+    for (int i = 0; i < values; i++) {
+        config::SoundValue v;
+        v.node = static_cast<uint8_t>(i / 8);
+        v.id = static_cast<uint8_t>(i % 8);
+        v.value = 0.25f * static_cast<float>(i);
+        sound.values.push_back(v);
+    }
+    return sound;
+}
+
+bool SameSounds(const std::vector<config::Sound>& a, const std::vector<config::Sound>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); i++) {
+        if (std::strcmp(a[i].chain, b[i].chain) != 0 || std::strcmp(a[i].name, b[i].name) != 0
+            || a[i].flags != b[i].flags || a[i].schemaVersion != b[i].schemaVersion
+            || a[i].values.size() != b[i].values.size()) {
+            return false;
+        }
+        for (size_t v = 0; v < a[i].values.size(); v++) {
+            if (a[i].values[v].node != b[i].values[v].node || a[i].values[v].id != b[i].values[v].id
+                || a[i].values[v].value != b[i].values[v].value) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+std::vector<EffectParameter*> MakeSettings() {
+    static const char* kModes[] = {"Bass", "Snare", "High", "Click"};
+    std::vector<EffectParameter*> s = {new ValueParameter("E1 Tuner Ref", 420.0f, 460.0f, 440.0f, 2),
+                                       new ValueParameter("K1 Met Vol", 0.0f, 1.0f, 0.7f, 0),
+                                       new EnumParameter("K2 Met Mode", kModes, 4, 0, 1)};
+    for (size_t i = 0; i < s.size(); i++) s[i]->SetId(static_cast<uint8_t>(i));
+    return s;
+}
+
+// Every region where it always was, inside the reserved area, apart
+void TestLayout() {
+    CHECK(PedalStore::kSettingsOffset == 0x7AD000);
+    CHECK(PedalStore::kConfigOffset == 0x7AF000);
+    CHECK(PedalStore::kSoundOffset == 0x7CF000);
+    CHECK(PedalStore::kSettingsOffset + storage::SlotStore::RegionSize(1, 1) == PedalStore::kConfigOffset);
+    CHECK(PedalStore::kConfigOffset + storage::SlotStore::RegionSize(1, PedalStore::kConfigSectors)
+          == PedalStore::kSoundOffset);
+    CHECK(PedalStore::kSoundOffset + storage::SlotStore::RegionSize(1, PedalStore::kSoundSectors) == 0x7DF000);
+
+    // Each write stays in its own region
+    WatchedFlash flash;
+    PedalStore store(flash);
+    std::vector<EffectParameter*> settings = MakeSettings();
+    uint8_t record[100];
+    for (size_t i = 0; i < sizeof(record); i++) record[i] = static_cast<uint8_t>(i);
+
+    flash.Watch();
+    CHECK(store.SaveSettings(settings, false));
+    CHECK(flash.lowest >= PedalStore::kSettingsOffset && flash.highest <= PedalStore::kConfigOffset);
+    flash.Watch();
+    CHECK(store.SaveConfiguration(record, sizeof(record), false));
+    CHECK(flash.lowest >= PedalStore::kConfigOffset && flash.highest <= PedalStore::kSoundOffset);
+    flash.Watch();
+    CHECK(store.SaveSounds({MakeSound("delay", 3)}, false));
+    CHECK(flash.lowest >= PedalStore::kSoundOffset && flash.highest <= PedalStore::kOldPresetsStart);
+
+    // Nothing below the reserved area or in the old presets' area was touched
+    bool clean = true;
+    for (size_t i = 0; i < PedalStore::kReservedStart; i++) clean = clean && flash.mem[i] == 0xFF;
+    for (size_t i = PedalStore::kOldPresetsStart; i < kFlashSize; i++) clean = clean && flash.mem[i] == 0xFF;
+    CHECK(clean);
+
+    for (EffectParameter* p : settings) delete p;
+}
+
+void TestConfiguration() {
+    WatchedFlash flash;
+    PedalStore store(flash);
+    static uint8_t out[PedalStore::kMaxConfigBytes];
+    size_t len = 99;
+    CHECK(store.LoadConfiguration(out, len) == PedalStore::LoadResult::Absent && len == 0);
+    CHECK(store.LoadPreviousConfiguration(out, len) == PedalStore::LoadResult::Absent);
+    CHECK(store.MaxConfigurationBytes() == storage::SlotStore::PayloadFor(PedalStore::kConfigSectors));
+
+    // A record of several sectors, then a second: the first is the one before
+    std::vector<uint8_t> first(3 * Flash::kSectorSize + 17), second(500);
+    for (size_t i = 0; i < first.size(); i++) first[i] = static_cast<uint8_t>(i * 7);
+    for (size_t i = 0; i < second.size(); i++) second[i] = static_cast<uint8_t>(255 - i);
+    CHECK(store.SaveConfiguration(first.data(), first.size(), false));
+    CHECK(store.LoadConfiguration(out, len) == PedalStore::LoadResult::Loaded);
+    CHECK(len == first.size() && std::memcmp(out, first.data(), len) == 0);
+    CHECK(store.SaveConfiguration(second.data(), second.size(), false));
+    CHECK(store.LoadConfiguration(out, len) == PedalStore::LoadResult::Loaded);
+    CHECK(len == second.size() && std::memcmp(out, second.data(), len) == 0);
+    CHECK(store.LoadPreviousConfiguration(out, len) == PedalStore::LoadResult::Loaded);
+    CHECK(len == first.size() && std::memcmp(out, first.data(), len) == 0);
+
+    // Too long for a copy: refused, and what was stored stays
+    std::vector<uint8_t> huge(store.MaxConfigurationBytes() + 1, 0x55);
+    CHECK(!store.SaveConfiguration(huge.data(), huge.size(), false));
+    CHECK(store.LoadConfiguration(out, len) == PedalStore::LoadResult::Loaded && len == second.size());
+}
+
+void TestSounds() {
+    WatchedFlash flash;
+    PedalStore store(flash);
+    std::vector<config::Sound> sounds;
+    config::Error error = config::Error::BadValue;
+    CHECK(store.LoadSounds(sounds, error) == PedalStore::LoadResult::Absent && error == config::Error::None);
+
+    // A list longer than a sector
+    std::vector<config::Sound> list;
+    for (int i = 0; i < 40; i++) list.push_back(MakeSound(i % 2 ? "delay" : "chorus", i % 30));
+    CHECK(store.SaveSounds(list, false));
+    CHECK(store.LoadSounds(sounds, error) == PedalStore::LoadResult::Loaded && error == config::Error::None);
+    CHECK(SameSounds(sounds, list));
+
+    // An empty list stores, but does not load as a list to use
+    CHECK(store.SaveSounds({}, false));
+    CHECK(store.LoadSounds(sounds, error) == PedalStore::LoadResult::Unreadable);
+    CHECK(error == config::Error::None);
+
+    // A slot holding something that is not a sound list
+    storage::SlotStore raw(flash, PedalStore::kSoundOffset, 1, PedalStore::kSoundSectors);
+    const uint8_t junk[] = {0x7F, 1, 2, 3};
+    CHECK(raw.Save(0, junk, sizeof(junk)));
+    CHECK(store.LoadSounds(sounds, error) == PedalStore::LoadResult::Unreadable);
+    CHECK(error != config::Error::None);
+}
+
+void TestSettings() {
+    WatchedFlash flash;
+    PedalStore store(flash);
+    std::vector<EffectParameter*> settings = MakeSettings(), back = MakeSettings();
+    CHECK(store.LoadSettings(back) == PedalStore::LoadResult::Absent);
+    settings[0]->SetValue(432.0f);
+    settings[2]->SetValue(2.0f);
+    CHECK(store.SaveSettings(settings, false));
+    CHECK(store.LoadSettings(back) == PedalStore::LoadResult::Loaded);
+    CHECK(back[0]->GetValue() == 432.0f && back[1]->GetValue() == 0.7f && back[2]->GetValue() == 2.0f);
+
+    // A record of a format this firmware does not read
+    storage::SlotStore raw(flash, PedalStore::kSettingsOffset, 1, 1);
+    const uint8_t other[] = {static_cast<uint8_t>(settings::kFormat + 1), 0};
+    CHECK(raw.Save(0, other, sizeof(other)));
+    std::vector<EffectParameter*> fresh = MakeSettings();
+    CHECK(store.LoadSettings(fresh) == PedalStore::LoadResult::Unreadable);
+    CHECK(fresh[0]->GetValue() == 440.0f);
+
+    for (auto* list : {&settings, &back, &fresh}) {
+        for (EffectParameter* p : *list) delete p;
+    }
+}
+
+// dry = true sets the flag for the write and puts it back; dry = false
+// leaves it alone
+void TestDryFlag() {
+    WatchedFlash flash;
+    PedalStore store(flash);
+    bool dryFlag = false;
+    flash.flag = &dryFlag;
+    std::vector<EffectParameter*> settings = MakeSettings();
+    uint8_t record[16] = {1, 2, 3};
+
+    // No flag given: a dry write still works
+    flash.Watch();
+    CHECK(store.SaveSounds({MakeSound("delay", 1)}, true));
+    CHECK(!flash.sawDry && flash.sawLive);
+
+    store.SetDryFlag(&dryFlag);
+    flash.Watch();
+    CHECK(store.SaveSounds({MakeSound("delay", 2)}, true));
+    CHECK(flash.sawDry && !flash.sawLive && !dryFlag);
+    flash.Watch();
+    CHECK(store.SaveSettings(settings, true));
+    CHECK(flash.sawDry && !flash.sawLive && !dryFlag);
+    flash.Watch();
+    CHECK(store.SaveConfiguration(record, sizeof(record), true));
+    CHECK(flash.sawDry && !flash.sawLive && !dryFlag);
+
+    flash.Watch();
+    CHECK(store.SaveSettings(settings, false));
+    CHECK(!flash.sawDry && flash.sawLive && !dryFlag);
+
+    // Already set by the caller: it stays set
+    dryFlag = true;
+    CHECK(store.SaveSounds({MakeSound("delay", 3)}, true));
+    CHECK(dryFlag);
+    dryFlag = false;
+
+    // A failed write puts it back too
+    flash.failProgram = true;
+    CHECK(!store.SaveSettings(settings, true));
+    CHECK(!dryFlag);
+    flash.failProgram = false;
+
+    // A list that does not encode is not written, and the flag is not touched
+    std::vector<config::Sound> tooMany(config::kMaxSounds + 1, MakeSound("delay", 0));
+    flash.Watch();
+    CHECK(!store.SaveSounds(tooMany, true));
+    CHECK(!flash.sawDry && !flash.sawLive && !dryFlag);
+
+    for (EffectParameter* p : settings) delete p;
+}
+
+} // namespace
+
+int main() {
+    TestLayout();
+    TestConfiguration();
+    TestSounds();
+    TestSettings();
+    TestDryFlag();
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}
