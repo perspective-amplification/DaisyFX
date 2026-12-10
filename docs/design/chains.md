@@ -1,6 +1,6 @@
 # Effect chains
 
-Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateFactoryChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
+Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, and the conversion of older presets, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
 
 ## Principles
 

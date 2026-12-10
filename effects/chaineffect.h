@@ -48,8 +48,8 @@ public:
     bool IsValid() const { return valid_; }
     const char* GetError() const { return error_; }
 
-    // The record the chain was built from, which must outlive it (a factory
-    // chain's is in factorychains.h). Without one, GetChainRecord() returns
+    // The record the chain was built from, which must outlive it (inside the
+    // configuration record it came from). Without one, GetChainRecord() returns
     // nullptr and the app cannot read the chain's structure.
     void SetRecord(const uint8_t* data, size_t size) { record_ = data; recordSize_ = size; }
     const uint8_t* GetChainRecord(size_t& size) const override { size = recordSize_; return record_; }
