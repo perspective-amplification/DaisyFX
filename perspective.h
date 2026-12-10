@@ -17,6 +17,7 @@
 #include "core/describe/description.h"
 #include "core/storage/qspiflash.h"
 #include "pedal/pedalstore.h"
+#include "pedal/pedalsettings.h"
 #include "effects/effectcost.h"
 #include "core/config/config.h"
 #include "globalsettings.h"
@@ -72,27 +73,12 @@ protected:
     void UpdateTunerDisplay();
     void EnterSettingsMode();
     void ExitSettingsMode();
-    // The settings menu's values: applied to the tuner, metronome, bypass
-    // relay and cab sim; read from flash at startup; written on leaving the
-    // menu if any changed
+    // The settings (settings_): applied to the tuner, metronome, bypass
+    // relay, cab sim and expression input; read from flash at startup
     void ApplySettings();
     void LoadSettings();
-    // Writes the settings if they changed in the menu; true if they changed
-    bool SaveSettings();
-    // Writes the settings record now. dry passes the audio through dry
-    // during the write, as a sound save does
-    bool WriteSettings(bool dry);
-    // Expression pedal heel and toe, from the settings, on the input
-    void ApplyExpressionCalibration();
-    // Starts a sweep, or ends it and keeps the result if usable
-    void ToggleCalibration();
-    void ServiceCalibration();
-    // The settings menu's title row: "Settings" and the expression range,
-    // or a note in place of the range
-    void ShowSettingsTitle(const char* note = nullptr);
-    // A deferred settings write: the last sound, changes from the app
+    // Settings written at a quiet moment: the last sound, changes from the app
     void ServiceSettingsWrite();
-    bool StartOnLast() const;
 
     // Sounds (docs/design/sounds.md)
     // Loads the stored list, or makes one from the configuration's sounds
@@ -204,39 +190,14 @@ protected:
     std::vector<Effect*> effects_;
     size_t currentEffectIndex_ = 0;
 
-    // Settings parameters (unified model)
-    std::vector<EffectParameter*> settingsParameters_;
-    std::vector<float> settingsAtEntry_;  // Values on entering the menu, to see if any changed
-    // Indices for settings parameters
-    static constexpr int kSettingsParamTuningReference = 0;
-    static constexpr int kSettingsParamMetronomeLevel = 1;
-    static constexpr int kSettingsParamMetronomeMode = 2;
-    static constexpr int kSettingsParamBypassType = 3;
-#if defined(PERSPECTIVE_PLATFORM_AMP)
-    // The cab sim is a platform fixture on channel 2 rather than a chain
-    // effect, so its controls live in settings alongside the other globals.
-    static constexpr int kSettingsParamCabRolloff = 4;
-    static constexpr int kSettingsParamCabPresence = 5;
-    static constexpr int kSettingsParamCabLevel = 6;
-#endif
-
-    // Settings that are not the menu's index (settings::kId...)
-    EffectParameter* startOnParam_ = nullptr;
-    EffectParameter* lastSoundParam_ = nullptr;
-    EffectParameter* expHeelParam_ = nullptr;
-    EffectParameter* expToeParam_ = nullptr;
-    // Expression pedal calibration in the settings menu (encoder 2's push)
-    bool calibrating_ = false;
-    settings::ExpSweep expSweep_;
-    uint32_t lastCalibrationDisplayMs_ = 0;
-    // Settings written when nobody would hear it (globalsettings.h): the
-    // sound to start on, and changes from the app
-    settings::QuietWrite settingsWrite_;
-    size_t trackedSound_ = SIZE_MAX;   // The sound a pending last-sound write is for
+    // Storage (docs/design/presets-and-storage.md): the configuration, the
+    // sound list and the settings at fixed addresses in QSPI. Writes pass
+    // audio dry through switchingEffect_ when asked to.
+    storage::QspiFlash flash_{hardware.qspi, hardware.qspi_config};
+    PedalStore store_{flash_};
+    // The settings, their menu and when they are written
+    PedalSettings settings_{hardware, store_};
     volatile float audioPeak_ = 0.0f;  // Loudest sample since the foreground last read it
-    bool settingsChanged_ = false;     // Send SETTINGS to a subscribed app
-    static constexpr uint32_t kLastSoundDelayMs = 5000;
-    static constexpr uint32_t kAppSettingsDelayMs = 2000;
 
     // Metronome mode (0 = Bass, 1 = Snare, 2 = High, 3 = Click)
     int metronomeMode_ = 0;
@@ -283,12 +244,6 @@ protected:
     size_t soundMenuChain_ = 0;      // PICK_CHAIN: the chain shown
     size_t soundMoveFrom_ = 0;       // MOVING: where the sound was
     const char* soundMenuNote_ = nullptr;  // Shown once in place of the item, for example "List full"
-
-    // Storage (docs/design/presets-and-storage.md): the configuration, the
-    // sound list and the settings at fixed addresses in QSPI. Writes pass
-    // audio dry through switchingEffect_ when asked to.
-    storage::QspiFlash flash_{hardware.qspi, hardware.qspi_config};
-    PedalStore store_{flash_};
 
     // Parameter select/edit state (PLAY mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none
