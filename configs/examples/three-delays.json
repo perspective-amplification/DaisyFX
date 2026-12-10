@@ -1,0 +1,185 @@
+{
+  "name": "Three Delays",
+  "note": "For trying the same effect more than once in a chain: a chain of three delays, with the single delay and reverb. Compile with python tools/chains/chainc.py --config configs/examples/three-delays.json --out three-delays.bin and upload the file from tools/link-test.",
+  "chains": [
+    {
+      "chain": {
+        "key": "three_delays",
+        "name": "Three Delays",
+        "schema": 1,
+        "note": "Three delays in parallel, each wet only, summed with the dry signal: one Mix and one Feedback for all three, and a Time for each.",
+        "pulse": "d1",
+        "tree": {
+          "parallel": [
+            {
+              "effect": "delay",
+              "as": "d1"
+            },
+            {
+              "effect": "delay",
+              "as": "d2"
+            },
+            {
+              "effect": "delay",
+              "as": "d3"
+            }
+          ]
+        },
+        "fixed": [
+          {
+            "node": "root",
+            "id": 176,
+            "value": 1,
+            "note": "Delay 1 wet only"
+          },
+          {
+            "node": "root",
+            "id": 177,
+            "value": 1,
+            "note": "Delay 2 wet only"
+          },
+          {
+            "node": "root",
+            "id": 178,
+            "value": 1,
+            "note": "Delay 3 wet only"
+          }
+        ],
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.4,
+            "scale": 100,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "macro": "mix",
+            "map": [
+              {
+                "to": "d1",
+                "id": 0,
+                "note": "Mix"
+              },
+              {
+                "to": "d2",
+                "id": 0,
+                "note": "Mix"
+              },
+              {
+                "to": "d3",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "name": "K4 Feedback",
+            "min": 0,
+            "max": 0.9,
+            "default": 0.3,
+            "scale": 100,
+            "knob": {
+              "index": 3,
+              "curve": "lin"
+            },
+            "macro": "feedback",
+            "map": [
+              {
+                "to": "d1",
+                "id": 1,
+                "note": "Feedback"
+              },
+              {
+                "to": "d2",
+                "id": 1,
+                "note": "Feedback"
+              },
+              {
+                "to": "d3",
+                "id": 1,
+                "note": "Feedback"
+              }
+            ]
+          },
+          {
+            "id": 1,
+            "name": "K2 Time 1",
+            "min": 50,
+            "max": 1000,
+            "default": 250,
+            "knob": {
+              "index": 1,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "d1",
+                "id": 3,
+                "note": "Time, ms"
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "K3 Time 2",
+            "min": 50,
+            "max": 1000,
+            "default": 375,
+            "knob": {
+              "index": 2,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "d2",
+                "id": 3,
+                "note": "Time, ms"
+              }
+            ]
+          },
+          {
+            "id": 3,
+            "name": "K5 Time 3",
+            "min": 50,
+            "max": 1000,
+            "default": 500,
+            "knob": {
+              "index": 4,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "d3",
+                "id": 3,
+                "note": "Time, ms"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "effect": "delay"
+    },
+    {
+      "effect": "reverb"
+    }
+  ],
+  "sounds": [
+    {
+      "chain": "three_delays",
+      "name": "Triplets"
+    },
+    {
+      "chain": "delay"
+    },
+    {
+      "chain": "reverb"
+    }
+  ]
+}
