@@ -1,6 +1,6 @@
 # Sounds
 
-Status: roadmap phase 7. Sounds on the pedal are in place (December 2026); reading and writing them from the control app (protocol version 6) is not yet.
+Status: roadmap phase 7. Sounds on the pedal and in the control app (protocol version 6) are in place (December 2026). DaisyControl, in its own repository, does not use them yet.
 
 Sources: `sounds.h/.cpp`, the sound functions in `perspective.cpp` (`LoadSounds()`, `SelectSound()`, the sound menu), `core/config/` (the sound and sound list records) and `core/storage/slotstore.*`.
 
@@ -65,13 +65,16 @@ The longest list, 64 sounds of 64 values each with the longest key and name, is 
 
 ## Control app
 
-Protocol version 5 is unchanged on the wire, with these differences while branch 2 (version 6: reading and writing the sound list, selecting a sound) is pending:
+Protocol version 6 ([sounds](../protocol.md#sounds)) reads the list in pages (`GET_SOUNDS`), replaces it whole (`PUT_SOUNDS`), selects a sound (`SELECT_SOUND`) and saves the current one (`SAVE_SOUND`). `STATE` reports the sound's position, the count and whether the values differ from the saved sound.
 
-- `STATE`: mode 0 is playing sounds (mode 1, preset, is no longer sent); the preset slot byte is the current sound's position; flag bit 1 means the current sound is invalid.
-- `SELECT_EFFECT` selects the first valid sound on that chain, if the chain is not already playing, or replies `BAD_STATE` if there is none, or while the sound menu is open.
-- `SET_PARAMETER` is refused with `BAD_STATE` while the sound menu is open.
+- Reading: the list is encoded into a buffer in external RAM once per list version, which changes with every change to the list, so pages are consistent and an app can tell if the list changed between them.
+- Replacing: pages collect in a second buffer in external RAM (`SoundListUpload`). The last page is decoded and checked (`FindUnfitSound()`): the sounds that would be invalid at startup are kept as invalid, those whose values do not fit a matching chain refuse the whole list. The pedal writes the list before replying and keeps the previous one if the write fails, then selects the sound at the same position.
+- `SAVE_SOUND` is the menu's Save, written before replying.
+- `SELECT_EFFECT` still selects the first valid sound on that chain. `SET_PARAMETER`, `SELECT_SOUND`, `PUT_SOUNDS` and `SAVE_SOUND` are refused with `BAD_STATE` while the sound menu is open.
 - `LOAD_PRESET`, `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET` reply `NOT_SUPPORTED`.
+
+The test page (`tools/link-test/index.html`) lists the sounds, backs them up to a JSON file and restores one, and its live panel selects and saves sounds and shows the edited flag.
 
 ## Tests
 
-`tests/host/storagetests.cpp` covers multi-sector slots (a record larger than a sector, erasing only what it needs, a power cut during a long write). `tests/host/configtests.cpp` covers the sound list record, capturing, applying and comparing values, tempo parameters, names for copies and converting presets. Switching, the menu and flash writes need checking on the pedal.
+`tests/host/storagetests.cpp` covers multi-sector slots (a record larger than a sector, erasing only what it needs, a power cut during a long write). `tests/host/configtests.cpp` covers the sound list record, capturing, applying and comparing values, tempo parameters, names for copies, converting presets, reading the list in pages, collecting an upload and what an uploaded list may hold. Switching, the menu and flash writes need checking on the pedal.

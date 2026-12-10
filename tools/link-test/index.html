@@ -35,7 +35,7 @@
   #effectOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
   #liveMode { color: var(--muted); }
-  #presetOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
+  #soundOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
   #editor { margin-bottom: 12px; }
   .node { font-weight: 600; margin: 10px 0 4px; }
@@ -112,7 +112,8 @@
   <div class="row">
     <label><input type="checkbox" id="liveOn" disabled> Follow the pedal</label>
     <label>Effect <select id="liveEffect" disabled></select></label>
-    <span id="liveSound"></span>
+    <label>Sound <select id="liveSound" disabled></select></label>
+    <button id="liveSave" disabled>Save sound</button>
     <label><input type="checkbox" id="liveBypass" disabled> Bypass</label>
     <span id="liveMode"></span>
   </div>
@@ -120,13 +121,13 @@
 </fieldset>
 
 <fieldset>
-  <legend>Presets (firmware before sounds; the pedal now refuses these)</legend>
+  <legend>Sounds</legend>
   <div class="row">
-    <button id="presetList" disabled>List presets</button>
-    <button id="presetBackup" disabled>Back up to file</button>
-    <label>Restore from file <input type="file" id="presetRestore" accept=".json" disabled></label>
+    <button id="soundList" disabled>List sounds</button>
+    <button id="soundBackup" disabled>Back up to file</button>
+    <label>Restore from file <input type="file" id="soundRestore" accept=".json" disabled></label>
   </div>
-  <div id="presetOut"></div>
+  <div id="soundOut"></div>
 </fieldset>
 
 <div id="log"></div>
@@ -136,15 +137,16 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 5;
+const PROTOCOL_VERSION = 6;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
-  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24,
-  GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32,
+  GET_SOUNDS: 0x15,
+  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25,
+  GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32, PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96,
   PRESET: 0xA0, ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -391,7 +393,7 @@ function setConnected(on) {
   document.getElementById("level").disabled = !on;
   for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("liveOn").disabled = !on;
-  for (const id of ["presetList", "presetBackup", "presetRestore"]) document.getElementById(id).disabled = !on;
+  for (const id of ["soundList", "soundBackup", "soundRestore"]) document.getElementById(id).disabled = !on;
   if (!on) stopLive();
   document.getElementById("bootloaderBtn").disabled = !on || !bootloaderAvailable;
   if (!on) {
@@ -618,7 +620,9 @@ function showEffects(lines) { effectOut.textContent = lines.join("\n"); }
 function parseState(payload) {
   const r = new PayloadReader(payload);
   const mode = r.u8(), effect = r.u8(), slot = r.u8(), flags = r.u8();
-  return { mode, effect, slot, flags };
+  // Sound count: protocol version 6; the third byte is the sound's position
+  const count = payload.length > 4 ? r.u8() : 0;
+  return { mode, effect, slot, flags, count };
 }
 
 async function getState() {
@@ -812,9 +816,9 @@ async function runEffectCommand(fn) {
 
 document.getElementById("stateBtn").onclick = () => runEffectCommand(async () => {
   const s = await getState();
-  const flags = ["bypassed", "invalid sound", "metronome", "volume"].filter((_, i) => s.flags & (1 << i));
+  const flags = ["bypassed", "invalid sound", "metronome", "volume", "edited"].filter((_, i) => s.flags & (1 << i));
   return [`Mode ${MODES[s.mode] ?? s.mode}, effect ${s.effect === NONE ? "none" : s.effect}, ` +
-          `sound ${s.slot + 1}${flags.length ? ", " + flags.join(", ") : ""}`];
+          `sound ${s.slot + 1} of ${s.count}${flags.length ? ", " + flags.join(", ") : ""}`];
 });
 
 document.getElementById("listBtn").onclick = () => runEffectCommand(async () =>
@@ -836,12 +840,11 @@ document.getElementById("valuesBtn").onclick = () => runEffectCommand(async () =
 // it. The editor shows the current effect's parameters; node 0's can be
 // edited in effect mode, a compound's children are shown for information.
 
-const PRESET_SLOTS = 16;
 const live = { on: false, index: NONE, state: null, controls: new Map(), queue: Promise.resolve() };
 const editorEl = document.getElementById("editor");
 
 function setLiveEnabled(on) {
-  for (const id of ["liveEffect", "liveBypass"]) $(id).disabled = !on;
+  for (const id of ["liveEffect", "liveBypass", "liveSound", "liveSave"]) $(id).disabled = !on;
 }
 
 function stopLive() {
@@ -877,11 +880,14 @@ function queueState(state) {
 async function applyState(s) {
   if (!live.on) return;
   live.state = s;
-  const flags = ["invalid sound", "metronome", "volume"].filter((_, i) => s.flags & (2 << i));
+  const flags = ["invalid sound", "metronome", "volume", "edited"].filter((_, i) => s.flags & (2 << i));
   $("liveMode").textContent = `Mode ${MODES[s.mode] ?? s.mode}${flags.length ? ", " + flags.join(", ") : ""}`;
   $("liveBypass").checked = (s.flags & 1) !== 0;
   if (s.effect !== NONE) $("liveEffect").value = s.effect;
-  $("liveSound").textContent = `Sound ${s.slot + 1}`;
+  if ($("liveSound").options.length !== s.count) {
+    $("liveSound").replaceChildren(...Array.from({ length: s.count }, (_, i) => new Option(`${i + 1}`, i)));
+  }
+  $("liveSound").value = s.slot;
 
   if (s.effect !== live.index) {
     await buildEditor(s.effect);
@@ -1002,116 +1008,149 @@ $("liveOn").onchange = async (e) => {
   }
 };
 
-// ---- Preset backup and restore (protocol version 4) -------------------------
+// ---- Sounds: list, backup and restore (protocol version 6) ------------------
 //
-// A backup file holds every slot as the pedal reports it. Restoring writes
-// each slot in the file (or deletes it, if empty in the file); the pedal
-// checks every preset and refuses any that does not fit its effects.
+// GET_SOUNDS reads the sound list record a page at a time; PUT_SOUNDS sends
+// a whole list the same way, and the pedal stores it once the last page
+// arrives. A backup file holds the sounds decoded, so it can be read and
+// edited; restoring encodes them again and replaces the pedal's list.
 
-const PRESET_STATUS = ["empty", "valid", "invalid"];
-const presetOut = document.getElementById("presetOut");
+const soundOut = document.getElementById("soundOut");
 const textEncoder = new TextEncoder();
+const SOUND_LIST_FORMAT = 1;
+const SOUND_USE_TEMPO = 0x01;
 
-async function getPreset(slot) {
-  const r = new PayloadReader((await request(T.GET_PRESET, Uint8Array.of(slot))).payload);
-  const p = { slot: r.u8() + 1, status: PRESET_STATUS[r.u8()] ?? "unknown" };
-  if (p.status !== "empty") {
-    p.key = r.str();
-    p.schema = r.u16();
-    p.name = r.str();
-    p.values = [];
-    for (let n = r.u8(); n > 0; n--) p.values.push({ node: r.u8(), id: r.u8(), value: r.f32() });
+async function readSoundRecord() {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const parts = [];
+    let version = null, total = 0, read = 0, changed = false;
+    do {
+      const r = new PayloadReader((await request(T.GET_SOUNDS, Uint8Array.of(read & 0xFF, read >> 8))).payload);
+      const v = r.u16();
+      total = r.u16();
+      r.u16();  // start, as requested
+      const count = r.u16();
+      if (version !== null && v !== version) { changed = true; break; }
+      version = v;
+      parts.push(r.p.slice(r.pos, r.pos + count));
+      read += count;
+      if (count === 0) break;
+    } while (read < total);
+    if (changed) continue;  // The list changed while it was read: again
+    const record = new Uint8Array(read);
+    let pos = 0;
+    for (const part of parts) { record.set(part, pos); pos += part.length; }
+    return record;
   }
-  return p;
+  throw new Error("the list kept changing while it was read");
 }
 
-async function getAllPresets() {
-  const presets = [];
-  for (let slot = 0; slot < PRESET_SLOTS; slot++) presets.push(await getPreset(slot));
-  return presets;
-}
-
-function encodePresetRecord(p) {
-  const key = textEncoder.encode(p.key), name = textEncoder.encode(p.name);
-  const out = new Uint8Array(1 + key.length + 2 + 1 + name.length + 1 + 6 * p.values.length);
-  const view = new DataView(out.buffer);
-  let pos = 0;
-  out[pos++] = key.length; out.set(key, pos); pos += key.length;
-  view.setUint16(pos, p.schema, true); pos += 2;
-  out[pos++] = name.length; out.set(name, pos); pos += name.length;
-  out[pos++] = p.values.length;
-  for (const v of p.values) {
-    out[pos++] = v.node; out[pos++] = v.id;
-    view.setFloat32(pos, v.value, true); pos += 4;
+function decodeSoundList(record) {
+  const r = new PayloadReader(record);
+  const format = r.u8();
+  if (format !== SOUND_LIST_FORMAT) throw new Error(`sound list format ${format} is not one this page knows`);
+  const sounds = [];
+  for (let n = r.u8(); n > 0; n--) {
+    const sound = { chain: r.str(), name: r.str(), flags: r.u8(), schema: r.u16(), values: [] };
+    for (let v = r.u8(); v > 0; v--) sound.values.push({ node: r.u8(), id: r.u8(), value: r.f32() });
+    sounds.push(sound);
   }
-  return out;
+  return sounds;
 }
 
-function presetLine(p) {
-  if (p.status === "empty") return `${String(p.slot).padStart(2)}  (empty)`;
-  return `${String(p.slot).padStart(2)}  ${p.name.padEnd(24)} ${p.key.padEnd(16)} schema ${p.schema}, ` +
-         `${p.values.length} values${p.status === "valid" ? "" : "  INVALID (unknown effect or schema)"}`;
+function encodeSoundList(sounds) {
+  const bytes = [SOUND_LIST_FORMAT, sounds.length];
+  const f32 = new DataView(new ArrayBuffer(4));
+  const str = (text) => { const b = textEncoder.encode(text ?? ""); bytes.push(b.length, ...b); };
+  for (const s of sounds) {
+    str(s.chain); str(s.name);
+    bytes.push(s.flags & 0xFF, s.schema & 0xFF, (s.schema >> 8) & 0xFF, s.values.length);
+    for (const v of s.values) {
+      f32.setFloat32(0, v.value, true);
+      bytes.push(v.node, v.id, f32.getUint8(0), f32.getUint8(1), f32.getUint8(2), f32.getUint8(3));
+    }
+  }
+  return Uint8Array.from(bytes);
 }
 
-$("presetList").onclick = async () => {
-  try { presetOut.textContent = (await getAllPresets()).map(presetLine).join("\n"); }
-  catch (err) { presetOut.textContent = `Failed: ${err.message}`; }
+async function putSoundRecord(record) {
+  const page = 500;
+  for (let start = 0; start < record.length; start += page) {
+    const bytes = record.subarray(start, start + page);
+    const payload = new Uint8Array(4 + bytes.length);
+    payload.set([start & 0xFF, start >> 8, record.length & 0xFF, record.length >> 8]);
+    payload.set(bytes, 4);
+    // The last page waits for the flash write: up to seven sectors
+    await request(T.PUT_SOUNDS, payload, start + page >= record.length ? 5000 : 1000);
+  }
+}
+
+async function readSounds() {
+  const [sounds, effects] = [decodeSoundList(await readSoundRecord()), await listEffects()];
+  return { sounds, effects };
+}
+
+function soundLines({ sounds, effects }) {
+  return sounds.map((s, i) => {
+    const effect = effects.find(e => e.key === s.chain);
+    const name = s.name || (effect ? effect.name : s.chain);
+    const invalid = !effect || (s.values.length > 0 && effect.schema !== s.schema);
+    return `${String(i + 1).padStart(2)}  ${name.padEnd(24)} ${s.chain.padEnd(16)} ${String(s.values.length).padStart(2)} values` +
+           `${s.flags & SOUND_USE_TEMPO ? ", own tempo" : ""}${invalid ? "  INVALID (chain not built, or another schema)" : ""}`;
+  });
+}
+
+$("soundList").onclick = async () => {
+  try { soundOut.textContent = soundLines(await readSounds()).join("\n"); }
+  catch (err) { soundOut.textContent = `Failed: ${err.message}`; }
 };
 
-$("presetBackup").onclick = async () => {
+$("soundBackup").onclick = async () => {
   try {
-    const presets = await getAllPresets();
+    const list = await readSounds();
     const backup = {
-      format: "daisyfx-presets", version: 1,
+      format: "daisyfx-sounds", version: 1,
       firmware: $("fw").textContent, platform: $("platform").textContent,
-      saved: new Date().toISOString(), presets,
+      saved: new Date().toISOString(), sounds: list.sounds,
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `daisyfx-presets-${backup.saved.slice(0, 10)}.json`;
+    a.download = `daisyfx-sounds-${backup.saved.slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
-    presetOut.textContent = presets.map(presetLine).join("\n") + `\n\nSaved ${a.download}`;
-  } catch (err) { presetOut.textContent = `Backup failed: ${err.message}`; }
+    soundOut.textContent = soundLines(list).join("\n") + `\n\nSaved ${a.download}`;
+  } catch (err) { soundOut.textContent = `Backup failed: ${err.message}`; }
 };
 
-$("presetRestore").onchange = async (e) => {
+$("soundRestore").onchange = async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
-  let backup;
+  let record, count;
   try {
-    backup = JSON.parse(await file.text());
-    if (backup.format !== "daisyfx-presets" || backup.version !== 1 || !Array.isArray(backup.presets)) {
-      throw new Error("not a DaisyFX preset backup");
+    const backup = JSON.parse(await file.text());
+    if (backup.format !== "daisyfx-sounds" || backup.version !== 1 || !Array.isArray(backup.sounds)) {
+      throw new Error("not a DaisyFX sound backup");
     }
-  } catch (err) { presetOut.textContent = `${file.name}: ${err.message}`; return; }
+    record = encodeSoundList(backup.sounds);
+    count = backup.sounds.length;
+  } catch (err) { soundOut.textContent = `${file.name}: ${err.message}`; return; }
 
-  const slots = backup.presets.filter(p => Number.isInteger(p.slot) && p.slot >= 1 && p.slot <= PRESET_SLOTS);
-  if (!confirm(`Restore ${slots.length} preset slot(s) from ${file.name}? ` +
-               "Each slot in the file replaces that slot on the pedal.")) return;
-  const lines = [];
-  for (const p of slots) {
-    try {
-      if (p.status === "empty") {
-        await request(T.DELETE_PRESET, Uint8Array.of(p.slot - 1), 3000);
-        lines.push(`${String(p.slot).padStart(2)}  emptied`);
-      } else {
-        const record = encodePresetRecord(p);
-        const payload = new Uint8Array(1 + record.length);
-        payload[0] = p.slot - 1;
-        payload.set(record, 1);
-        await request(T.PUT_PRESET, payload, 3000);
-        lines.push(`${String(p.slot).padStart(2)}  restored ${p.name}`);
-      }
-    } catch (err) {
-      lines.push(`${String(p.slot).padStart(2)}  NOT restored: ${err.message}`);
-    }
-    presetOut.textContent = lines.join("\n");
-  }
+  if (!confirm(`Replace the pedal's sounds with the ${count} in ${file.name}?`)) return;
+  try {
+    await putSoundRecord(record);
+    soundOut.textContent = soundLines(await readSounds()).join("\n") + `\n\nRestored ${file.name}`;
+  } catch (err) { soundOut.textContent = `Restore failed: ${err.message}; the pedal keeps its sounds`; }
 };
 
+$("liveSound").onchange = (e) => liveRequest(T.SELECT_SOUND, Uint8Array.of(Number(e.target.value)));
+$("liveSave").onclick = async () => {
+  // Replies ACK once the list is written, so the state is read after it
+  try { await request(T.SAVE_SOUND, new Uint8Array(0), 5000); addLine("Sound saved", "sys"); }
+  catch (err) { addLine(`SAVE_SOUND: ${err.message}`, "sys"); }
+  queueState(await getState());
+};
 $("liveEffect").onchange = (e) => liveRequest(T.SELECT_EFFECT, Uint8Array.of(Number(e.target.value)));
 $("liveBypass").onchange = (e) => liveRequest(T.SET_BYPASS, Uint8Array.of(e.target.checked ? 1 : 0));
 </script>

@@ -8,6 +8,7 @@
 // not the hardware, so the host tests can run them.
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "core/config/config.h"
@@ -53,6 +54,42 @@ void NameForCopy(const char* base, const std::vector<config::Sound>& sounds, cha
 // config::kMaxSounds; the configuration's last sounds are dropped first.
 std::vector<config::Sound> ConvertPresets(const PresetBank& bank, const std::vector<config::Sound>& defaults,
                                           const std::vector<Effect*>& effects);
+
+// Protocol version 6 (docs/protocol.md#sounds)
+
+// A SOUNDS reply: list version, total, start, count, then the bytes of the
+// list record from start, as many as fit. 0 if start is past the end.
+size_t WriteSoundsPage(const uint8_t* record, size_t size, uint16_t version, uint16_t start,
+                       uint8_t* buf, size_t cap);
+
+// Collects PUT_SOUNDS pages, in order, into a buffer the caller owns. A page
+// starting at 0 begins a new list, discarding one in progress; any other
+// page must continue it, with the same total.
+class SoundListUpload {
+public:
+    enum class Result { Bad, More, Complete };
+
+    SoundListUpload(uint8_t* buffer, size_t capacity) : buffer_(buffer), capacity_(capacity) {}
+
+    // Bad discards the list in progress
+    Result Accept(uint16_t start, uint16_t total, const uint8_t* bytes, size_t count);
+    void Reset() { total_ = received_ = 0; }
+    const uint8_t* Data() const { return buffer_; }
+    size_t Size() const { return received_; }
+
+private:
+    uint8_t* buffer_;
+    size_t capacity_;
+    size_t total_ = 0;
+    size_t received_ = 0;
+};
+
+// Whether an uploaded list can replace the pedal's: it has at least one
+// sound, and every sound whose chain is built with the same schema version
+// fits it (CheckSound()). A sound on a chain this pedal does not build, or
+// saved with another schema version, is kept and shows as invalid, as at
+// startup. Returns the position of the first that does not fit, or -1.
+int FindUnfitSound(const std::vector<config::Sound>& sounds, const std::vector<Effect*>& effects);
 
 } // namespace perspective
 

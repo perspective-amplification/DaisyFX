@@ -86,6 +86,8 @@ protected:
     void ShowSoundTitle();
     // After an edit: whether the values now differ from the saved sound
     void NoteSoundEdited();
+    // After any change to sounds_: GET_SOUNDS readers see a new list version
+    void NoteSoundListChanged() { soundListVersion_++; }
     bool SaveSoundsToFlash();
     void OpenSoundMenu();
     // Leaves the menu; cancel puts a sound being moved back where it was
@@ -130,11 +132,15 @@ protected:
     void ArmKnobPickupFor(const EffectParameter* param);
 
     // Control app: state, change notifications and edits
-    static constexpr size_t kStateSize = 4;
+    static constexpr size_t kStateSize = 5;
     void WriteState(uint8_t* out) const;
     void ServiceAppSync();
     bool HandleSetParameter(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void ReplyState(link::Link& link, uint8_t seq);
+    // Protocol version 6: the sound list
+    void HandleGetSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    void HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    void HandleSaveSound(link::Link& link, uint8_t seq, size_t len);
 
     // Timing of Update() and the audio callback, logged at debug level
     void ResetTiming();
@@ -201,6 +207,9 @@ protected:
     bool soundEdited_ = false;       // Values differ from the saved sound: the title shows *
     bool pendingSoundSave_ = false;  // Write the list from Exec()
     float lastTempoBpm_ = 0.0f;      // The tempo that carries over; 0 until one is known
+    uint16_t soundListVersion_ = 1;  // Changes with the list, so a paged read can tell
+    uint16_t soundReadVersion_ = 0;  // The version encoded for GET_SOUNDS; 0 for none
+    size_t soundReadSize_ = 0;
 
     // The sound menu: holding switch 1 opens it, encoder 2 turns and pushes
     enum class SoundMenuItem { SAVE, SAVE_AS_NEW, NEW_SOUND, MOVE, REVERT, DELETE, COUNT };
