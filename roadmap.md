@@ -202,7 +202,9 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 
 ## Possible musical features
 
-- [ ] Persist selected global settings separately from effect presets; decide desired startup behaviour and write frequency.
+- [x] Persist selected global settings separately from effect presets; decide desired startup behaviour and write frequency. Done ([presets and storage](docs/design/presets-and-storage.md#global-settings)). Decided in December 2026: the settings menu's values only, by stable ID, at `0x7AD000`; written on leaving the menu if any changed; applied at startup by the same code; the pedal still starts on the first sound, engaged, metronome off; not part of configurations.
+- [ ] Start on the last sound used, as an option; it would need a write on each sound change, which passes audio dry, so it would be deferred until the pedal is idle.
+- [ ] Read and set the global settings from the control app (`GET_SETTINGS`, `SET_SETTING`), with the same stable IDs.
 - [ ] Make expression calibration configurable for different pedals.
 - [ ] Consider spillover/crossfades when switching effects, accounting for retained buffers, concurrent DSP cost and preset semantics.
 

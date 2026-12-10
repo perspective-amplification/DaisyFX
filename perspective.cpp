@@ -11,6 +11,7 @@
 #include "effects/tempoeffect.h"
 #include "sounds.h"
 #include "configlimits.h"
+#include "globalsettings.h"
 #include "effects/innerparameters.h"
 #include "core/chain/chain.h"
 #include "core/link/log.h"
@@ -81,6 +82,10 @@ Perspective::Perspective()
     cabVol->BindPotentiometer(KNOB_5_IDX, PotCurve::LIN);
     settingsParameters_.push_back(cabVol);
 #endif
+
+    // Stable IDs, saved with the values: the kSettingsParam indices. Never
+    // renumber one; a new setting takes the next.
+    for (size_t i = 0; i < settingsParameters_.size(); i++) settingsParameters_[i]->SetId(static_cast<uint8_t>(i));
 }
 
 Perspective::~Perspective() {
@@ -102,6 +107,7 @@ void Perspective::Init() {
     LoadEffects(); // Load effects before registering listeners so we can populate effect selection menu
 
     LoadSounds();
+    LoadSettings();  // After the tuner and cab sim are built, before the first sound
     SelectSound(0);
 
     // Effect messages from the control app, handled in Exec() via ServiceLink()
@@ -1476,6 +1482,9 @@ void Perspective::EnterSettingsMode() {
             bypassType_ == BypassType::TRUE_BYPASS ? 1.0f : 0.0f);
     }
 
+    settingsAtEntry_.clear();
+    for (EffectParameter* param : settingsParameters_) settingsAtEntry_.push_back(param->GetValue());
+
     hardware.ClearDisplay();
     hardware.SetParameterDisplay(0, "Settings", "");
     // Show all settings parameters
@@ -1488,7 +1497,13 @@ void Perspective::EnterSettingsMode() {
 }
 
 void Perspective::ExitSettingsMode() {
-    // On exit, propagate settings parameter values to global state
+    ApplySettings();
+    SaveSettings();
+    mode_ = PerspectiveMode::PLAY;
+    ShowSound();
+}
+
+void Perspective::ApplySettings() {
     // Tuning reference
     if (settingsParameters_.size() > kSettingsParamTuningReference) {
         float ref = settingsParameters_[kSettingsParamTuningReference]->GetValue();
@@ -1524,8 +1539,42 @@ void Perspective::ExitSettingsMode() {
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     ApplyCabSettings();
 #endif
-    mode_ = PerspectiveMode::PLAY;
-    ShowSound();
+}
+
+void Perspective::LoadSettings() {
+    static_assert(kSettingsStoreOffset >= 0x780000, "inside the reserved area");
+    static_assert(kSettingsStoreOffset + storage::SlotStore::RegionSize(1, 1) == kConfigStoreOffset,
+                  "just below the configuration");
+    static uint8_t record[storage::SlotStore::kMaxPayload];  // A sector: not on the stack
+    size_t len = 0;
+    storage::SlotStore::Status status = settingsStore_.Load(0, record, len);
+    if (status == storage::SlotStore::Status::Present) {
+        if (settings::Apply(record, len, settingsParameters_)) {
+            logging::Info("Settings: loaded");
+        } else {
+            logging::Warn("Settings: the stored record is not one this firmware reads; using the defaults");
+        }
+    }
+    ApplySettings();  // The defaults if none are stored, as before
+}
+
+void Perspective::SaveSettings() {
+    bool changed = settingsAtEntry_.size() != settingsParameters_.size();
+    for (size_t i = 0; !changed && i < settingsParameters_.size(); i++) {
+        changed = settingsParameters_[i]->GetValue() != settingsAtEntry_[i];
+    }
+    if (!changed) return;
+    static uint8_t record[storage::SlotStore::kMaxPayload];  // A sector: not on the stack
+    size_t len = settings::Encode(settingsParameters_, record, sizeof(record));
+    // As a sound save: the effect passes audio through dry during the write
+    switchingEffect_ = true;
+    bool saved = len > 0 && settingsStore_.Save(0, record, len);
+    switchingEffect_ = false;
+    if (saved) {
+        logging::Info("Settings: saved");
+    } else {
+        logging::Error("Settings: saving failed; they apply until the pedal restarts");
+    }
 }
 
 #if defined(PERSPECTIVE_PLATFORM_AMP)
