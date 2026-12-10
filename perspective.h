@@ -18,6 +18,7 @@
 #include "core/storage/qspiflash.h"
 #include "pedal/pedalstore.h"
 #include "pedal/pedalsettings.h"
+#include "pedal/effectbuilder.h"
 #include "effects/effectcost.h"
 #include "core/config/config.h"
 #include "globalsettings.h"
@@ -161,33 +162,8 @@ protected:
     void ResetTiming();
     // Logs how long a switch passed audio through dry, from its start tick
     void LogSwitchTiming(const char* what, uint32_t startTick);
-    // Times each effect on blocks of silence at startup, before audio starts
-    void MeasureEffectCosts();
-    // Times one effect: the longest block at its values, then with every
-    // parameter at its maximum, leaving its values as they were
-    void MeasureCost(Effect* effect, EffectCost& cost);
-    // Builds one of each primitive in turn, before the configuration, and
-    // measures what it costs (protocol version 8: GET_COSTS)
-    void MeasurePrimitiveCosts();
-    // A block's length in timer ticks; 0 before the sample rate is known
-    float BlockTicks();
-    // Drops an effect that would take too much of a block; warns of one near it
-    void ApplyCpuLimits();
-    // Logs sounds the built effects cannot apply
-    void CheckSounds();
-    // Decodes a configuration record, which must outlive the effects, and
-    // builds it into effects_. Strict: refuses one that does not fit
-    // (ConfigurationFits()) and, if any chain is left out for heap or CPU,
-    // deletes what it built; false either way. Otherwise builds what it can.
-    bool BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict);
-    // Deletes every effect, releasing its buffers
-    void ClearEffects();
-    // Logs what each effect costs, a line at a time, once the log level is Debug
-    void LogEffectCosts();
-
     Hardware hardware;
     Effect* currentEffect_ = nullptr;
-    std::vector<Effect*> effects_;
     size_t currentEffectIndex_ = 0;
 
     // Storage (docs/design/presets-and-storage.md): the configuration, the
@@ -198,6 +174,9 @@ protected:
     // The settings, their menu and when they are written
     PedalSettings settings_{hardware, store_};
     volatile float audioPeak_ = 0.0f;  // Loudest sample since the foreground last read it
+    // The configuration's effects and what they cost; the builder owns them
+    EffectBuilder builder_{hardware, store_};
+    std::vector<Effect*>& effects_ = builder_.Effects();
 
     // Metronome mode (0 = Bass, 1 = Snare, 2 = High, 3 = Click)
     int metronomeMode_ = 0;
@@ -276,34 +255,12 @@ protected:
     volatile uint32_t callbackMaxTicks_ = 0;
     volatile uint32_t blockSize_ = 0;
 
-    // The configuration the effects were built from: the stored one, or the
-    // built-in default (configs/default.json). Its chain entries point into
-    // that record.
-    config::Configuration configuration_;
-
-    // Which configuration is running, as GET_CONFIGURATION reports it
-    enum class ConfigSource : uint8_t {
-        BuiltIn = 0,                // None is stored
-        Stored = 1,
-        BuiltInAfterRefusal = 2,    // The stored copies could not be built
-        PreviousAfterRefusal = 3,   // The newest stored copy could not be built
-    };
-    ConfigSource configSource_ = ConfigSource::BuiltIn;
     uint16_t configReadVersion_ = 0;  // The sound list version GET_CONFIGURATION encoded; 0 for none
     size_t configReadSize_ = 0;
     // After PUT_CONFIGURATION: restart once the reply has gone
     bool restartPending_ = false;
     uint32_t restartRequestedMs_ = 0;
     static constexpr uint32_t kRestartDelayMs = 500;
-
-    // What each effect in effects_ costs, in the same order, measured at startup
-    std::vector<EffectCost> effectCosts_;
-    // What one of each primitive costs, in PrimitiveKey() order, and how
-    // many the running configuration uses
-    std::vector<EffectCost> primitiveCosts_;
-    std::vector<uint8_t> primitiveUses_;
-    size_t costLogLine_ = 0;  // Next line LogEffectCosts() writes; 0 is the summary
-    uint32_t costLogLastMs_ = 0;
 };
 
 } // namespace perspective

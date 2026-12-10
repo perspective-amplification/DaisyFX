@@ -9,7 +9,7 @@
 namespace perspective {
 
 // Bytes of external RAM claimed by effect instances from their pools, so
-// startup can report what each effect costs (Perspective::LoadEffects())
+// startup can report what each effect costs (EffectBuilder, pedal/effectbuilder.h)
 inline size_t& ExternalBytesClaimed() {
     static size_t bytes = 0;
     return bytes;

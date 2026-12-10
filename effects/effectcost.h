@@ -9,7 +9,7 @@ namespace perspective {
 
 // What an effect instance costs: heap and external RAM claimed while it was
 // built and initialised, and the longest block it took to process
-// (Perspective::MeasureEffectCosts())
+// (EffectBuilder, pedal/effectbuilder.h)
 struct EffectCost {
     uint32_t heapBytes     = 0;
     uint32_t externalBytes = 0;

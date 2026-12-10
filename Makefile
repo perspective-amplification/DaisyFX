@@ -3,7 +3,7 @@ TARGET = Perspective
 APP_TYPE = BOOT_SRAM
 
 # Sources
-CPP_SOURCES = application.cpp hardware.cpp ui/knob.cpp ui/switch.cpp ui/encoder.cpp ui/uieventhandler.cpp ui/ui.cpp perspective.cpp sounds.cpp configlimits.cpp globalsettings.cpp pedal/pedalstore.cpp pedal/pedalsettings.cpp
+CPP_SOURCES = application.cpp hardware.cpp ui/knob.cpp ui/switch.cpp ui/encoder.cpp ui/uieventhandler.cpp ui/ui.cpp perspective.cpp sounds.cpp configlimits.cpp globalsettings.cpp pedal/pedalstore.cpp pedal/pedalsettings.cpp pedal/effectbuilder.cpp
 CPP_SOURCES += effects/effect.cpp effects/tempoeffect.cpp effects/compoundeffect.cpp
 CPP_SOURCES += parameters/effectparameter.cpp parameters/valueparameter.cpp parameters/enumparameter.cpp parameters/timeparameter.cpp parameters/integerparameter.cpp
 CPP_SOURCES += effects/choruseffect.cpp effects/delayeffect.cpp effects/moddelayeffect.cpp effects/flangereffect.cpp effects/reverbeffect.cpp effects/waheffect.cpp
