@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/config/config.h"
+
 namespace perspective {
 
 class Effect;
@@ -82,6 +84,11 @@ enum class PresetCheck {
 // schema version, as when loading.
 PresetCheck CheckPreset(const PresetData& preset, const std::vector<Effect*>& effects,
                         int* effectIndex = nullptr, bool checkValues = true);
+
+// Checks a configuration's sound against the effects built from it, as
+// CheckPreset() does a preset. A sound with no values matches any schema
+// version.
+PresetCheck CheckSound(const config::Sound& sound, const std::vector<Effect*>& effects);
 
 class PresetBank {
 public:

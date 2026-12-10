@@ -17,7 +17,7 @@ Perspective runs on Daisy Seed using libDaisy, DaisySP (including LGPL component
 
 ## Startup
 
-`Perspective` construction creates global settings parameters and assigns the global callback bridge `g_perspective`. `Init()` initializes hardware, populates and initializes the factory effect vector, creates the separate tuner and optional amp cab simulator, installs effect display callbacks and selects effect zero. It then loads flash presets (or seeds defaults), registers UI listeners and starts audio.
+`Perspective` construction creates global settings parameters and assigns the global callback bridge `g_perspective`. `Init()` initializes hardware, builds and initializes the effect vector from the built-in configuration ([configurations](configurations.md)), measures and checks each effect's cost, creates the separate tuner and optional amp cab simulator, installs effect display callbacks and selects effect zero. It then loads flash presets (or seeds defaults), registers UI listeners and starts audio.
 
 `Hardware::Init()` initializes Daisy Seed with boost enabled, the control link (USB serial and logging), graphics and controls, then waits one second. ADC starts during control initialization. The application does not explicitly set sample rate or block size: the vendored Daisy Seed configuration supplies 48 kHz and 48 samples per block (a nominal 1 ms audio callback interval).
 

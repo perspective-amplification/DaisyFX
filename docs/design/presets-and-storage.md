@@ -49,7 +49,7 @@ The format 2 sector is left as it was, so firmware v0.3.0 or earlier flashed bac
 
 ## Compatibility rules
 
-- Saved effect identity is the type key. Registration order in `PopulateEffects()` can change freely; changing a key orphans its presets.
+- Saved effect identity is the type key. The order of chains in the configuration can change freely; changing a key orphans its presets.
 - Parameter identity is the ID given to `AddParameter()`. Order does not matter. A new parameter needs a new ID, and older presets give it its default. Reusing or renumbering an ID silently reinterprets values.
 - Enum option ordering is persisted through the stored option index. Reordering options, or changing an existing parameter's meaning or range, needs a bump of that effect's schema version (`SetSchemaVersion()`), which invalidates its saved presets.
 - A preset whose effect key or schema version does not match shows as invalid and mutes like an empty slot. It is kept, and a backup includes it.

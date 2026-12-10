@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Oliver Gardiner
 """Converts the factory chains in chains/*.json into chain records
-(docs/design/chains.md) and writes them to effects/factorychains.h.
+(docs/design/chains.md) and writes them to effects/factorychains.h, and the
+built-in configuration configs/default.json into a configuration record
+(docs/design/configurations.md) in effects/defaultconfiguration.h.
 
-    python tools/chains/chainc.py          # write the header
-    python tools/chains/chainc.py --check  # fail if the header is out of date
+    python tools/chains/chainc.py          # write the headers
+    python tools/chains/chainc.py --check  # fail if a header is out of date
 
 The record layout here must match core/chain/chain.cpp; the host tests
 (tests/host/chaintests.cpp) decode every record, encode it again and
@@ -40,6 +42,24 @@ JSON format, one chain per file:
 }
 
 "note" fields are free text for readers and are ignored.
+
+Configuration format (configs/default.json; core/config/config.cpp reads
+the record):
+
+{
+  "name": "Default",
+  "chains": [
+    {"effect": "delay"},           # a single effect, by type key
+    {"chain": "sandman"},          # a factory chain, chains/sandman.json
+    {"chain": {...}}               # a chain written out, as above
+  ],
+  "sounds": [{
+    "chain": "sandman", "name": "Solo",       # name optional: the chain's
+    "useTempo": false,                        # apply its saved tempo
+    "schema": 2,                              # the chain's, needed with values for an effect
+    "values": [{"id": 2, "value": -24, "node": 0}]
+  }]
+}
 """
 
 import argparse
@@ -52,6 +72,10 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHAINS = ROOT / "chains"
 HEADER = ROOT / "effects" / "factorychains.h"
+CONFIG = ROOT / "configs" / "default.json"
+CONFIG_HEADER = ROOT / "effects" / "defaultconfiguration.h"
+CONFIG_FORMAT, MAX_CHAINS, MAX_SOUNDS, MAX_VALUES = 1, 48, 64, 64
+SOUND_USE_TEMPO = 1
 
 FORMAT = 1
 KEY_LEN, NAME_LEN, OPTION_LEN = 16, 24, 16
@@ -169,15 +193,25 @@ def number(path, obj, field, where, default=None):
     return v
 
 
-def convert(path):
+def load(path):
     try:
-        chain = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         fail(path, f"not valid JSON: {e}")
+
+
+def convert(path, chain=None):
+    """Returns (key, record, schema) for the chain in path, or for chain, a
+    chain written out inside the configuration in path."""
+    inline = chain is not None
+    if not inline:
+        chain = load(path)
+    if not isinstance(chain, dict):
+        fail(path, "a chain is a JSON object")
     check_keys(path, chain, ("key", "name", "schema", "envelope", "pulse", "tempo", "tree",
                              "fixed", "controls", "note"), "chain")
     key = text(path, chain.get("key"), KEY_LEN, "key", key=True)
-    if path.stem != key:
+    if not inline and path.stem != key:
         fail(path, f"the file is named for its key: {key}.json")
     name = text(path, chain.get("name"), NAME_LEN, "name")
     schema = chain.get("schema", 1)
@@ -359,7 +393,111 @@ def convert(path):
         w.f32(offset)
         w.u8(cond)
         w.u8(option)
-    return key, bytes(w.b)
+    return key, bytes(w.b), schema
+
+
+def convert_config(path, factory):
+    """Returns the configuration record for path. factory maps a factory
+    chain's key to (record, schema)."""
+    cfg = load(path)
+    check_keys(path, cfg, ("name", "chains", "sounds", "note"), "configuration")
+    w = Writer()
+    w.u8(CONFIG_FORMAT)
+    w.s(text(path, cfg.get("name"), NAME_LEN, "name"))
+
+    chains = cfg.get("chains", [])
+    if not isinstance(chains, list) or len(chains) > MAX_CHAINS:
+        fail(path, f"chains: a list of at most {MAX_CHAINS}")
+    schemas = {}  # key -> schema, None for an effect (not known here)
+    w.u8(len(chains))
+    for i, entry in enumerate(chains):
+        where = f"chains[{i}]"
+        if not isinstance(entry, dict):
+            fail(path, f"{where}: not an object")
+        check_keys(path, entry, ("effect", "chain", "note"), where)
+        if ("effect" in entry) == ("chain" in entry):
+            fail(path, f"{where}: one of effect or chain")
+        if "effect" in entry:
+            key = text(path, entry["effect"], KEY_LEN, f"{where}.effect", key=True)
+            record, schema = None, None
+        elif isinstance(entry["chain"], str):
+            key = text(path, entry["chain"], KEY_LEN, f"{where}.chain", key=True)
+            if key not in factory:
+                fail(path, f"{where}: no factory chain {key} (chains/{key}.json)")
+            record, schema = factory[key]
+        else:
+            key, record, schema = convert(path, entry["chain"])
+        if key in schemas:
+            fail(path, f"{where}: a second chain with key {key}")
+        schemas[key] = schema
+        w.u8(0 if record is None else 1)
+        w.s(key)
+        if record is not None:
+            if len(record) > 0xFFFF:
+                fail(path, f"{where}: the chain record is too long")
+            w.u16(len(record))
+            w.b += record
+
+    sounds = cfg.get("sounds", [])
+    if not isinstance(sounds, list) or len(sounds) > MAX_SOUNDS:
+        fail(path, f"sounds: a list of at most {MAX_SOUNDS}")
+    w.u8(len(sounds))
+    for i, sound in enumerate(sounds):
+        where = f"sounds[{i}]"
+        if not isinstance(sound, dict):
+            fail(path, f"{where}: not an object")
+        check_keys(path, sound, ("chain", "name", "useTempo", "schema", "values", "note"), where)
+        key = text(path, sound.get("chain"), KEY_LEN, f"{where}.chain", key=True)
+        if key not in schemas:
+            fail(path, f"{where}: no chain {key} in this configuration")
+        values = sound.get("values", [])
+        if not isinstance(values, list) or len(values) > MAX_VALUES:
+            fail(path, f"{where}.values: a list of at most {MAX_VALUES}")
+        schema = sound.get("schema", schemas[key])
+        if values and schema is None:
+            fail(path, f"{where}: schema is needed with values for an effect")
+        if schema is not None and (not isinstance(schema, int) or not 1 <= schema <= 0xFFFF):
+            fail(path, f"{where}.schema: 1-65535")
+        w.s(key)
+        w.s(text(path, sound.get("name", ""), NAME_LEN, f"{where}.name", allow_empty=True))
+        w.u8(SOUND_USE_TEMPO if sound.get("useTempo", False) else 0)
+        w.u16(schema if values else 0)
+        w.u8(len(values))
+        seen = set()
+        for j, v in enumerate(values):
+            vwhere = f"{where}.values[{j}]"
+            check_keys(path, v, ("node", "id", "value", "note"), vwhere)
+            node, pid = int(v.get("node", 0)), int(number(path, v, "id", vwhere))
+            if (node, pid) in seen:
+                fail(path, f"{vwhere}: ({node}, {pid}) repeated")
+            seen.add((node, pid))
+            w.u8(node)
+            w.u8(pid)
+            w.f32(number(path, v, "value", vwhere))
+    return bytes(w.b)
+
+
+def render_config(data):
+    out = [
+        "// SPDX-License-Identifier: GPL-3.0-or-later",
+        "// Copyright (c) 2026 Oliver Gardiner",
+        "//",
+        "// Generated by tools/chains/chainc.py from configs/default.json. Do not",
+        "// edit: change the JSON and run python tools/chains/chainc.py.",
+        "#ifndef PERSPECTIVE_DEFAULTCONFIGURATION_H",
+        "#define PERSPECTIVE_DEFAULTCONFIGURATION_H",
+        "",
+        "#include <cstdint>",
+        "",
+        "namespace perspective {",
+        "",
+        "// The built-in configuration record (core/config/config.h)",
+        "inline constexpr uint8_t kDefaultConfiguration[] = {",
+    ]
+    for i in range(0, len(data), 16):
+        out.append("    " + ", ".join(f"0x{b:02X}" for b in data[i:i + 16]) + ",")
+    out += ["};", "", "} // namespace perspective", "", "#endif // PERSPECTIVE_DEFAULTCONFIGURATION_H", ""]
+    return "\n".join(out)
 
 
 def identifier(key):
@@ -389,14 +527,14 @@ def render(records):
         "};",
         "",
     ]
-    for key, data in records:
+    for key, data, _ in records:
         out.append(f"inline constexpr uint8_t {identifier(key)}[] = {{")
         for i in range(0, len(data), 16):
             out.append("    " + ", ".join(f"0x{b:02X}" for b in data[i:i + 16]) + ",")
         out.append("};")
         out.append("")
     out.append("inline constexpr Record kAll[] = {")
-    for key, _ in records:
+    for key, _, _ in records:
         out.append(f'    {{"{key}", {identifier(key)}, sizeof({identifier(key)})}},')
     out += ["};", "", "} // namespace factory_chains", "} // namespace perspective", "",
             "#endif // PERSPECTIVE_FACTORYCHAINS_H", ""]
@@ -409,20 +547,24 @@ def main():
     args = parser.parse_args()
     try:
         records = [convert(p) for p in sorted(CHAINS.glob("*.json"))]
+        config = convert_config(CONFIG, {k: (d, s) for k, d, s in records})
     except ChainError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    header = render(records)
-    current = HEADER.read_text(encoding="utf-8") if HEADER.exists() else None
+    outputs = [(HEADER, render(records)), (CONFIG_HEADER, render_config(config))]
     if args.check:
-        if current != header:
-            print(f"{HEADER.relative_to(ROOT)} is out of date: run python tools/chains/chainc.py", file=sys.stderr)
+        stale = [p for p, text_ in outputs if not p.exists() or p.read_text(encoding="utf-8") != text_]
+        for p in stale:
+            print(f"{p.relative_to(ROOT)} is out of date: run python tools/chains/chainc.py", file=sys.stderr)
+        if stale:
             return 1
-        print(f"{len(records)} chain(s), header up to date")
+        print(f"{len(records)} chain(s) and the default configuration, headers up to date")
         return 0
-    if current != header:
-        HEADER.write_text(header, encoding="utf-8", newline="\n")
-    print(f"{len(records)} chain(s): {', '.join(k for k, _ in records)}")
+    for p, text_ in outputs:
+        if not p.exists() or p.read_text(encoding="utf-8") != text_:
+            p.write_text(text_, encoding="utf-8", newline="\n")
+    print(f"{len(records)} chain(s): {', '.join(k for k, _, _ in records)}; "
+          f"default configuration {len(config)} bytes")
     return 0
 
 

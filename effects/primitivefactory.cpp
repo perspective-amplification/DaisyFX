@@ -78,15 +78,18 @@ Effect* CreatePrimitiveEffect(const char* key) {
     return nullptr;
 }
 
+ChainEffect* CreateChain(const uint8_t* data, size_t size) {
+    chain::Spec spec;
+    if (chain::Decode(data, size, spec) != chain::Error::None) return nullptr;
+    ChainEffect* chain = new ChainEffect(spec, CreatePrimitiveEffect);
+    chain->SetRecord(data, size);
+    return chain;
+}
+
 ChainEffect* CreateFactoryChain(const char* key) {
     if (!key) return nullptr;
     for (const factory_chains::Record& r : factory_chains::kAll) {
-        if (std::strcmp(r.key, key) != 0) continue;
-        chain::Spec spec;
-        if (chain::Decode(r.data, r.size, spec) != chain::Error::None) return nullptr;
-        ChainEffect* chain = new ChainEffect(spec, CreatePrimitiveEffect);
-        chain->SetRecord(r.data, r.size);
-        return chain;
+        if (std::strcmp(r.key, key) == 0) return CreateChain(r.data, r.size);
     }
     return nullptr;
 }

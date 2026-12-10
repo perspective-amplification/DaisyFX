@@ -117,7 +117,7 @@ A pedal holds one configuration: its chains, and an ordered list of sounds. A so
 
 - [ ] Drag and drop editor that works with mouse and touch (DaisyControl).
 - [ ] Sounds on the pedal (see below), replacing effect mode, preset mode and the 16 preset slots. Presets saved today are converted to sounds once.
-- [ ] A built-in default configuration: today's single effects and the five factory chains, each with one sound at its defaults, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository.
+- [x] A built-in default configuration: today's single effects and the five factory chains, each with one sound at its defaults, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository. Done ([configurations](docs/design/configurations.md)): the pedal builds its effect list from it. Decided in December 2026: a single effect is a bare primitive by type key, not a one-effect chain; the default keeps today's full list; up to 64 sounds; the repository's file refers to factory chains by key, DaisyControl's files write chains out.
 - [ ] Upload a configuration in pages into a second copy in flash, check it, then switch to it and restart once. An interrupted or refused upload leaves the previous configuration working. The reserved area has 380 KiB free below the presets.
 - [ ] Download the current configuration, with its sounds, so changes made on the pedal can be kept in a file.
 - [ ] Allow the same effect more than once in a chain, with at least 3 delays.
@@ -152,7 +152,7 @@ Every effect of every chain is built at startup, so the heap and external RAM mu
 - [ ] Maximum instances per effect type, reported to the app. Today each instance has its own buffers: up to 32 delays, 4 reverbs, 4 12-strings, 4 slapbacks and 2 mod delays.
 - [ ] External RAM and heap bytes per instance, tracked separately. Check heap headroom (the linker script suggests 256 KB; each chorus holds about 64 KB). Logged as `Cost:` lines at Debug, and measured on stereo hardware ([audio and effects](docs/design/audio-and-effects.md)): the heap is nearly full, 244 of 256 KB, with 66 KB in the chorus, 33 KB in the 12-string and 17 KB in the flanger. Their buffers have moved to external RAM, freeing 160 KB (171 KB now free), and no more effects are built once less than 32 KB of heap is free.
 - [ ] CPU cost per effect at its most demanding settings, measured for both builds. Timed at startup on silence, at defaults and with every parameter at its maximum, and logged with the `Cost:` lines. Measured on stereo hardware: Mysterious 59% of a block, the phaser at maximum 31%, everything else under 30%. Not yet measured on the amp build.
-- [ ] Starting thresholds, to be tuned on hardware: warn at 70% CPU, refuse at 85%.
+- [ ] Starting thresholds, to be tuned on hardware: warn at 70% CPU, refuse at 85%. Applied at startup to each chain's measured time; not yet tuned.
 
 ##### Controls
 
