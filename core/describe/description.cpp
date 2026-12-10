@@ -133,7 +133,9 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
     ParameterKind kind = p->GetKind();
 
     uint8_t flags = 0;
-    if (nodeIndex != 0) flags |= kParamDerived;
+    // Inside a chain, only what the chain sets is derived; the rest the app
+    // can edit and sounds save (effects/innerparameters.h)
+    if (nodeIndex != 0 && !p->IsInnerEditable()) flags |= kParamDerived;
     if (p->IsMacroPrimary() && p->GetMacroRole() != MacroRole::NONE) flags |= kParamPrimary;
     if (kind == ParameterKind::ENUM && static_cast<EnumParameter*>(p)->GetWrap()) flags |= kParamWrap;
     if (p->IsReversed()) flags |= kParamReversed;

@@ -11,6 +11,7 @@
 #include "effects/tempoeffect.h"
 #include "sounds.h"
 #include "configlimits.h"
+#include "effects/innerparameters.h"
 #include "core/chain/chain.h"
 #include "core/link/log.h"
 #include "core/link/pages.h"
@@ -269,8 +270,10 @@ bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_
     if (!param || param->IsInternal() || !std::isfinite(value)) {
         return link.SendError(link::ErrorCode::BadPayload, type, seq);
     }
-    // A child's parameters are set by its compound, which would overwrite an edit
-    if (payload[1] != 0) {
+    // Inside a chain, what the chain sets (a fixed value, a mapping, tap
+    // tempo) would overwrite an edit or be overwritten by the chain
+    const bool inner = payload[1] != 0;
+    if (inner && !IsEditableInner(param)) {
         return link.SendError(link::ErrorCode::NotSupported, type, seq);
     }
 
@@ -285,8 +288,15 @@ bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_
             param->SetValue(value);
             break;
     }
-    OnParameterEdited(param);
-    ArmKnobPickupFor(param);
+    if (inner) {
+        // Not on the pedal's display or knobs: its own row and knob binding
+        // are the inner effect's, not the chain's
+        UpdateCurrentEffect();
+        NoteSoundEdited();
+    } else {
+        OnParameterEdited(param);
+        ArmKnobPickupFor(param);
+    }
     valueTracker_.Note(param);
 
     // Reply with the value applied, after clamping and rounding
@@ -294,7 +304,7 @@ bool Perspective::HandleSetParameter(link::Link& link, uint8_t seq, const uint8_
     float applied = param->GetValue();
     reply[0] = payload[0];
     reply[1] = 1;
-    reply[2] = 0;
+    reply[2] = payload[1];
     reply[3] = param->GetId();
     std::memcpy(reply + 4, &applied, sizeof(applied));
     return link.Send(link::MessageType::ValuesChanged, seq, reply, sizeof(reply));

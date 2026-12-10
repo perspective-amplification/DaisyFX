@@ -88,6 +88,14 @@ Factory chains are written as JSON in `chains/`, one file per chain named for it
 
 `ChainEffect` keeps only the record's header after `Init()`; the controls, fixed values and mappings live on as parameters and resolved pointers.
 
+## Inner parameters
+
+The parameters of the effects inside a chain (nodes 1 and later) are its inner parameters. Those the chain sets are its own: targets of fixed values and of mappings, conditional ones included, and each tempo effect's tempo, which tap tempo sets. `ChainEffect::Resolve()` marks every other inner parameter editable (`EffectParameter::SetInnerEditable()`; blocks' settings are internal and never editable). Editable ones keep their effect's defaults unless a sound sets them; the control app edits them with `SET_PARAMETER`, sounds save them where changed, and the pedal's knobs and display do not show them (protocol version 9, `effects/innerparameters.h`). A compound that is not a chain marks none, as it sets its children itself.
+
+The factory chains map nearly everything: only the delays' Ratio (Parallel Delay, Streets' first delay, Fly and Mysterious) and Streets' second delay's Time, unused in its tempo mode, are editable. Chains written in DaisyControl can leave more to sounds.
+
+Sounds address inner parameters by node number. An edit to a chain that renumbers its nodes must bump its schema version, which invalidates its sounds, or the app must rewrite the sounds' node numbers; otherwise saved values land on another effect. Changing a fixed value or a mapping is an edit to the chain, uploaded with the configuration. Not yet: a chain giving an editable inner parameter a starting value other than its effect's default; a fixed value sets one but locks it.
+
 ## Presets
 
 Converted chains keep their compound's key, control IDs and ranges, so their presets load unchanged. Parameters that change meaning are converted when an older preset loads, instead of bumping the schema version and losing the preset:

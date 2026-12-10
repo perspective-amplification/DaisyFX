@@ -2,6 +2,7 @@
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "preset.h"
 #include "effects/effect.h"
+#include "effects/innerparameters.h"
 #include "parameters/effectparameter.h"
 #include <cmath>
 #include <cstring>
@@ -20,6 +21,13 @@ void perspective::ApplyPresetValues(const PresetData& preset, Effect* effect) {
         EffectParameter* p = effect->FindParameterById(preset.params[i].id);
         if (p && !p->IsInternal()) p->SetValue(preset.params[i].value);
     }
+    // A chain's editable inner parameters: saved or default, so what one
+    // sound set does not carry into the next
+    ForEachInnerParameter(effect, [&](uint8_t node, EffectParameter* p) {
+        float value = p->GetDefault();
+        FindPresetValue(preset, node, p->GetId(), value);
+        p->SetValue(value);
+    });
     effect->OnPresetApplied(preset);
 }
 
@@ -135,9 +143,9 @@ PresetCheck perspective::CheckPreset(const PresetData& preset, const std::vector
         if (preset.paramCount > PRESET_MAX_PARAMS) return PresetCheck::BadValue;
         for (size_t i = 0; i < preset.paramCount; i++) {
             const PresetParamData& v = preset.params[i];
-            if (v.node != 0) return PresetCheck::BadValue;
-            EffectParameter* p = effect->FindParameterById(v.id);
+            EffectParameter* p = v.node == 0 ? effect->FindParameterById(v.id) : FindInnerParameter(effect, v.node, v.id);
             if (!p || p->IsInternal() || !std::isfinite(v.value)) return PresetCheck::BadValue;
+            if (v.node != 0 && !IsEditableInner(p)) return PresetCheck::BadValue;  // The chain sets it
             if (v.value < p->GetMin() || v.value > p->GetMax()) return PresetCheck::BadValue;
             ParameterKind kind = p->GetKind();
             if ((kind == ParameterKind::ENUM || kind == ParameterKind::INTEGER) &&

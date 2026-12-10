@@ -183,6 +183,13 @@ EffectParameter* ChainEffect::FindTarget(uint8_t node, uint8_t id) const {
 
 bool ChainEffect::Resolve() {
     char message[40];
+    // Every inner parameter is editable but those the chain sets, below
+    for (size_t n = 1; n < nodes_.size(); n++) {
+        for (size_t i = 0; i < nodes_[n]->GetParameterCount(); i++) {
+            EffectParameter* p = nodes_[n]->GetParameter(i);
+            if (p) p->SetInnerEditable(!p->IsInternal());
+        }
+    }
     for (const chain::Fixed& f : spec_.fixed) {
         EffectParameter* target = FindTarget(f.node, f.id);
         if (!target) {
@@ -191,6 +198,7 @@ bool ChainEffect::Resolve() {
             return false;
         }
         target->SetValue(f.value);
+        target->SetInnerEditable(false);  // The chain's; not saved in sounds or set by the app
     }
     for (const chain::Mapping& m : spec_.mappings) {
         ResolvedMapping r{};
@@ -206,7 +214,13 @@ bool ChainEffect::Resolve() {
             Fail(message);
             return false;
         }
+        r.target->SetInnerEditable(false);  // Even if conditional: the chain sets it in some modes
         mappings_.push_back(r);
+    }
+    // Tap tempo sets every tempo effect's tempo; the tempo carries over
+    // between sounds rather than being saved in them
+    for (size_t n = 1; n < nodes_.size(); n++) {
+        if (EffectParameter* tempo = nodes_[n]->GetTempoParameter()) tempo->SetInnerEditable(false);
     }
     return true;
 }

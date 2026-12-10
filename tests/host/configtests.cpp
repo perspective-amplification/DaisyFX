@@ -24,6 +24,7 @@
 #include "effects/instancepool.h"
 #include "effects/primitivefactory.h"
 #include "effects/blockeffect.h"
+#include "effects/innerparameters.h"
 #include "core/chain/chain.h"
 #include <algorithm>
 #include "configlimits.h"
@@ -669,6 +670,170 @@ void TestThreeDelays() {
     CHECK(ExternalBytesClaimed() == before);
 }
 
+// A chain's inner parameters (protocol version 9): those the chain sets are
+// not editable; the others are saved in sounds where changed, applied with
+// every sound, and checked when a list arrives
+void TestInnerParameters() {
+    config::Configuration c;
+    config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c);
+    std::vector<Effect*> effects;
+    PopulateEffects(&effects, 48000.0f, c, nullptr);
+
+    // Every factory chain: fixed and mapped targets and tempo parameters are
+    // not editable, nor are blocks' settings
+    static chain::Spec spec;
+    size_t editableTotal = 0;
+    for (size_t i = 0; i < c.chains.size(); i++) {
+        const config::ChainEntry& entry = c.chains[i];
+        Effect* effect = effects[i];
+        size_t editable = 0;
+        ForEachInnerParameter(effect, [&](uint8_t node, EffectParameter* p) {
+            CHECK(node > 0 && !p->IsInternal());
+            CHECK(FindInnerParameter(effect, node, p->GetId()) == p);
+            editable++;
+        });
+        if (entry.kind == config::ChainKind::Effect) {
+            CHECK(editable == 0);  // A single effect has no inner parameters
+            continue;
+        }
+        CHECK(chain::Decode(entry.record, entry.recordSize, spec) == chain::Error::None);
+        for (const chain::Fixed& f : spec.fixed) {
+            if (f.node != 0) CHECK(!IsEditableInner(FindInnerParameter(effect, f.node, f.id)));
+        }
+        for (const chain::Mapping& m : spec.mappings) {
+            if (m.node != 0) CHECK(!IsEditableInner(FindInnerParameter(effect, m.node, m.id)));
+        }
+        auto* chainEffect = static_cast<ChainEffect*>(effect);
+        for (uint8_t n = 1; chainEffect->GetNode(n); n++) {
+            EffectParameter* tempo = chainEffect->GetNode(n)->GetTempoParameter();
+            if (tempo) CHECK(!IsEditableInner(tempo));
+        }
+        std::printf("  %s: %u editable inner parameters\n", entry.key, static_cast<unsigned>(editable));
+        editableTotal += editable;
+    }
+    CHECK(editableTotal > 0);
+    CHECK(FindInnerParameter(effects[21], 0, 0) == nullptr);   // Node 0 is not inner
+    CHECK(FindInnerParameter(effects[21], 40, 0) == nullptr);  // No such node
+
+    // A chain that maps only a delay's time: its mix, feedback and the rest
+    // are editable; its time and tempo are not
+    chain::Spec one;
+    std::snprintf(one.key, sizeof(one.key), "one_delay");
+    std::snprintf(one.name, sizeof(one.name), "One Delay");
+    one.nodes.resize(2);
+    one.nodes[0].kind = chain::NodeKind::Series;
+    one.nodes[1].kind = chain::NodeKind::Effect;
+    one.nodes[1].parent = 0;
+    std::snprintf(one.nodes[1].key, sizeof(one.nodes[1].key), "delay");
+    chain::Control time;
+    time.id = 0;
+    time.min = 10.0f;
+    time.max = 2000.0f;
+    time.def = 500.0f;
+    std::snprintf(time.name, sizeof(time.name), "Time");
+    one.controls.push_back(time);
+    chain::Mapping toTime;
+    toTime.control = 0;
+    toTime.node = 1;
+    toTime.id = 3;
+    one.mappings.push_back(toTime);
+    std::vector<uint8_t> record(1024);
+    record.resize(chain::Encode(one, record.data(), record.size()));
+    Effect* oneDelay = CreateChain(record.data(), record.size());
+    CHECK(oneDelay != nullptr);
+    if (!oneDelay) return;
+    oneDelay->Init(48000.0f);
+    effects.push_back(oneDelay);  // So sounds find it, and deleted with the rest
+    {
+        Effect* delay = static_cast<ChainEffect*>(oneDelay)->GetNode(1);
+        CHECK(!IsEditableInner(delay->FindParameterById(3)));  // Mapped
+        CHECK(!IsEditableInner(delay->GetTempoParameter()));   // Tap tempo
+        CHECK(IsEditableInner(delay->FindParameterById(0)) && IsEditableInner(delay->FindParameterById(1)));
+        size_t editable = 0;
+        ForEachInnerParameter(oneDelay, [&](uint8_t, EffectParameter*) { editable++; });
+        CHECK(editable == delay->GetParameterCount() - 2);
+    }
+    uint8_t node = 0;
+    EffectParameter* inner = nullptr;
+    ForEachInnerParameter(oneDelay, [&](uint8_t n, EffectParameter* p) {
+        if (!inner && p->GetKind() == ParameterKind::VALUE) {
+            node = n;
+            inner = p;
+        }
+    });
+    CHECK(inner != nullptr);
+    if (!inner) return;
+    size_t own = 0;
+    for (size_t i = 0; i < oneDelay->GetParameterCount(); i++) own += oneDelay->GetParameter(i)->IsInternal() ? 0 : 1;
+    config::Sound plain;
+    CHECK(CaptureSound(oneDelay, plain) == 0);
+    CHECK(plain.values.size() == own);  // At its defaults: node 0 only
+
+    float changed = inner->GetDefault() == inner->GetMax() ? inner->GetMin() : inner->GetMax();
+    inner->SetValue(changed);
+    CHECK(SoundDiffers(plain, oneDelay, nullptr));  // An inner edit counts as an edit
+    config::Sound tuned;
+    CHECK(CaptureSound(oneDelay, tuned) == 0);
+    CHECK(tuned.values.size() == own + 1);
+    CHECK(tuned.values.back().node == node && tuned.values.back().id == inner->GetId());
+    CHECK(tuned.values.back().value == changed);
+    CHECK(!SoundDiffers(tuned, oneDelay, nullptr));
+    CHECK(CheckSound(tuned, effects) == PresetCheck::Ok);
+
+    // Applying a sound without it returns it to its default; with it, sets it
+    ApplySound(plain, oneDelay);
+    CHECK(inner->GetValue() == inner->GetDefault());
+    CHECK(!SoundDiffers(plain, oneDelay, nullptr));
+    ApplySound(tuned, oneDelay);
+    CHECK(inner->GetValue() == changed);
+
+    // Checks: a value the chain sets, an unknown node or ID, out of range
+    config::Sound bad = plain;
+    bad.values.push_back({node, inner->GetId(), inner->GetMax() + 1.0f});
+    CHECK(CheckSound(bad, effects) == PresetCheck::BadValue);
+    bad = plain;
+    bad.values.push_back({40, 0, 0.0f});
+    CHECK(CheckSound(bad, effects) == PresetCheck::BadValue);
+    bad = plain;
+    bad.values.push_back({node, 120, 0.0f});
+    CHECK(CheckSound(bad, effects) == PresetCheck::BadValue);
+    CHECK(chain::Decode(record.data(), record.size(), spec) == chain::Error::None);
+    const chain::Mapping* mapped = nullptr;
+    for (const chain::Mapping& m : spec.mappings) {
+        if (m.node != 0 && !mapped) mapped = &m;
+    }
+    CHECK(mapped != nullptr);
+    if (mapped) {
+        EffectParameter* target = FindInnerParameter(oneDelay, mapped->node, mapped->id);
+        bad = plain;
+        bad.values.push_back({mapped->node, mapped->id, target->GetDefault()});
+        CHECK(CheckSound(bad, effects) == PresetCheck::BadValue);
+    }
+    std::vector<config::Sound> list = {plain, tuned};
+    CHECK(FindUnfitSound(list, effects) == -1);
+    list.push_back(bad);
+    CHECK(FindUnfitSound(list, effects) == 2);
+
+    // Mysterious, the largest chain: every editable inner parameter changed
+    // still fits in a sound, or the rest are counted as dropped
+    Effect* mysterious = effects[c.FindChain("mysterious")];
+    size_t count = 0;
+    ForEachInnerParameter(mysterious, [&](uint8_t, EffectParameter* p) {
+        p->SetValue(p->GetDefault() == p->GetMax() ? p->GetMin() : p->GetMax());
+        if (p->GetValue() != p->GetDefault()) count++;
+    });
+    own = 0;
+    for (size_t i = 0; i < mysterious->GetParameterCount(); i++) own += mysterious->GetParameter(i)->IsInternal() ? 0 : 1;
+    config::Sound all;
+    size_t dropped = CaptureSound(mysterious, all);
+    CHECK(all.values.size() <= config::kMaxValues);
+    CHECK(all.values.size() + dropped == own + count);
+    std::printf("  mysterious: %u own and %u changed inner values, %u dropped\n", static_cast<unsigned>(own),
+                static_cast<unsigned>(count), static_cast<unsigned>(dropped));
+
+    for (Effect* e : effects) delete e;
+}
+
 void TestDecodeRefuses() {
     config::Configuration base;
     config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), base);
@@ -747,6 +912,7 @@ int main() {
     TestWritePage();
     TestLimits();
     TestThreeDelays();
+    TestInnerParameters();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
