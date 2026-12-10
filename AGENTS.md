@@ -57,7 +57,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Sound list and sound menu | `pedal/soundlist.h/.cpp`, `Perspective::SelectSound()` |
 | Platform and build selection | `platform.h`, `Makefile` |
 | Control link (USB), logging, firmware version | `core/link/`, `docs/protocol.md`, `version.cpp` |
-| Effect description, editing and notifications for the control app | `core/describe/`, `Perspective::HandleMessage()`, `Perspective::ServiceAppSync()` |
+| Effect description, editing and notifications for the control app | `core/describe/`, `pedal/applink.h/.cpp` (`AppLink::HandleMessage()`, `AppLink::Service()`; what it needs from the pedal is `PedalControl`, which `Perspective` implements) |
 | Releases and browser firmware update | `docs/firmware-update.md`, `.github/workflows/release.yml`, `tools/release/`, `tools/link-test/dfu-update.js` |
 
 ## Targeted syntax checks
