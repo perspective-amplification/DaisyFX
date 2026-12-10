@@ -101,7 +101,7 @@ This can start before the app, using a description compiled into the firmware. D
 - [x] Forward display feedback generically (for example the drive envelope).
 - [x] One chain record format, with factory chains written as JSON and converted to a checked-in header.
 - [x] Protocol version 5: `GET_CHAIN`, record lengths in `EFFECT_DESCRIPTION`, and the clarifications DaisyControl asked for. Host-tested; checked on stereo hardware from the test page (December 2026).
-- [x] Convert one at a time: Sandman, Fly, Mysterious, Parallel Delay, Streets. Older presets are converted where a parameter changes meaning. Each was host-tested sample for sample against the C++ compound it replaced; Mysterious, Sandman's gate and Streets changed by design (chains.md).
+- [x] Convert one at a time: Sandman, Fly, Mysterious, Parallel Delay, Streets. Older presets were converted where a parameter changed meaning, until presets were removed. Each was host-tested sample for sample against the C++ compound it replaced; Mysterious, Sandman's gate and Streets changed by design (chains.md).
 - [x] A/B each chain by ear against `pre-usb-control`: accepted on stereo hardware (December 2026), with the protocol version 5 messages and live editing on the test page. Not yet checked: the amp build.
 - [x] Delete the C++ compounds once their chains are accepted by ear.
 - [x] Drop `E1`/`E2` labels from effect parameter names: the encoders select and edit any parameter.
@@ -116,7 +116,7 @@ A pedal holds one configuration: its chains, and an ordered list of sounds. A so
 - A configuration, sounds included, need not survive a firmware update. Updating is a deliberate step, and DaisyControl rebuilds or migrates configurations from its files and uploads them again. A stored configuration the new firmware can still build is kept, so development builds do not clear it; one it cannot build is replaced by the built-in default. If a change would let an old configuration build but behave wrongly, bump the configuration format version so the check refuses it.
 
 - [ ] Drag and drop editor that works with mouse and touch (DaisyControl).
-- [x] Sounds on the pedal (see below), replacing effect mode, preset mode and the 16 preset slots. Presets saved today are converted to sounds once. Done ([sounds](docs/design/sounds.md)). Decided in December 2026: the list is one record of up to 64 sounds at `0x7CF000`, stored in slots of eight sectors a copy that erase only what a save needs; a sound saves every parameter; converted presets come first, ahead of the configuration's sounds, leaving out any at its chain's defaults, and the preset slots are left as they were; the pedal always starts at sound 1; an invalid sound passes audio through dry rather than muting. Until protocol version 6 the preset messages are refused and `STATE` reports the sound's position in the preset slot byte.
+- [x] Sounds on the pedal (see below), replacing effect mode, preset mode and the 16 preset slots. Presets saved before it were converted to sounds once. Done ([sounds](docs/design/sounds.md)). Presets, their conversion and the preset-era parameter conversions were removed in December 2026, once no pedal had presets left to convert. Decided in December 2026: the list is one record of up to 64 sounds at `0x7CF000`, stored in slots of eight sectors a copy that erase only what a save needs; a sound saves every parameter; converted presets come first, ahead of the configuration's sounds, leaving out any at its chain's defaults, and the preset slots are left as they were; the pedal always starts at sound 1; an invalid sound passes audio through dry rather than muting. Until protocol version 6 the preset messages are refused and `STATE` reports the sound's position in the preset slot byte.
 - [x] Sounds in the control app: protocol version 6 reads the sound list in pages, replaces it whole and selects a sound; `STATE` reports the sound and whether it differs from the saved values. The test page follows; DaisyControl in its own repository. Done in the firmware and test page ([protocol](docs/protocol.md#sounds)); DaisyControl not yet. Decided in December 2026: pages of the list record, as `GET_CHAIN`, so the configuration upload can reuse the staging; an uploaded sound on a chain not built, or with another schema, is kept as invalid; `SAVE_SOUND` saves the current sound from the app; `STATE` gains the sound count and an edited flag at the end.
 - [x] A built-in default configuration: today's single effects and the five factory chains, each with one sound at its defaults, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository. Done ([configurations](docs/design/configurations.md)): the pedal builds its effect list from it. Decided in December 2026: a single effect is a bare primitive by type key, not a one-effect chain; the default keeps today's full list; up to 64 sounds; the repository's file refers to factory chains by key, DaisyControl's files write chains out.
 - [x] Upload a configuration in pages into a second copy in flash, check it, then switch to it and restart once. An interrupted or refused upload leaves the previous configuration working. Done ([configurations](docs/design/configurations.md#storing-and-uploading), protocol version 7); DaisyControl not yet. Decided in December 2026: stored as one slot of two 16-sector copies at `0x7AF000`, the copy not in use keeping the previous configuration; checked before storing for what needs no building (effects known, chain records, instances within each pool), heap and CPU at startup; a stored configuration that cannot be built in full falls back to the previous copy, then the built-in one, without erasing anything; a configuration with sounds replaces the sound list when uploaded; the pedal restarts by itself after replying.
@@ -170,7 +170,7 @@ Controls have two layers. The app can edit every parameter in a chain. The pedal
 ### Decisions
 
 - The web app lives in its own repository, DaisyControl.
-- Presets are migrated when the storage format changes (format 2 to the slot store in phase 5). Changing an effect's parameters bumps its schema version, which invalidates only that effect's presets.
+- Stored data is migrated when its format changes, or deliberately reset where nothing needs keeping (presets were converted to sounds, then removed). Changing an effect's parameters bumps its schema version, which invalidates only that effect's sounds.
 - Code is split into Core, FX and Control (see Project structure), with Core extracted from this repository later. Different uses of the platform become separate firmware projects on Core.
 
 ### Open questions
@@ -183,7 +183,7 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 
 ## Suggested first priorities
 
-- [ ] Establish a repeatable hardware smoke checklist for both platforms, including jack normalization, independent amp DI, preset restore and macro pickup.
+- [ ] Establish a repeatable hardware smoke checklist for both platforms, including jack normalization, independent amp DI, sound list restore and macro pickup.
 - [ ] Verify physical encoder-button labels against `controls.h` and the switch array. Reconcile the index discrepancy and stale comments only after confirming wiring.
 - [ ] Check tuner entry from true bypass on hardware, including relay state and expected mute behaviour.
 - [x] Harden preset reads/writes: validate counts, identifiers, finite/ranged values and strings; add sector-fit assertions, error reporting and readback/CRC checks. Done in phase 5, except that values read from flash are not range-checked and a failed save from the pedal's menu is only logged.
@@ -196,7 +196,7 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 - [ ] Preallocate compound buffers for an explicit maximum block size; define behaviour when that maximum is exceeded.
 - [ ] Measure/control input polling cadence independently of display work. Consider a bounded event queue if interrupt producers or greater foreground latency are introduced.
 - [ ] Document SDRAM pool capacity versus all startup instances, and make resource exhaustion visible.
-- [ ] Introduce focused host tests for parameter curves/quantization, preset serialization and mode logic, plus dual-platform build automation.
+- [ ] Introduce focused host tests for parameter curves/quantization, sound list serialization and mode logic, plus dual-platform build automation.
 - [ ] Check the README and VS Code dependency tasks with current implementation and deployment rules.
 - [ ] Extract storage and control/mode coordination from `Perspective` incrementally if ongoing work makes the class difficult to change safely.
 
@@ -206,8 +206,8 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 - [ ] Start on the last sound used, as an option; it would need a write on each sound change, which passes audio dry, so it would be deferred until the pedal is idle.
 - [ ] Read and set the global settings from the control app (`GET_SETTINGS`, `SET_SETTING`), with the same stable IDs.
 - [ ] Make expression calibration configurable for different pedals.
-- [ ] Consider spillover/crossfades when switching effects, accounting for retained buffers, concurrent DSP cost and preset semantics.
+- [ ] Consider spillover/crossfades when switching effects, accounting for retained buffers, concurrent DSP cost and sound semantics.
 
 ## Decisions to make with the owner
 
-Which hardware/build variant is the main development target? How valuable is compatibility with existing saved presets? Which changes would improve actual playing most? What test hardware is available for repeatable audio and persistence checks?
+Which hardware/build variant is the main development target? Which changes would improve actual playing most? What test hardware is available for repeatable audio and persistence checks?
