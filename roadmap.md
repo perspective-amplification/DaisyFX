@@ -10,7 +10,7 @@ Agreed direction (December 2026). Phases 1 to 5 are done; each item says what ha
 
 - A browser app, published with GitHub Pages, that talks to the pedal over USB serial (Web Serial).
 - Show and select the current effect, whether a single effect or a nested chain, and edit its parameters.
-- Create chains by drag and drop, and keep complete pedal configurations (chains and presets) as files in the app. The app uploads a configuration; the pedal restarts and builds it.
+- Create chains by drag and drop, and keep complete pedal configurations (chains and sounds) as files in the app. The app uploads a configuration; the pedal restarts and builds it.
 - The firmware keeps the primitive effects and series/parallel routing; which chains a pedal offers is set by its configuration, not the firmware.
 - Update firmware from the app, without build tools.
 
@@ -108,22 +108,42 @@ This can start before the app, using a description compiled into the firmware. D
 
 #### 7. Configurations
 
-A pedal holds one configuration: an ordered list of chains, which is also the footswitch order, and optionally its presets. DaisyControl owns configurations as files and uploads one as a whole, so several complete setups can be kept on a PC. Single effects are one-effect chains, so the firmware no longer decides which effects are offered; the five compounds become an example configuration. Decided in December 2026:
+A pedal holds one configuration: its chains, and an ordered list of sounds. A sound is a chain with the values to apply to it, and the list of sounds is what the footswitches step through: the set list. Effect mode and preset mode merge into this one list; a sound that leaves every value at its default is today's effect, one with values today's preset. Each chain is built once, however many sounds use it, so two sounds on one chain cost a few hundred bytes and switch between them with delay and reverb tails carrying over. DaisyControl owns configurations as files and uploads one as a whole, so several complete setups can be kept on a PC. Single effects are one-effect chains, so the firmware no longer decides which effects are offered; the five compounds become an example configuration. Decided in December 2026:
 
-- Chains are set up before playing: an upload is followed by a restart, which builds the configuration. Switching between chains and presets never builds or clears anything (see the buffer item below), since a song can change tone mid-way.
-- Presets are part of the configuration. A configuration with presets replaces the pedal's presets; one without leaves them as they are.
-- A configuration, presets included, need not survive a firmware update. Updating is a deliberate step, and DaisyControl rebuilds or migrates configurations from its files and uploads them again. A stored configuration the new firmware can still build is kept, so development builds do not clear it; one it cannot build is replaced by the built-in default. If a change would let an old configuration build but behave wrongly, bump the configuration format version so the check refuses it.
+- Chains are set up before playing: an upload is followed by a restart, which builds the configuration. Switching between sounds never builds or clears anything (see the buffer item below), since a song can change tone mid-way.
+- Sounds are part of the configuration. A configuration with sounds replaces the pedal's sounds; one without leaves them as they are. The chains and the sound list are stored separately: only the app changes chains, while both the app and the pedal change sounds, so a save on the pedal writes only the sound list.
+- The tempo carries over when switching sounds, so it is tapped once per song. A sound applies its saved tempo only if it is marked to (for example a song's first sound, set in the app).
+- A configuration, sounds included, need not survive a firmware update. Updating is a deliberate step, and DaisyControl rebuilds or migrates configurations from its files and uploads them again. A stored configuration the new firmware can still build is kept, so development builds do not clear it; one it cannot build is replaced by the built-in default. If a change would let an old configuration build but behave wrongly, bump the configuration format version so the check refuses it.
 
 - [ ] Drag and drop editor that works with mouse and touch (DaisyControl).
-- [ ] A built-in default configuration: today's single effects and the five factory chains, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository.
+- [ ] Sounds on the pedal (see below), replacing effect mode, preset mode and the 16 preset slots. Presets saved today are converted to sounds once.
+- [ ] A built-in default configuration: today's single effects and the five factory chains, each with one sound at its defaults, used when no valid configuration is stored. DaisyControl offers the same file as a starting point. Factory chains stay as JSON in the repository.
 - [ ] Upload a configuration in pages into a second copy in flash, check it, then switch to it and restart once. An interrupted or refused upload leaves the previous configuration working. The reserved area has 380 KiB free below the presets.
-- [ ] Download the current configuration, with its presets, so presets saved on the pedal can be kept in a file.
+- [ ] Download the current configuration, with its sounds, so changes made on the pedal can be kept in a file.
 - [ ] Allow the same effect more than once in a chain, with at least 3 delays.
 - [ ] Size the delay pool from the memory budget. Today 8 stereo pairs of 4 s (about 1.5 MB each, 12.3 MB in all) out of 64 MB of SDRAM, with 15.6 MB used, so roughly 31 more pairs would fit before the other per-instance buffers. Choose the count with them and a margin (24-32 pairs, say), or a shorter maximum time per pair (2 s doubles the count) after checking the longest times the factory chains use.
 - [ ] Give every effect instance its own buffers from startup, so switching sets up nothing: the reverb, 12-string, slapback and mod delay as well as the delays. Measured (December 2026, [architecture](docs/design/architecture.md#ownership-and-shared-state)): most switches pass audio dry for under 25 us, but the reverb's and 12-string's clear on selection take 0.4 and 1.3 ms, and Mysterious 1.7 ms. Claiming delay buffers on selection instead was rejected: clearing a 1.5 MB pair would take several milliseconds.
 - [ ] Report limits clearly and fall back safely: a configuration that does not fit is refused and the previous one kept; a chain that cannot be built is listed as invalid and passes audio through.
 - [ ] After a firmware update, check the stored configuration and fall back to the built-in default if it cannot be built; DaisyControl offers to upload it again.
-- [ ] Edit child parameters from the app: those no mapping or fixed value sets as ordinary parameters saved in presets; fixed values and mapped parameters by editing the chain.
+- [ ] Edit child parameters from the app: those no mapping or fixed value sets as ordinary parameters saved in sounds; fixed values and mapped parameters by editing the chain.
+
+##### Sounds on the pedal
+
+- Playing: switches 1 and 2 step to the next and previous sound. The title shows the position and name (`3/12 Sandman solo`). Knobs and encoders change the current sound live; the title gains `*` once it differs from the saved values. Unsaved changes are dropped when leaving the sound, as two sounds can share a chain.
+- Holding switch 1 (no longer needed to enter preset mode) opens the sound menu. Encoder 2 turns through the items and its push confirms; holding switch 1 again leaves without changing anything. Switch 2 hold (tuner), switches 3 and 4 and the settings menu are unchanged.
+
+| Item | Action |
+| --- | --- |
+| Save | Store the current values into this sound |
+| Save as new | Insert a copy after this one with the current values, named for example `Sandman 2` |
+| New sound | Turn encoder 2 to pick any chain in the configuration, push to insert a sound after this one with its defaults |
+| Move | Encoder 2 moves this sound up and down the list, shown live; push to drop it |
+| Revert | Restore the saved values |
+| Delete | Push again to confirm; the last sound cannot be deleted |
+
+- Names and chains are edited in the app: new sounds are named automatically, and the pedal arranges and tunes sounds but does not change what a chain is made of. Every chain gets one default sound when the app adds it; New sound on the pedal can use any chain in the configuration.
+- A sound is about 400 bytes; the list is stored with two copies and a CRC, as presets are, so an interrupted save loses only that save.
+- A long press of switch 1 opens the menu instead of moving on, as entering preset mode does today. The menu changes nothing until confirmed; a lock setting can be added if it causes trouble at gigs.
 
 ##### Capacity limits
 
@@ -136,7 +156,7 @@ Every effect of every chain is built at startup, so the heap and external RAM mu
 
 ##### Controls
 
-Controls have two layers. The app can edit every parameter in a chain. The pedal exposes a chosen subset: knobs 1-5 keep the Mix, Depth, Rate, Feedback and Subdivision roles; knob 6 and the encoders take what matters most for the chain. The app proposes a mapping and the user can change it. Deeper edits are saved with the chain or preset.
+Controls have two layers. The app can edit every parameter in a chain. The pedal exposes a chosen subset: knobs 1-5 keep the Mix, Depth, Rate, Feedback and Subdivision roles; knob 6 and the encoders take what matters most for the chain. The app proposes a mapping and the user can change it. Deeper edits are saved with the chain or sound.
 
 #### 8. Android tablets and offline use
 
