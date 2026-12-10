@@ -55,7 +55,7 @@ Measured on stereo hardware (December 2026), against 1 ms blocks:
 | 12-string | 1278 us | Resets its shared `PitchShifter` |
 | Mysterious | 1732 us | Both of the above |
 
-Only the effects that share one buffer and clear it on selection are slow; delays keep their own buffers from startup and are not cleared. Clearing a delay pair (about 1.5 MB) on selection would take several milliseconds, so buffers are not claimed on selection. Set the log level to debug on the test page to see them. Since then every reverb, 12-string, slapback and mod delay has its own buffer, claimed at startup like a delay's, so selecting them sets nothing up either (not yet measured on hardware).
+Only the effects that share one buffer and clear it on selection are slow; delays keep their own buffers from startup and are not cleared. Clearing a delay pair (about 1.5 MB) on selection would take several milliseconds, so buffers are not claimed on selection. Set the log level to debug on the test page to see them. Since then every reverb, 12-string, slapback and mod delay has its own buffer, claimed at startup like a delay's, so selecting them sets nothing up either. Measured again on stereo hardware (December 2026): reverb 1 us, 12-string 1 us, Mysterious 11 us, Streets 10 us, slapback 1 us.
 
 ## Change boundaries
 
