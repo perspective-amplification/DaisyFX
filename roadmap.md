@@ -112,7 +112,7 @@ This can start before the app, using a description compiled into the firmware. D
 - [ ] Upload, validate, store, restart and build.
 - [ ] Keep factory chains as files in the repository and build them in as defaults.
 - [ ] Allow the same effect more than once in a chain, with at least 3 delays.
-- [ ] Claim delay buffers when a chain is selected (as the reverb does), so the pool need only cover the largest chain. Check the time taken to clear them and mute cleanly while switching.
+- [ ] Give every effect instance its own buffers from startup, so switching sets up nothing: the reverb, 12-string, slapback and mod delay as well as the delays. Measured (December 2026, [architecture](docs/design/architecture.md#ownership-and-shared-state)): most switches pass audio dry for under 25 us, but the reverb's and 12-string's clear on selection take 0.4 and 1.3 ms, and Mysterious 1.7 ms. Claiming delay buffers on selection instead was rejected: clearing a 1.5 MB pair would take several milliseconds.
 - [ ] Report limits clearly and fall back safely if a chain cannot be built.
 - [ ] Keep user chains working across firmware updates.
 
@@ -120,7 +120,7 @@ This can start before the app, using a description compiled into the firmware. D
 
 The pedal reports a cost table and its limits; the app totals them and warns before upload. The firmware checks again when building.
 
-- [ ] Maximum instances per effect type. Today: 8 stereo delay pairs, 1 reverb; slapback, mod delay and the 12-string pitch shifter each use one shared buffer, so allow only one of each per chain until changed.
+- [ ] Maximum instances per effect type. Today: 8 stereo delay pairs, 1 reverb; slapback, mod delay and the 12-string pitch shifter each use one shared buffer, so allow only one of each per chain until each instance has its own.
 - [ ] External RAM and heap bytes per instance, tracked separately. Check heap headroom (the linker script suggests 256 KB; each chorus holds about 64 KB).
 - [ ] CPU cost per effect at its most demanding settings, measured for both builds (for example with libDaisy `CpuLoadMeter`).
 - [ ] Starting thresholds, to be tuned on hardware: warn at 70% CPU, refuse at 85%.

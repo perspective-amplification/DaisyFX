@@ -42,7 +42,20 @@ The event handler protects queue push/pop/size operations using `ScopedIrqBlocke
 
 Foreground listeners, and control app messages handled from `ServiceLink()`, write parameter values and call DSP `Update()` while the audio callback uses the same objects. Parameter edits go through `Perspective::UpdateCurrentEffect()`, which holds interrupts off (`ScopedIrqBlocker`) while the effect's `Update()` runs, so the audio callback never processes a half-updated effect; the amp cab sim's `Update()` is held the same way. A single parameter value is one aligned float, so effects that read parameter values in `Process()` see either the old or the new value. Tap tempo sets a parameter and then goes through `UpdateCurrentEffect()`. Other foreground changes are not held: metronome settings and effect transitions. Effect transitions set a plain `switchingEffect_` flag around lifecycle changes. This is a routing convention, not a formally synchronized handoff: it does not wait for an in-flight callback.
 
-Holding interrupts is only safe because `Update()` is short. Measured on stereo hardware (December 2026), every effect's `Update()` takes 12 us or less, against a 1 ms block whose heaviest callback (Mysterious) takes about 650 us. Display redraws an effect requests during `Update()` are held back until it returns: a display write takes tens of milliseconds and would otherwise stop the audio. Keep `Update()` free of display, logging, allocation and blocking work. `UpdateCurrentEffect()` times each `Update()` and the audio callback records its longest run (two timer reads per block). Each new longest `Update()` for the current effect is logged at debug level as `Timing: <key> Update() <n> us; callback max <n> us; block <n> us`; both maxima reset when the effect changes. Set the log level to debug on the test page to see them.
+Holding interrupts is only safe because `Update()` is short. Measured on stereo hardware (December 2026), every effect's `Update()` takes 12 us or less, against a 1 ms block whose heaviest callback (Mysterious) takes about 650 us. Display redraws an effect requests during `Update()` are held back until it returns: a display write takes tens of milliseconds and would otherwise stop the audio. Keep `Update()` free of display, logging, allocation and blocking work. `UpdateCurrentEffect()` times each `Update()` and the audio callback records its longest run (two timer reads per block). Each new longest `Update()` for the current effect is logged at debug level as `Timing: <key> Update() <n> us; callback max <n> us; block <n> us`; both maxima reset when the effect changes. Each effect or preset switch is also logged, as `Timing: <effect|preset> switch to <key> <n> us dry; block <n> us`: the time `switchingEffect_` was set, during which the callback passes the input through dry. It includes deselecting the old effect, selecting the new one (the reverb claims and clears its buffer then), applying a preset's values and the first `Update()`; a switch shorter than a block may not be heard as dry at all. A block comes out dry only if it starts during the switch, so a switch of a few microseconds gives a dry block about once in a hundred switches, and one of 1.7 ms always gives one or two.
+
+Measured on stereo hardware (December 2026), against 1 ms blocks:
+
+| Switch to | Dry | Why |
+| --- | --- | --- |
+| Most single effects (delays, modulation, wahs, drive, compressor, gate, tone stack) | 0-6 us | Nothing large is set up |
+| Sandman, Fly, Streets, Parallel Delay | 6-24 us | As for single effects |
+| A preset (mod delay, Sandman) | 6-12 us | Applying its values costs little |
+| Reverb | 435 us | Claims and clears its shared `ReverbSc` |
+| 12-string | 1278 us | Resets its shared `PitchShifter` |
+| Mysterious | 1732 us | Both of the above |
+
+Only the effects that share one buffer and clear it on selection are slow; delays keep their own buffers from startup and are not cleared. Clearing a delay pair (about 1.5 MB) on selection would take several milliseconds, so buffers are not claimed on selection. Set the log level to debug on the test page to see them.
 
 ## Change boundaries
 
