@@ -64,14 +64,22 @@ class Switch
      */
     void Process();
 
-    /** @return true if a button was just pressed */
-    inline bool RisingEdge() const { return state_ == 0x7f; }
+    // The input must read the same for this long before a press or release
+    // is accepted. Process() runs on every pass of the foreground loop, not
+    // at a fixed rate, so the debounce is timed rather than counted.
+    static constexpr uint32_t kDebounceMs = 20;
 
-    /** @return true if the button was just released */
-    inline bool FallingEdge() const { return state_ == 0x80; }
+    /** @return true if the button was pressed at the last Process() */
+    inline bool RisingEdge() const { return rising_; }
 
-    /** @return true if the button is held down (or if the toggle is on) */
-    inline bool Pressed() const { return state_ == 0xff; }
+    /** @return true if the button was released at the last Process() */
+    inline bool FallingEdge() const { return falling_; }
+
+    /** @return true if the button is held down, after the Process() that pressed it */
+    inline bool Pressed() const { return down_ && !rising_; }
+
+    /** @return the debounced state, including the Process() that pressed it */
+    inline bool IsDown() const { return down_; }
 
     /** @return true if the button is held down, without debouncing */
     inline bool RawState()
@@ -80,9 +88,7 @@ class Switch
         return flip_ ? !raw : raw;
     }
 
-    inline uint8_t DebouncedState() const { return state_; }
-
-    /** @return the time in microseconds that the button has been held (or toggle has been on) */
+    /** @return the time in milliseconds the button has been held, from when its input settled pressed */
     inline int TimeHeld() const
     {
         return Pressed() ? System::GetNow() - rising_edge_time_ : 0;
@@ -95,12 +101,15 @@ class Switch
     inline void SetUpdateRate(float update_rate) { update_rate_ = update_rate; }
 
   protected:
-    uint32_t last_update_;
     float    update_rate_;
     Type     t_;
     GPIO     hw_gpio_;
-    uint8_t  state_;
     bool     flip_;
+    bool     down_;        // Debounced state
+    bool     rising_;      // Edges found by the last Process()
+    bool     falling_;
+    bool     candidate_;   // Last raw reading, and since when it has read so
+    uint32_t candidate_since_;
     uint32_t rising_edge_time_;
 };
 
