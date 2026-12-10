@@ -921,8 +921,12 @@ namespace {
 // stops it growing past the end of that RAM, so watch the headroom
 constexpr size_t kHeapRegionBytes = 256 * 1024;
 
-size_t HeapInUseBytes() {
-    return static_cast<size_t>(mallinfo().uordblks);
+// Never allocated from the system, plus freed blocks
+size_t HeapFreeBytes() {
+    struct mallinfo info = mallinfo();
+    size_t arena = static_cast<size_t>(info.arena);
+    size_t unused = arena < kHeapRegionBytes ? kHeapRegionBytes - arena : 0;
+    return unused + static_cast<size_t>(info.fordblks);
 }
 
 } // namespace
@@ -930,7 +934,7 @@ size_t HeapInUseBytes() {
 void Perspective::LoadEffects() {
     // Populate effects vector using the factory function
     float sampleRate = hardware.AudioSampleRate();
-    PopulateEffects(&effects_, sampleRate, &effectCosts_, HeapInUseBytes);
+    PopulateEffects(&effects_, sampleRate, &effectCosts_, HeapFreeBytes);
     MeasureEffectCosts();
     
     // Initialize tuner separately (not part of effects list)
@@ -1232,9 +1236,8 @@ void Perspective::LogEffectCosts() {
     costLogLastMs_ = now;
 
     if (costLogLine_ == 0) {
-        struct mallinfo info = mallinfo();
-        size_t inUse = static_cast<size_t>(info.uordblks);
-        size_t free  = kHeapRegionBytes - static_cast<size_t>(info.arena) + static_cast<size_t>(info.fordblks);
+        size_t inUse = static_cast<size_t>(mallinfo().uordblks);
+        size_t free  = HeapFreeBytes();
         size_t effectsHeap = 0;
         size_t external = 0;
         for (const auto& cost : effectCosts_) {

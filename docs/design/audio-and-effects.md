@@ -68,17 +68,20 @@ Children added before compound initialization are initialized by `CompoundEffect
 
 ## Memory and deadlines
 
-Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never clears or sets up a buffer: `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter`), slapback and mod delay (left/right delay lines) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
+Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never clears or sets up a buffer: `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter` and chorus buffers), slapback, mod delay, chorus and flanger (left/right delay lines) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
 
 | Pool | Instances | Each | Total |
 | --- | --- | --- | --- |
 | Delay (2 s stereo) | 32 | 768 KB | 24.6 MB |
 | Reverb | 4 | 396 KB | 1.6 MB |
 | 12-string pitch shifter | 4 | 128 KB | 512 KB |
+| 12-string chorus | 4 | 32 KB | 128 KB |
+| Chorus (8192 samples stereo) | 8 | 64 KB | 512 KB |
+| Flanger (2048 samples stereo) | 8 | 16 KB | 128 KB |
 | Slapback (1 s stereo) | 4 | 384 KB | 1.5 MB |
 | Mod delay (2 s stereo) | 2 | 768 KB | 1.5 MB |
 
-The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 30.7 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
+The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 31.5 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
 
 Because nothing is cleared on selection, an effect selected again resumes from what its buffers held when it was left: the rest of a delay's repeats or a reverb's tail. Delays always behaved this way; the reverb and 12-string did not before December 2026, when they were cleared on each selection.
 
@@ -86,7 +89,7 @@ Because nothing is cleared on selection, an effect selected again resumes from w
 
 As the effect list is built, `PopulateEffects()` records the heap and external RAM each effect claims (`EffectCost`; external RAM is counted by `ExternalBytesClaimed()` in `effects/instancepool.h`). Before audio starts, `Perspective::MeasureEffectCosts()` times 16 blocks of silence through each effect, at its defaults and with every parameter at its maximum (an enum at its last option), then restores its values. Silence leaves its buffers as `Init()` left them. An effect that does more work on a signal, such as an open gate, can cost more in play; the `Timing:` line's callback maximum shows that.
 
-Logs written before the app connects are lost, so the results wait: when the log level is Debug, the pedal logs a `Cost:` summary of the heap (in use, free of the 256 KB in RAM_D2, and what the effects took) and one line per effect, then again each time Debug is set. The heap has no guard at the end of RAM_D2, so check the free figure when adding effects.
+Logs written before the app connects are lost, so the results wait: when the log level is Debug, the pedal logs a `Cost:` summary of the heap (in use, free of the 256 KB in RAM_D2, and what the effects took) and one line per effect, then again each time Debug is set. Nothing stops the heap growing past the end of RAM_D2, so `PopulateEffects()` builds no more effects, and logs an error, once less than 32 KB of heap is free (`kHeapReserveBytes`).
 
 Measured on stereo hardware (December 2026), with today's effect list: 244 KB of heap in use, 11 KB free; the effects take 214 KB of it and 7.6 MB of external RAM. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
 
@@ -115,7 +118,7 @@ Measured on stereo hardware (December 2026), with today's effect list: 244 KB of
 | mysterious | 57 KB | 1.2 MB | 59% |
 | sandman | 5.5 KB | - | 16-19% |
 
-The heap, not external RAM or CPU, is what limits a configuration: the chorus, flanger and 12-string hold their delay buffers on the heap.
+The heap, not external RAM or CPU, was what limited a configuration: the chorus, flanger and 12-string held their delay buffers on the heap. They have since moved to external RAM pools, which should free about 165 KB (not yet measured again on hardware).
 
 Compound temporary buffers start at 128 samples. `EnsureBufferSize()` allocates/deletes from processing if a larger block arrives: current 48-sample blocks fit, but arbitrary block sizes are not allocation-free. Preallocation and a defined maximum block size are future work.
 

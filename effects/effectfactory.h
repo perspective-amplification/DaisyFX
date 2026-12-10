@@ -54,19 +54,24 @@ inline void AddFactoryChain(std::vector<Effect*>* effects, const char* key, floa
     effects->push_back(chain);
 }
 
-// Returns the bytes of heap in use; nullptr to skip measuring
-using HeapInUse = size_t (*)();
+// Returns the bytes of heap still free; nullptr to skip measuring
+using HeapFree = size_t (*)();
+
+// Heap kept free for the rest of startup and for the foreground. Nothing
+// stops the heap growing past the end of its RAM, so an effect is not built
+// once less than this is free.
+constexpr size_t kHeapReserveBytes = 32 * 1024;
 
 // Builds the list, recording each effect's cost if asked
 class EffectListBuilder {
 public:
     EffectListBuilder(std::vector<Effect*>* effects, float sampleRate,
-                      std::vector<EffectCost>* costs, HeapInUse heap)
+                      std::vector<EffectCost>* costs, HeapFree heap)
         : effects_(effects), sampleRate_(sampleRate), costs_(costs), heap_(heap) {}
 
     template <typename T>
     void Add() {
-        Begin();
+        if (!Begin()) return;
         T* effect = new T();
         effect->Init(sampleRate_);
         effects_->push_back(effect);
@@ -75,20 +80,29 @@ public:
 
     void AddChain(const char* key) {
         size_t before = effects_->size();
-        Begin();
+        if (!Begin()) return;
         AddFactoryChain(effects_, key, sampleRate_);
         if (effects_->size() > before) End();
     }
 
 private:
-    void Begin() {
+    // False, with an error, if too little heap is left to build another
+    bool Begin() {
         heapBefore_     = heap_ ? heap_() : 0;
         externalBefore_ = ExternalBytesClaimed();
+        if (heap_ && heapBefore_ < kHeapReserveBytes) {
+            logging::Error("Effects: only %u KB of heap free; effect %u and later are not built",
+                           static_cast<unsigned>(heapBefore_ / 1024), static_cast<unsigned>(effects_->size() + 1));
+            heap_ = nullptr;  // Report once; build nothing more
+            refused_ = true;
+        }
+        return !refused_;
     }
     void End() {
         if (!costs_) return;
         EffectCost cost;
-        cost.heapBytes     = heap_ ? static_cast<uint32_t>(heap_() - heapBefore_) : 0;
+        size_t heapAfter   = heap_ ? heap_() : heapBefore_;
+        cost.heapBytes     = heapBefore_ > heapAfter ? static_cast<uint32_t>(heapBefore_ - heapAfter) : 0;
         cost.externalBytes = static_cast<uint32_t>(ExternalBytesClaimed() - externalBefore_);
         costs_->push_back(cost);
     }
@@ -96,14 +110,15 @@ private:
     std::vector<Effect*>* effects_;
     float sampleRate_;
     std::vector<EffectCost>* costs_;
-    HeapInUse heap_;
+    HeapFree heap_;
+    bool refused_ = false;
     size_t heapBefore_ = 0;
     size_t externalBefore_ = 0;
 };
 
 // costs, if given, gets one entry per effect, in the same order
 inline void PopulateEffects(std::vector<Effect*>* effects, float sampleRate,
-                            std::vector<EffectCost>* costs = nullptr, HeapInUse heap = nullptr) {
+                            std::vector<EffectCost>* costs = nullptr, HeapFree heap = nullptr) {
     if (!effects) return;
     // Reserved so growing the list does not count against an effect's heap
     effects->reserve(32);

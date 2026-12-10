@@ -3,6 +3,8 @@
 #include "choruseffect.h"
 
 #include "../controls.h"
+#include "../core/link/log.h"
+#include "instancepool.h"
 #include "../parameters/valueparameter.h"
 #include "../parameters/enumparameter.h"
 
@@ -87,15 +89,33 @@ ChorusEffect::ChorusEffect()
     , feedbackStateR_(0.0f) {
 }
 
+namespace {
+// Each chorus has its own lines (64 KB) in external RAM, claimed at Init()
+// and kept. They were members, on the heap, which is nearly full
+// (docs/design/audio-and-effects.md).
+struct Lines {
+    float left[ChorusEffect::kMaxDelaySamples];
+    float right[ChorusEffect::kMaxDelaySamples];
+};
+constexpr size_t kInstances = 8;
+Lines DSY_SDRAM_BSS g_storage[kInstances];
+InstancePool<Lines, kInstances> g_pool(g_storage);
+} // namespace
+
 ChorusEffect::~ChorusEffect() {
+    if (delayBufferL_) g_pool.Release(reinterpret_cast<Lines*>(delayBufferL_));
 }
 
 void ChorusEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
 
-    for (int i = 0; i < kMaxDelaySamples; ++i) {
-        delayBufferL_[i] = 0.0f;
-        delayBufferR_[i] = 0.0f;
+    // Zeroed by Claim()
+    if (Lines* lines = g_pool.Claim()) {
+        delayBufferL_ = lines->left;
+        delayBufferR_ = lines->right;
+    } else {
+        logging::Error("Chorus: all %u are in use; this one passes audio through",
+                       static_cast<unsigned>(kInstances));
     }
 
     auto* mixParam = new ValueParameter("K1 Mix", 0.0f, 1.0f, 0.45f);
@@ -129,7 +149,7 @@ void ChorusEffect::Init(float sampleRate) {
 }
 
 void ChorusEffect::Process(const float* in, float* out, size_t size) {
-    if (!enabled_) {
+    if (!enabled_ || !delayBufferL_) {
         for (size_t i = 0; i < size; ++i) {
             out[i] = in[i];
         }
@@ -167,7 +187,7 @@ void ChorusEffect::Process(const float* in, float* out, size_t size) {
 }
 
 void ChorusEffect::ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) {
-    if (!enabled_) {
+    if (!enabled_ || !delayBufferL_) {
         for (size_t i = 0; i < size; ++i) {
             outL[i] = inL[i];
             outR[i] = inR[i];

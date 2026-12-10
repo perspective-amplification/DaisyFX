@@ -9,6 +9,9 @@ namespace perspective {
 
 class FlangerEffect : public Effect {
 public:
+    // Delay line length, in samples; the lines are in external RAM
+    static constexpr int kMaxDelaySamples = 2048;
+
     FlangerEffect();
     ~FlangerEffect() override;
 
@@ -27,10 +30,11 @@ private:
         kParamWave
     };
 
-    static constexpr int kMaxDelaySamples = 2048;
 
-    float delayBufferL_[kMaxDelaySamples];
-    float delayBufferR_[kMaxDelaySamples];
+    // Own left and right lines in external RAM, claimed in Init(); nullptr
+    // if none was free (flangereffect.cpp)
+    float* delayBufferL_ = nullptr;
+    float* delayBufferR_ = nullptr;
     int writeIndex_;
 
     float lfoPhaseL_;

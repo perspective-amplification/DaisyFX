@@ -8,7 +8,7 @@
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
 // with the same includes:
-//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp preset.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -16,7 +16,9 @@
 #include <memory>
 #include <vector>
 
+#include "effects/choruseffect.h"
 #include "effects/delayeffect.h"
+#include "effects/flangereffect.h"
 #include "effects/instancepool.h"
 #include "effects/moddelayeffect.h"
 #include "effects/reverbeffect.h"
@@ -115,13 +117,15 @@ void CheckIndependent(const char* name) {
 
 // Selecting an effect again keeps what is in its buffer: nothing is cleared
 // or set up on selection (which passed audio through dry for up to 1.3 ms)
+// feed and listen are in samples: a short line (the flanger's 42 ms) has to
+// be heard soon after its input
 template <typename T>
-void CheckKeptOnSelection(const char* name) {
+void CheckKeptOnSelection(const char* name, size_t feed = 2400, size_t listen = 24000) {
     auto a = Make<T>();
-    Run(*a, Impulse(2400));
+    Run(*a, Impulse(feed));
     a->OnDeselected();
     a->OnSelected();
-    float tail = Peak(Run(*a, Silence(24000)));
+    float tail = Peak(Run(*a, Silence(listen)));
     if (tail <= 1e-4f) std::printf("  %s: nothing left after selecting it again (%g)\n", name, tail);
     CHECK(tail > 1e-4f);
 }
@@ -167,6 +171,20 @@ void TestSlapback() {
     CHECK(std::fabs(outA[7200]) < 0.5f);
 }
 
+void TestChorusAndFlanger() {
+    CheckIndependent<ChorusEffect>("chorus");
+    CheckKeptOnSelection<ChorusEffect>("chorus");
+    CheckIndependent<FlangerEffect>("flanger");
+    CheckKeptOnSelection<FlangerEffect>("flanger", kBlock, 2400);
+    // Their lines are in external RAM, not in the object on the heap
+    size_t before = ExternalBytesClaimed();
+    auto chorus = Make<ChorusEffect>();
+    CHECK(ExternalBytesClaimed() - before == 2 * ChorusEffect::kMaxDelaySamples * sizeof(float));
+    CHECK(sizeof(ChorusEffect) < 1024);
+    CHECK(sizeof(FlangerEffect) < 1024);
+    CHECK(sizeof(TwelveStringEffect) < 1024);
+}
+
 void TestDelayPool() {
     // Every delay has its own pair: 32 fit, the 33rd passes audio through
     std::vector<std::unique_ptr<DelayEffect>> delays;
@@ -197,6 +215,7 @@ int main() {
     TestSlapback();
     TestModDelay();
     TestDelayPool();
+    TestChorusAndFlanger();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
