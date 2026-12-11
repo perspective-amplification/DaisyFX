@@ -26,6 +26,9 @@ constexpr size_t kHeapRegionBytes = 256 * 1024;
 // entries point into it, so it lives as long as they do
 uint8_t DSY_SDRAM_BSS g_configRecord[PedalStore::kMaxConfigBytes];
 
+// Each effect type's description, captured at startup (DESCRIBE_TYPE)
+uint8_t DSY_SDRAM_BSS g_typeDescriptions[describe::kTypeDescriptionBytes];
+
 } // namespace
 
 size_t HeapFreeBytes() {
@@ -35,7 +38,8 @@ size_t HeapFreeBytes() {
     return unused + static_cast<size_t>(info.fordblks);
 }
 
-EffectBuilder::EffectBuilder(Hardware& hardware, PedalStore& store) : hardware_(hardware), store_(store) {}
+EffectBuilder::EffectBuilder(Hardware& hardware, PedalStore& store)
+    : hardware_(hardware), store_(store), typeDescriptions_(g_typeDescriptions, sizeof(g_typeDescriptions)) {}
 
 void EffectBuilder::Build(uint32_t ticksPerUs) {
     ticksPerUs_ = ticksPerUs;
@@ -111,6 +115,7 @@ void EffectBuilder::MeasurePrimitiveCosts() {
     // Before the configuration: every pool is free and the heap unused, and
     // each is deleted, releasing its buffers, before the next
     primitiveCosts_.assign(PrimitiveCount(), EffectCost{});
+    typeDescriptions_.Reset(PrimitiveCount());
     float sampleRate = hardware_.AudioSampleRate();
     uint32_t startMs = System::GetNow();
     size_t measured = 0;
@@ -121,6 +126,10 @@ void EffectBuilder::MeasurePrimitiveCosts() {
         Effect* effect = CreatePrimitiveEffect(PrimitiveKey(t));
         if (!effect) continue;
         effect->Init(sampleRate);
+        // At its defaults, before MeasureCost() moves its values
+        if (!typeDescriptions_.Capture(t, effect)) {
+            logging::Error("Describe: no room for %s's description", PrimitiveKey(t));
+        }
         EffectCost& cost = primitiveCosts_[t];
         size_t heapAfter = HeapFreeBytes();
         cost.heapBytes = heapBefore > heapAfter ? static_cast<uint32_t>(heapBefore - heapAfter) : 0;
@@ -129,8 +138,8 @@ void EffectBuilder::MeasurePrimitiveCosts() {
         delete effect;
         measured++;
     }
-    logging::Info("Costs: measured %u effect types in %u ms", static_cast<unsigned>(measured),
-                  static_cast<unsigned>(System::GetNow() - startMs));
+    logging::Info("Costs: measured %u effect types in %u ms; descriptions %u bytes", static_cast<unsigned>(measured),
+                  static_cast<unsigned>(System::GetNow() - startMs), static_cast<unsigned>(typeDescriptions_.Used()));
 }
 
 void EffectBuilder::MeasureCost(Effect* effect, EffectCost& cost) {

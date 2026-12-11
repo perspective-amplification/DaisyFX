@@ -129,7 +129,9 @@ void WriteNodeRecord(Writer& w, const Tree& tree, uint8_t index) {
     w.EndRecord(at);
 }
 
-void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
+// asDefault writes the default in the value field: a type's description
+// describes an instance at its defaults
+void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p, bool asDefault = false) {
     ParameterKind kind = p->GetKind();
 
     uint8_t flags = 0;
@@ -155,7 +157,7 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p) {
     w.F32(p->GetMin());
     w.F32(p->GetMax());
     w.F32(p->GetDefault());
-    w.F32(p->GetValue());
+    w.F32(asDefault ? p->GetDefault() : p->GetValue());
     w.F32(p->GetStepSize());
     w.Str(p->GetPlainName());
     w.Str(p->GetName());
@@ -368,6 +370,75 @@ size_t WriteValues(Effect* effect, uint8_t effectIndex, uint16_t start,
         }
     }
 done:
+    buf[countPos] = count;
+    return w.pos;
+}
+
+void TypeDescriptions::Reset(size_t types) {
+    used_ = 0;
+    entries_.assign(types, Entry{});
+}
+
+bool TypeDescriptions::Captured(size_t type) const {
+    return type < entries_.size() && entries_[type].captured;
+}
+
+bool TypeDescriptions::Capture(size_t type, Effect* effect) {
+    if (!effect || type >= entries_.size() || !arena_) return false;
+    Tree tree;
+    Collect(tree, effect, kNoIndex);
+
+    // The records as EFFECT_DESCRIPTION writes them, one after another
+    Writer w{arena_ + used_, cap_ - used_};
+    size_t count = 0;
+    for (size_t n = 0; n < tree.count && w.ok; ++n) {
+        Effect* node = tree.nodes[n].effect;
+        WriteNodeRecord(w, tree, static_cast<uint8_t>(n));
+        ++count;
+        for (size_t k = 0; k < node->GetParameterCount() && w.ok; ++k) {
+            EffectParameter* p = node->GetParameter(k);
+            if (!Listed(p)) continue;
+            WriteParameterRecord(w, static_cast<uint8_t>(n), p, true);
+            ++count;
+        }
+    }
+    if (!w.ok || count > 0xFFFF) return false;
+    Entry& e = entries_[type];
+    e.offset = used_;
+    e.size = w.pos;
+    e.count = static_cast<uint16_t>(count);
+    e.captured = true;
+    used_ += w.pos;
+    return true;
+}
+
+size_t TypeDescriptions::WritePage(size_t type, const char* key, uint16_t start, uint8_t* buf, size_t cap) const {
+    if (!Captured(type)) return 0;
+    const Entry& e = entries_[type];
+    if (start > e.count) return 0;
+
+    Writer w{buf, cap};
+    w.Str(key);
+    w.U16(e.count);
+    w.U16(start);
+    size_t countPos = w.pos;
+    w.U8(0);
+    if (!w.ok) return 0;
+
+    // Each record is its tag, its length byte and that many bytes
+    const uint8_t* records = arena_ + e.offset;
+    size_t pos = 0;
+    for (uint16_t r = 0; r < start; ++r) pos += 2 + records[pos + 1];
+    uint8_t count = 0;
+    for (size_t r = start; r < e.count && count < 0xFF; ++r) {
+        size_t size = 2 + records[pos + 1];
+        if (w.pos + size > cap) break;
+        std::memcpy(buf + w.pos, records + pos, size);
+        w.pos += size;
+        pos += size;
+        ++count;
+    }
+    if (count == 0 && start < e.count) return 0;  // A record that cannot fit
     buf[countPos] = count;
     return w.pos;
 }

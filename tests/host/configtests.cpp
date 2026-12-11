@@ -1242,6 +1242,91 @@ void TestSettingsLink() {
     for (EffectParameter* p : back) delete p;
 }
 
+// Every primitive is described by key (DESCRIBE_TYPE) as EffectBuilder
+// captures it at startup: in the arena, with room to spare, giving the
+// records EFFECT_DESCRIPTION gives for a fresh instance except that every
+// value is its default, in pages that a TYPE_DESCRIPTION reply holds
+void TestTypeDescriptions() {
+    std::vector<uint8_t> arena(describe::kTypeDescriptionBytes);
+    describe::TypeDescriptions types(arena.data(), arena.size());
+    types.Reset(PrimitiveCount());
+    for (size_t t = 0; t < PrimitiveCount(); t++) {
+        Effect* e = CreatePrimitiveEffect(PrimitiveKey(t));
+        e->Init(48000.0f);
+        CHECK(types.Capture(t, e));
+        delete e;
+    }
+    std::printf("  type descriptions: %u of %u bytes\n", static_cast<unsigned>(types.Used()),
+                static_cast<unsigned>(arena.size()));
+    CHECK(types.Used() * 4 <= arena.size() * 3);  // A quarter to spare for new types
+
+    uint8_t page[link::kMaxPayload];
+    for (size_t t = 0; t < PrimitiveCount(); t++) {
+        const char* key = PrimitiveKey(t);
+        CHECK(types.Captured(t));
+        // The records of a fresh instance, as EFFECT_DESCRIPTION pages them
+        Effect* fresh = CreatePrimitiveEffect(key);
+        fresh->Init(48000.0f);
+        std::vector<uint8_t> expected;
+        uint16_t total = 0;
+        for (uint16_t start = 0;;) {
+            size_t n = describe::WriteDescription(fresh, 0, start, page, sizeof(page));
+            CHECK(n >= 6);
+            if (n < 6) break;
+            total = static_cast<uint16_t>(page[1] | (page[2] << 8));
+            expected.insert(expected.end(), page + 6, page + n);
+            start = static_cast<uint16_t>(start + page[5]);
+            if (start >= total || page[5] == 0) break;
+        }
+        delete fresh;
+        // A type's description gives each value as its default; a fresh
+        // instance need not be there (the wah's sweep is not)
+        for (size_t pos = 0; pos + 2 <= expected.size(); pos += 2 + expected[pos + 1]) {
+            if (expected[pos] == describe::kRecordParameter) {
+                std::memcpy(expected.data() + pos + 2 + 20, expected.data() + pos + 2 + 16, 4);
+            }
+        }
+
+        size_t keyLen = std::strlen(key);
+        size_t header = 1 + keyLen + 5;
+        std::vector<uint8_t> records;
+        uint16_t start = 0;
+        int pages = 0;
+        do {
+            size_t n = types.WritePage(t, key, start, page, sizeof(page));
+            CHECK(n >= header && n <= link::kMaxPayload);
+            if (n < header) break;
+            CHECK(page[0] == keyLen && std::memcmp(page + 1, key, keyLen) == 0);
+            const uint8_t* h = page + 1 + keyLen;
+            CHECK((h[0] | (h[1] << 8)) == total);
+            CHECK((h[2] | (h[3] << 8)) == start);
+            records.insert(records.end(), page + header, page + n);
+            start = static_cast<uint16_t>(start + h[4]);
+            if (h[4] == 0) break;
+        } while (start < total && ++pages < 50);
+        CHECK(start == total);
+        CHECK(records == expected);
+
+        // One node, a primitive, then parameters at their defaults
+        size_t pos = 0, count = 0;
+        while (pos + 2 <= records.size()) {
+            uint8_t tag = records[pos];
+            const uint8_t* f = records.data() + pos + 2;
+            if (count == 0) {
+                CHECK(tag == describe::kRecordNode && f[0] == 0 && f[1] == 0xFF && f[2] == describe::kRoutingNone);
+                CHECK(f[5] == keyLen && std::memcmp(f + 6, key, keyLen) == 0);
+            } else {
+                CHECK(tag == describe::kRecordParameter && f[0] == 0);
+                CHECK((f[3] & describe::kParamDerived) == 0);
+                CHECK(std::memcmp(f + 16, f + 20, 4) == 0);  // value == default
+            }
+            pos += 2 + records[pos + 1];
+            count++;
+        }
+        CHECK(pos == records.size() && count == total);
+    }
+}
+
 int main() {
     TestDefaultDecodes();
     TestDefaultBuilds();
@@ -1259,6 +1344,7 @@ int main() {
     TestStartValues();
     TestGlobalSettings();
     TestSettingsLink();
+    TestTypeDescriptions();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

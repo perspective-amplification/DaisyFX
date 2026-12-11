@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Oliver Gardiner
 //
-// Host tests for stable parameter IDs and the effect
-// description serialiser (core/describe). tests/host/stubs stands in for
+// Host tests for stable parameter IDs, the effect description serialiser
+// and effect type descriptions (core/describe). tests/host/stubs stands in for
 // libDaisy. Build and run on a PC, for example:
 //   g++ -std=c++20 -I. -Itests/host/stubs tests/host/describetests.cpp core/describe/description.cpp effects/effect.cpp effects/compoundeffect.cpp parameters/*.cpp core/link/cobs.cpp core/link/crc16.cpp core/link/link.cpp core/link/log.cpp -o describetests && ./describetests
 // or with MSVC:
@@ -437,6 +437,110 @@ void TestValues() {
     CHECK(describe::WriteValues(&pair, 9, 10, buf, sizeof(buf)) == 0);
 }
 
+// Pages through a captured type's description (TYPE_DESCRIPTION) with
+// buffers of size cap, checking each header
+Paged DescribeTypeAll(const describe::TypeDescriptions& types, size_t type, const char* key, size_t cap) {
+    Paged out;
+    uint16_t start = 0;
+    size_t keyLen = std::strlen(key);
+    size_t header = 1 + keyLen + 5;
+    do {
+        Bytes page(cap);
+        page.resize(types.WritePage(type, key, start, page.data(), cap));
+        if (page.size() < header || page[0] != keyLen || std::memcmp(page.data() + 1, key, keyLen) != 0) {
+            out.ok = false;
+            break;
+        }
+        const uint8_t* h = page.data() + 1 + keyLen;
+        uint16_t total = static_cast<uint16_t>(h[0] | (h[1] << 8));
+        if (out.pages > 0 && total != out.total) { out.ok = false; break; }
+        out.total = total;
+        if ((h[2] | (h[3] << 8)) != start) { out.ok = false; break; }
+        if (h[4] == 0 && start < total) { out.ok = false; break; }
+        out.records.insert(out.records.end(), page.begin() + static_cast<long>(header), page.end());
+        start = static_cast<uint16_t>(start + h[4]);
+        out.pages++;
+    } while (start < out.total && out.pages < 100);
+    if (start != out.total) out.ok = false;
+    return out;
+}
+
+void TestTypeDescriptions() {
+    Bytes arena(4096);
+    describe::TypeDescriptions types(arena.data(), arena.size());
+    types.Reset(3);
+
+    // A fresh instance: the same records as EFFECT_DESCRIPTION gives
+    Leaf fresh;
+    fresh.Init(48000.0f);
+    Paged reference = DescribeAll(&fresh, link::kMaxPayload);
+    CHECK(reference.ok);
+
+    // Captured from an instance whose values have moved: each value is
+    // still written as the default
+    Leaf moved;
+    moved.Init(48000.0f);
+    moved.GetParameter(0)->SetValue(0.9f);
+    moved.GetParameter(2)->SetValue(1200.0f);
+    CHECK(!types.Captured(1));
+    CHECK(types.Capture(1, &moved));
+    CHECK(types.Captured(1));
+    CHECK(!types.Captured(0) && !types.Captured(2) && !types.Captured(7));
+    CHECK(types.Used() == reference.records.size());
+
+    for (size_t cap : {150u, 200u, 300u, static_cast<unsigned>(link::kMaxPayload)}) {
+        Paged paged = DescribeTypeAll(types, 1, "leaf", cap);
+        CHECK(paged.ok);
+        CHECK(paged.total == reference.total);
+        CHECK(paged.records == reference.records);
+    }
+
+    Paged whole = DescribeTypeAll(types, 1, "leaf", link::kMaxPayload);
+    Reader r{whole.records.data(), whole.records.size()};
+    Parsed parsed;
+    ParseRecords(r, whole.total, parsed);
+    CHECK(parsed.ok);
+    CHECK(parsed.nodes.size() == 1 && parsed.nodes[0].index == 0 && parsed.nodes[0].parent == 0xFF &&
+          parsed.nodes[0].routing == describe::kRoutingNone && parsed.nodes[0].key == "leaf" &&
+          parsed.nodes[0].name == "Leaf");
+    CHECK(parsed.params.size() == 4);
+    for (const ParamRec& p : parsed.params) {
+        CHECK(p.node == 0);
+        CHECK(p.value == p.def);
+        CHECK((p.flags & describe::kParamDerived) == 0);
+    }
+
+    // Past the end and at the end; a type not captured; a buffer too small
+    uint8_t buf[link::kMaxPayload];
+    uint16_t total = whole.total;
+    CHECK(types.WritePage(1, "leaf", total, buf, sizeof(buf)) == 1 + 4 + 5);
+    CHECK(types.WritePage(1, "leaf", static_cast<uint16_t>(total + 1), buf, sizeof(buf)) == 0);
+    CHECK(types.WritePage(0, "nope", 0, buf, sizeof(buf)) == 0);
+    CHECK(types.WritePage(9, "nope", 0, buf, sizeof(buf)) == 0);
+    CHECK(types.WritePage(1, "leaf", 0, buf, 12) == 0);
+
+    // A compound captures every node, in pre-order
+    Pair pair;
+    pair.Init(48000.0f);
+    CHECK(types.Capture(2, &pair));
+    Paged pairPaged = DescribeTypeAll(types, 2, "pair", link::kMaxPayload);
+    CHECK(pairPaged.ok && pairPaged.records == DescribeAll(&pair, link::kMaxPayload).records);
+    // The first capture is untouched by the second
+    CHECK(DescribeTypeAll(types, 1, "leaf", link::kMaxPayload).records == reference.records);
+
+    // An arena too small: nothing captured, nothing used
+    Bytes small(reference.records.size() - 1);
+    describe::TypeDescriptions tight(small.data(), small.size());
+    tight.Reset(1);
+    CHECK(!tight.Capture(0, &fresh));
+    CHECK(!tight.Captured(0) && tight.Used() == 0);
+    CHECK(!tight.Capture(1, &fresh));  // Past Reset()'s count
+
+    // Reset forgets every capture
+    types.Reset(3);
+    CHECK(!types.Captured(1) && types.Used() == 0);
+}
+
 } // namespace
 
 int main() {
@@ -447,6 +551,7 @@ int main() {
     TestDescriptionPaging();
     TestChain();
     TestValues();
+    TestTypeDescriptions();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **9**.
+Protocol version: **12**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -27,7 +27,7 @@ The maximum payload is 508 bytes (512-byte decoded frame). Larger data, such as 
 
 ### Sequence numbers
 
-The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `VALUES`, `VALUES_CHANGED`, `CHAIN`, `PRESET`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, the `STATE`, `VALUES_CHANGED` and `SETTINGS` notifications, and `ERROR` for a frame it could not read) use sequence number 0.
+The app chooses a sequence number for each request; using 1-255 and wrapping is recommended. Every reply (`ACK`, `INFO`, `PONG`, `STATE`, `EFFECT_LIST`, `EFFECT_DESCRIPTION`, `TYPE_DESCRIPTION`, `VALUES`, `VALUES_CHANGED`, `CHAIN`, `SOUNDS`, `CONFIGURATION`, `LIMITS`, `COSTS`, `SETTINGS`, `ERROR`) carries the sequence number of the request it answers. Messages the pedal sends unprompted (`LOG`, the `STATE`, `VALUES_CHANGED` and `SETTINGS` notifications, and `ERROR` for a frame it could not read) use sequence number 0.
 
 ## Connection
 
@@ -63,6 +63,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x17` | `GET_LIMITS` | app → pedal | `LIMITS` or `ERROR` |
 | `0x18` | `GET_COSTS` | app → pedal | `COSTS` or `ERROR` |
 | `0x19` | `GET_SETTINGS` | app → pedal | `SETTINGS` or `ERROR` |
+| `0x1A` | `DESCRIBE_TYPE` | app → pedal | `TYPE_DESCRIPTION` or `ERROR` |
 | `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
 | `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
@@ -91,6 +92,7 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x98` | `LIMITS` | pedal → app | |
 | `0x99` | `COSTS` | pedal → app | |
 | `0x9A` | `SETTINGS` | pedal → app | |
+| `0x9B` | `TYPE_DESCRIPTION` | pedal → app | |
 | `0xA0` | `PRESET` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
@@ -253,9 +255,53 @@ Parameter record (tag 2):
 
 Values are IEEE 754 single-precision floats, little-endian. Enum values are the option index (0 to count - 1); integer values are whole numbers.
 
+A time parameter's value is always in milliseconds, whichever mode its mode toggle selects. While the toggle selects tempo mode (option 1):
+
+- **With a separate tempo parameter**, the effect follows that tempo. The time value is kept but not used until time mode is selected again. This applies to:
+  - the delay and mod delay effects, whose tempo is their hidden `Tempo BPM` parameter, which tap tempo sets;
+  - a chain time control with a tempo link (`GET_CHAIN`), whose tempo is the linked control.
+- **Otherwise**, the value is the length of a beat. The pedal shows it as 60000 / value BPM, and its encoder steps it in BPM.
+
 A derived parameter belongs to an effect inside a compound, and the compound sets it, so it is shown for information only. Inside a chain, from protocol version 9, only the parameters the chain sets are derived: targets of its fixed values and mappings (a conditional mapping included) and each tempo effect's tempo, which tap tempo sets. The chain's other inner parameters are not derived: the app can set them with `SET_PARAMETER` and sounds save them ([chain inner parameters](design/chains.md#inner-parameters)). Before version 9 every parameter of a node other than 0 was derived.
 
 Request again with `start + count` until it equals `total`. A record never spans messages.
+
+### `DESCRIBE_TYPE` (0x1A) and `TYPE_DESCRIPTION` (0x9B)
+
+Describes an effect type by its type key (protocol version 12), whether or not the running configuration lists it as a single effect. A chain editor uses it to find the parameters that a chain's fixed values, starting values and mappings can target. Every key in `COSTS` table 0 can be described, whatever the configuration holds.
+
+`DESCRIBE_TYPE`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| start | u16 | First record wanted |
+| key | string with u8 length | 1-15 characters, as in `COSTS` table 0 |
+
+`TYPE_DESCRIPTION`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| key | string with u8 length | As requested |
+| total | u16 | Records in the whole description |
+| start | u16 | As requested |
+| count | u8 | Records in this message |
+| records | | `count` records |
+
+The records are those of `EFFECT_DESCRIPTION`, describing one instance of the type at its defaults:
+
+- **Node record:** node 0, with parent 255, routing 0, the type's schema version, its key and its display name.
+- **Parameter records:** the type's parameters, each with node 0, in the order the type defines them. Internal parameters are left out, as in `EFFECT_DESCRIPTION`.
+- **Values:** each value is the parameter's default.
+- **Flags:** no parameter is flagged derived.
+- **Display row, binding, control, macro role and display name:** these are what the type has when the pedal plays it as a single effect. Inside a chain, the chain's controls take their place.
+
+Read the pages as for `EFFECT_DESCRIPTION`: request again with `start + count` until it equals `total`. A description depends only on the firmware, so an app can keep it for as long as `INFO` reports the same firmware version.
+
+The pedal captures every description at startup, when it builds one of each type to measure it for `COSTS`, before it builds the configuration. A request therefore builds nothing, claims no buffer and does not affect audio. It works even for a type whose buffer pool the configuration uses up.
+
+Errors:
+- A payload of the wrong length, a key that is not one of this firmware's effect types (a chain's key included), or a start past the end gets `BAD_PAYLOAD`.
+- A type that could not be built at startup gets `NOT_SUPPORTED`. Such a type is also shown as unmeasured (65535) in `COSTS`.
 
 ### `GET_VALUES` (0x13) and `VALUES` (0x93)
 
@@ -327,7 +373,7 @@ A block's settings are parameters of its node with IDs from 128, set by fixed va
 
 A starting value (format 2, protocol version 10) gives an inner parameter the chain leaves editable a default of the chain's own: the parameter starts there, `EFFECT_DESCRIPTION` reports it as the default, applying a sound resets the parameter to it, and a sound saved on the pedal holds the parameter only if it differs from it. Sounds and `SET_PARAMETER` change it as any editable inner parameter. A starting value may not target node 0, a parameter the chain sets (a fixed value, a mapping target or a tempo effect's tempo) or an internal one, and must be within the parameter's range and whole for an enum or integer; a chain that breaks this is built invalid. A chain with no starting values is written as format 1, so older firmware still reads it; firmware before version 10 refuses a configuration with a format 2 chain.
 
-Each control record starts with its length (u16, the bytes after it). An app reads the fields it knows and skips to the end, so later versions can add fields.
+Each control record starts with its length (u16, the bytes after it). An app reads the fields it knows and skips to the end, so later versions can add fields. Every control has every field below, whatever its kind. The fields that apply to one kind only hold an empty string, 255 or a count of 0 for the other kinds, and the pedal refuses a record where they do not.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -342,10 +388,10 @@ Each control record starts with its length (u16, the bytes after it). An app rea
 | display row | u8 | 255 hidden, 254 the next free row |
 | min, max, default, step, display scale | f32 each | |
 | name | string | As shown on the pedal |
-| tempo-mode name | string | Time only: the name in tempo mode, or empty |
-| mode toggle | u8 | Time only: control ID of the enum control that selects tempo mode, or 255 |
-| tempo link | u8 | Time only: control ID of the control holding the tempo in BPM, or 255 |
-| option count | u8 | Enum only; then each option as its display string and its label (empty if the same as the display string). The display string may use the pedal's font glyphs; show the label |
+| tempo-mode name | string | The name in tempo mode, or empty. Empty unless the kind is time |
+| mode toggle | u8 | Control ID of the two-option enum control that selects tempo mode (option 1), or 255. 255 unless the kind is time |
+| tempo link | u8 | Control ID of the value control holding the tempo in BPM, or 255. 255 unless the kind is time; needs a mode toggle |
+| option count | u8 | Then each option, as its display string and its label (empty if the same as the display string). The display string may use the pedal's font glyphs; show the label. 1-16 for an enum, 0 for other kinds |
 
 A mapping sets a parameter of a node from a control whenever the effect updates:
 
@@ -397,7 +443,7 @@ The pedal clamps the value to the parameter's range and rounds enum and integer 
 | count | u8 | Entries in this message |
 | entries | | `count` times: node u8, parameter ID u8, value f32 |
 
-If more values changed than fit, the rest follow in further messages.
+The reply to `SET_PARAMETER` holds exactly one entry, the value applied, and carries the request's sequence number. Every other `VALUES_CHANGED` is a notification: it is sent only while subscribed, and it has sequence number 0. If more values changed than fit in one notification, the rest follow in further notifications, at the next checks (about every 33 ms), also with sequence number 0.
 
 ### `SELECT_EFFECT` (0x21)
 
@@ -501,7 +547,7 @@ No payload. Stores the current values in the current sound, as the sound menu's 
 
 ## Configuration
 
-Messages `0x16`, `0x35` and `0x97` (protocol version 7) read the configuration the pedal is running and replace it ([configurations](design/configurations.md)). The record is the configuration record described there: its chains (single effects by type key, chains as [chain records](#chain-record)) and its sounds, each as in the [sound list record](#sound-list-record). `tools/chains/chainc.py --config` compiles one from JSON.
+Messages `0x16`, `0x35` and `0x97` (protocol version 7) read the configuration the pedal is running and replace it ([configurations](design/configurations.md)). The record is the configuration record described there: its chains (single effects by type key, chains as [chain records](#chain-record)) and its sounds, each as in the [sound list record](#sound-list-record). `tools/chains/chainc.py --config` compiles one from JSON, written as [chain and configuration JSON](design/chain-json.md) specifies. An app that writes records from that JSON must give the same bytes.
 
 ### `GET_CONFIGURATION` (0x16) and `CONFIGURATION` (0x97)
 
@@ -537,7 +583,7 @@ Replaces the configuration. Pages go in order, as for `PUT_SOUNDS`; the pedal re
 
 When the last page arrives, the pedal checks what it can without building the configuration, and refuses with `BAD_PAYLOAD`, logging why: a record that does not decode, no chains, an effect this firmware does not have (as a chain or inside one), a chain record that does not decode, or more uses of an effect than its buffer pool holds (32 delays, 2 mod delays, 4 reverbs, 4 slapbacks, 4 12-strings, 8 choruses, 8 flangers). It refuses with `BAD_STATE` in the tuner, in settings, with the sound menu open, or while a restart is pending.
 
-Otherwise it writes the record to flash, in the copy not in use, so the running configuration stays stored as the previous one. If the configuration has sounds, they replace the pedal's sound list; one without sounds leaves the list as it is. A failed write of the configuration gets `STORAGE_FAILED` and changes nothing; a failed write of its sounds is logged and the previous sounds stay. The pedal then replies `ACK` (allow 5 seconds), passes audio through dry, and about half a second later restarts to build it. The serial port disappears and comes back: send `HELLO` again.
+Otherwise it writes the record to flash, in the copy not in use, so the running configuration stays stored as the previous one. If the configuration has sounds, they replace the pedal's stored sound list; one without sounds leaves the list as it is. This upload is the only time a configuration's sounds replace a stored list. At startup a stored sound list is always used, and a configuration's sounds start the list only when none is stored or it cannot be read ([sounds](design/sounds.md#startup)). A failed write of the configuration gets `STORAGE_FAILED` and changes nothing; a failed write of its sounds is logged and the previous sounds stay. The pedal then replies `ACK` (allow 5 seconds), passes audio through dry, and about half a second later restarts to build it. The serial port disappears and comes back: send `HELLO` again.
 
 Heap and CPU can only be measured by building. At startup, if the stored configuration cannot be built in full (a chain left out for heap or CPU), the pedal uses the copy stored before it, or else the built-in configuration, and reports it in `CONFIGURATION`'s source. Nothing stored is erased. A chain that is built but whose record cannot be set up (an unknown parameter, say) does not count: it is listed, passes audio through and shows the fault.
 
@@ -562,6 +608,8 @@ Messages `0x17`, `0x18`, `0x98` and `0x99` (protocol version 8) say what a confi
 | max nodes | u8 | In a chain record (32) |
 | max mappings | u8 | In a chain record (64) |
 | max configuration bytes | u16 | The longest configuration record the pedal stores |
+
+The warn and refuse levels apply to each built chain's own measurement at startup, as `COSTS` table 1 reports it, and take the larger of its two figures: a chain is warned of when `max(default, max)` is at or over warn, and left out when it is at or over refuse. In practice that is usually the cost at maximum. Adding up the figures of a chain's effect types (`COSTS` table 0) gives only the app's estimate. A single effect is measured in the same way as a chain.
 
 ### `GET_COSTS` (0x18) and `COSTS` (0x99)
 
@@ -681,11 +729,12 @@ The protocol version increases when a change would break an existing app or firm
 | 3 | Editing and notifications `0x20`-`0x24`, `VALUES_CHANGED`, error `BAD_STATE` |
 | 4 | Presets `0x30`-`0x32`, `PRESET`, error `STORAGE_FAILED` |
 | 5 | `GET_CHAIN` and `CHAIN`; `EFFECT_LIST` chain flag; a length byte in each `EFFECT_DESCRIPTION` record; the log level returns to info when the app is gone. Clarified: connection timing, one request at a time, USB IDs, control indices |
+| 6 | Sounds replace effect and preset modes: `GET_SOUNDS`, `SOUNDS`, `PUT_SOUNDS`, `SELECT_SOUND`, `SAVE_SOUND`; `STATE` reports the sound index, the edited flag and the sound count; `LOAD_PRESET` and the preset messages `0x30`-`0x32` reply `NOT_SUPPORTED` |
+| 7 | `GET_CONFIGURATION`, `CONFIGURATION` and `PUT_CONFIGURATION`: the configuration is read and replaced, and the pedal restarts to build it |
+| 8 | `GET_LIMITS`, `LIMITS`, `GET_COSTS` and `COSTS`: what a configuration can hold and what each effect type and chain costs |
 | 9 | A chain's inner parameters that it does not set are editable: not flagged derived, set by `SET_PARAMETER`, saved in sounds and accepted by `PUT_SOUNDS` |
 | 10 | Chain record format 2: starting values for inner parameters, in `GET_CHAIN`, `CONFIGURATION` and `PUT_CONFIGURATION` |
 | 11 | Settings: `GET_SETTINGS`, `SET_SETTING`, `SETTINGS` and its notification |
-| 8 | `GET_LIMITS`, `LIMITS`, `GET_COSTS` and `COSTS`: what a configuration can hold and what each effect type and chain costs |
-| 7 | `GET_CONFIGURATION`, `CONFIGURATION` and `PUT_CONFIGURATION`: the configuration is read and replaced, and the pedal restarts to build it |
-| 6 | Sounds replace effect and preset modes: `GET_SOUNDS`, `SOUNDS`, `PUT_SOUNDS`, `SELECT_SOUND`, `SAVE_SOUND`; `STATE` reports the sound index, the edited flag and the sound count; `LOAD_PRESET` and the preset messages `0x30`-`0x32` reply `NOT_SUPPORTED` |
+| 12 | `DESCRIBE_TYPE` and `TYPE_DESCRIPTION`: an effect type's description by type key, whatever the configuration holds. Clarified: the JSON form of chains and configurations ([chain and configuration JSON](design/chain-json.md)); which replies carry the request's sequence number; that every chain control record has every field; what a time value means in tempo mode; the sequence number of further `VALUES_CHANGED`; that the CPU limits compare a chain's larger figure; when a configuration's sounds replace the sound list |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
