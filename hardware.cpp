@@ -5,6 +5,7 @@
 #include "ui/knob.h"
 #include "core/link/log.h"
 #include "core/link/usbport.h"
+#include "controls.h"
 #include "platform.h"
 #include "version.h"
 
@@ -70,6 +71,10 @@ void Hardware::InitLink()
     info.bootloader = link::UsbPort::GetBootloaderVersion();
     info.name       = kFirmwareName;
     info.version    = kFirmwareVersion;
+    info.knobs        = NUM_PANEL_KNOBS;
+    info.encoders     = NUM_ENCODERS;
+    info.footswitches = NUM_SWITCHES;
+    info.displayRows  = kDisplayParameterRows;
 
     g_link.Init(&g_usbPort, &g_usbPort, info);
     g_usbPort.Init(&g_link);

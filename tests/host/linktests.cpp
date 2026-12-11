@@ -135,6 +135,10 @@ struct Fixture {
         info.bootloader = bootloader;
         info.name       = "DaisyFX";
         info.version    = "0.1.0+test";
+        info.knobs        = 6;
+        info.encoders     = 2;
+        info.footswitches = 4;
+        info.displayRows  = 9;
         link.Init(&port, &port, info);
         link.SetBeforeBootloader([](void* ctx) { (*static_cast<int*>(ctx))++; }, &beforeCalls);
     }
@@ -258,7 +262,11 @@ void TestHelloInfoThenHeldLogs() {
     CHECK(p[6] == 7);
     CHECK(std::string(p.begin() + 7, p.begin() + 14) == "DaisyFX");
     CHECK(p[14] == 10);
-    CHECK(std::string(p.begin() + 15, p.end()) == "0.1.0+test");
+    CHECK(p.size() == 29);
+    CHECK(std::string(p.begin() + 15, p.begin() + 25) == "0.1.0+test");
+    // The panel, from protocol version 13: knobs, encoders, footswitches,
+    // display rows
+    CHECK(p[25] == 6 && p[26] == 2 && p[27] == 4 && p[28] == 9);
 
     CHECK(frames[1].type == static_cast<uint8_t>(MessageType::Log));
     CHECK(frames[1].seq == 0);

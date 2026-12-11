@@ -37,7 +37,7 @@ Series blocks have no parameters yet. With the values today's compounds use, the
 
 ### Controls
 
-A chain's own parameters, which the pedal and the app show and presets store, exactly as a compound's are today: ID, kind (value, enum, time, integer), name, display name, range, default, enum options, binding (knob, encoder or button, with taper, step and reversal), macro role and whether primary, display row, and for a time control the ID of its mode toggle.
+A chain's own parameters, which the pedal and the app show and presets store, exactly as a compound's are today: ID, kind (value, enum, time, integer), name, display name, range, default, enum options, binding (a knob, with its taper, or none), how E2 edits it (step and reversal), macro role and whether primary, display row, and for a time control the ID of its mode toggle.
 
 ### Mappings
 
@@ -80,7 +80,7 @@ One binary format, used for factory chains now and for uploads and flash in phas
 | control count | u8 | Then each control record (below) |
 | mapping count | u8 | Then each: control ID u8, node u8, parameter ID u8, kind u8 (0 linear, 1 reciprocal), scale f32, offset f32, condition control ID u8 (255 for none), condition option u8 |
 
-Each control record starts with its own length (u16, the bytes after it), so fields can be added at the end and a reader skips those it does not know. Then: ID u8 (0-127), kind u8 (0 value, 1 enum, 2 time, 3 integer), flags u8 (1 primary for its macro role, 2 wrap, 4 encoder reversed, 8 scaled display), binding u8 (0 none, 1 knob, 2 encoder, 3 button), control index u8 (255 for none), knob curve u8, macro role u8, display row u8 (255 hidden, 254 next free), min, max, default, encoder step and display scale as f32, name, tempo-mode name (time; empty for none), mode toggle control ID u8 and tempo control ID u8 (time; 255 for none), option count u8, then each option as its display string and its label (empty if the same).
+Each control record starts with its own length (u16, the bytes after it), so fields can be added at the end and a reader skips those it does not know. Then: ID u8 (0-127), kind u8 (0 value, 1 enum, 2 time, 3 integer), flags u8 (1 primary for its macro role, 2 wrap, 4 reversed, 8 scaled display), binding u8 (0 none, 1 knob; from protocol version 13 the pedal refuses others), control index u8 (the knob, 255 for none), knob curve u8, macro role u8, display row u8 (255 hidden, 254 next free), min, max, default, step (for E2) and display scale as f32, name, tempo-mode name (time; empty for none), mode toggle control ID u8 and tempo control ID u8 (time; 255 for none), option count u8, then each option as its display string and its label (empty if the same).
 
 Limits (to be confirmed against memory): 32 nodes, depth 6, 32 controls, 128 fixed values, 64 mappings, 64 starting values. The largest record fits one 4 KiB flash sector.
 

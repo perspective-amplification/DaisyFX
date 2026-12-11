@@ -4,6 +4,7 @@
 
 #include <cstring>
 
+#include "../../controls.h"
 #include "../../parameters/enumparameter.h"
 #include "../../parameters/timeparameter.h"
 
@@ -95,6 +96,12 @@ uint8_t KindCode(ParameterKind kind) {
     return 0;
 }
 
+// An effect's parameters are on a knob, the expression pedal or none;
+// encoders and their pushes are settings' bindings (protocol version 13).
+// The expression pedal is a knob inside the firmware (KNOB_EXP_IDX) but its
+// own binding in the protocol: binding 4, control 0, the EP jack.
+constexpr uint8_t kBindingExpression = 4;
+
 uint8_t BindingCode(ControlBinding binding) {
     switch (binding) {
         case ControlBinding::NONE:          return 0;
@@ -144,6 +151,13 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p, bool
 
     int display = p->GetDisplayIndex();
     int control = p->GetIndex();
+    uint8_t binding = BindingCode(p->GetControlBinding());
+    // A push is numbered by its encoder: E2's push (Start On) is control 1
+    if (p->GetControlBinding() == ControlBinding::BUTTON) control = EncoderForButton(control);
+    if (p->GetControlBinding() == ControlBinding::POTENTIOMETER && control == KNOB_EXP_IDX) {
+        binding = kBindingExpression;
+        control = 0;
+    }
 
     size_t at = w.BeginRecord(kRecordParameter);
     w.U8(nodeIndex);
@@ -151,7 +165,7 @@ void WriteParameterRecord(Writer& w, uint8_t nodeIndex, EffectParameter* p, bool
     w.U8(KindCode(kind));
     w.U8(flags);
     w.U8(display >= 0 && display < 0xFF ? static_cast<uint8_t>(display) : kNoIndex);
-    w.U8(BindingCode(p->GetControlBinding()));
+    w.U8(binding);
     w.U8(control >= 0 && control < 0xFF ? static_cast<uint8_t>(control) : kNoIndex);
     w.U8(MacroCode(p->GetMacroRole()));
     w.F32(p->GetMin());

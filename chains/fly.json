@@ -29,7 +29,7 @@
     {"id": 4, "name": "Echo Fdbk", "min": 0, "max": 0.65, "default": 0.26,
      "map": [{"to": "delay", "id": 1, "scale": 0.42, "offset": 0.16, "note": "Feedback"}]},
     {"id": 5, "name": "Time", "kind": "time", "min": 10, "max": 2000, "default": 556,
-     "encoder": {"index": 0, "step": 1, "reversed": true},
+     "step": 1, "reversed": true,
      "tempoName": "Tempo", "modeToggle": 6,
      "note": "A beat in ms (556 ms is about 108 BPM), shown as BPM in tempo mode",
      "map": [
@@ -38,7 +38,7 @@
        {"to": "delay", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
      ]},
     {"id": 6, "name": "Tempo Mode", "kind": "enum", "options": ["Time", "Tempo"], "default": 1,
-     "button": 5, "row": "hidden",
+     "row": "hidden",
      "map": [{"to": "delay", "id": 4, "note": "Mode"}]}
   ]
 }

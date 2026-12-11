@@ -124,7 +124,7 @@ private:
     EffectParameter* expHeel_ = nullptr;
     EffectParameter* expToe_ = nullptr;
 
-    // Expression pedal calibration in the menu (encoder 2's push)
+    // Expression pedal calibration in the menu (encoder 1's push)
     bool calibrating_ = false;
     settings::ExpSweep sweep_;
     uint32_t lastSweepDisplayMs_ = 0;

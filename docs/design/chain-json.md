@@ -87,8 +87,8 @@ Each control becomes one parameter of node 0, written as a control record in lis
 | `options` | enum only, 1-16 | list | | option count u8 and the options |
 | `wrap` | no | boolean | `true` | flags bit 1, for an enum only |
 | `knob` | no | `{"index": n, "curve": c}` | | binding 1, control index, knob curve |
-| `encoder` | no | `{"index": n, "step": x, "reversed": b}` | | binding 2, control index, step, flags bit 2 |
-| `button` | no | integer | | binding 3, control index |
+| `step` | no | number | 0.01 | step f32: how far one click of E2 moves it when editing |
+| `reversed` | no | boolean | `false` | flags bit 2: E2 edits it the other way |
 | `macro` | no | `none`, `mix`, `depth`, `rate`, `feedback`, `subdivision` | `none` | macro role u8: 0-5 |
 | `primary` | no | boolean | `true` | flags bit 0, only when `macro` is not `none` |
 | `row` | no | integer 0-255, `"auto"` or `"hidden"` | `"auto"` | display row u8: the number, 254 for auto, 255 for hidden |
@@ -104,12 +104,10 @@ Rules:
   - For an enum, `min` and `max` are not read (they are ignored if given). The record has min 0 and max equal to the option count minus 1.
   - For other kinds, `min` <= `default` <= `max`.
   - For an enum or integer, min, max and default must be whole numbers.
-- **Binding.** At most one of `knob`, `encoder` and `button`. With none, the binding is 0 and the control index is 255.
-  - `knob.index` and `encoder.index` are *truncated*. `button` is the index itself, also *truncated*.
-  - `knob.curve` is one of `lin` (0, the default), `log` (1), `log_a` (2), `reverse_log` (3), `w_taper` (4), `squared` (5) and `cubed` (6). For other bindings the curve byte is 0.
-  - `encoder.step` defaults to 0.01, and so does the step of any control that is not on an encoder.
-  - `encoder.reversed` defaults to false.
-  - The pedal refuses a control index of 255 with a binding, so 255 is not a usable index.
+- **Binding.** A control is on a knob (`knob`) or on none: the binding is 1, or 0 with control index 255 (protocol version 13; there is no encoder or button binding, as E1 selects and E2 edits any control on the display, and E2's push works a mode toggle).
+  - `knob.index` is *truncated*, and counts from 0: 0 is the knob labelled K1. The pedal refuses an index at or above `INFO`'s knob count, which the script does not know, so it accepts 0-254.
+  - `knob.curve` is one of `lin` (0, the default), `log` (1), `log_a` (2), `reverse_log` (3), `w_taper` (4), `squared` (5) and `cubed` (6). With no knob the curve byte is 0.
+  - Two controls may be on the same knob; the pedal moves each.
 - **Flags** byte: bit 0 primary, bit 1 wrap, bit 2 reversed, bit 3 scaled.
 - **Time-only fields.** `tempoName`, `modeToggle` and `tempoLink` are refused on a control that is not `time`. The record still always writes all three, as an empty string and two 255 bytes.
   - `modeToggle` must name an `enum` control with exactly two options. Option 1 selects tempo mode.

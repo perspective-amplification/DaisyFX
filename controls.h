@@ -20,6 +20,10 @@ namespace perspective {
 
 #define NUM_KNOBS       7
 
+// Knobs on the panel, K1-K6: the expression pedal input is not one. INFO
+// reports this count, and a chain control's knob must be below it.
+#define NUM_PANEL_KNOBS KNOB_EXP_IDX  // 6
+
 // ========== MACRO KNOB ASSIGNMENT ==========
 // Knobs 1-5 are statically dedicated to macro roles across all effects.
 // An effect only responds to a macro knob if it tags a parameter with the
@@ -48,10 +52,22 @@ namespace perspective {
 #define NUM_ENCODERS    2
 
 // ========== ENCODER BUTTON INDICES ==========
-// Encoder push buttons (offset by NUM_SWITCHES for unique indices)
-// These are used as toggle/button controls separate from rotation
-#define ENCODER_1_BUTTON_IDX    (NUM_SWITCHES + 1)  // 5
-#define ENCODER_2_BUTTON_IDX    (NUM_SWITCHES + 0)  // 4
+// Encoder push buttons, as button event indices (offset by NUM_SWITCHES).
+// Hardware::InitControls() adds the push of encoderPins[0] as button 4 and
+// that of encoderPins[1] as button 5. Checked on the pedal on 2026-12-11:
+// button 4 is the push on the encoder labelled E1 and button 5 the push on
+// E2. (Until then these names were the wrong way round; the handlers were
+// always on the right buttons.)
+#define ENCODER_1_BUTTON_IDX    (NUM_SWITCHES + 0)  // 4
+#define ENCODER_2_BUTTON_IDX    (NUM_SWITCHES + 1)  // 5
+
+// The encoder whose push is this button index, or -1: the protocol numbers a
+// push by its encoder (E2's push is control 1)
+constexpr int EncoderForButton(int buttonIndex) {
+    return buttonIndex == ENCODER_1_BUTTON_IDX ? ENCODER_1_IDX
+         : buttonIndex == ENCODER_2_BUTTON_IDX ? ENCODER_2_IDX
+         : -1;
+}
 
 // ========== LED INDICES ==========
 #define LED_1_IDX       0

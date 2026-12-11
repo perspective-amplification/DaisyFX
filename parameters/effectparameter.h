@@ -26,7 +26,9 @@ enum class ParameterKind {
 };
 
 // Which physical control, if any, drives a parameter, set independently of
-// its ParameterKind via BindPotentiometer/BindEncoder/BindButton.
+// its ParameterKind via BindPotentiometer/BindEncoder/BindButton. An effect's
+// parameters are on a knob or on none (protocol version 13): encoder and
+// button bindings are for the pedal's settings (pedal/pedalsettings.cpp).
 enum class ControlBinding {
     NONE,
     POTENTIOMETER,
@@ -71,10 +73,10 @@ enum class MacroRole {
 //
 // A parameter's ParameterKind (Value/Enum/Time/Integer) defines what its
 // value means and how it is stepped and displayed. Independently, a
-// ControlBinding (Potentiometer/Encoder/Button/None) defines which physical
-// control - if any - drives it, set via BindPotentiometer/BindEncoder/
-// BindButton when the effect builds its parameter list. The two are
-// orthogonal: any kind can be bound to any control that makes sense for it.
+// ControlBinding defines which physical control - if any - drives it, set
+// when the effect builds its parameter list: a knob (BindPotentiometer) or
+// none for an effect's parameters, and also an encoder or an encoder's push
+// for the pedal's settings. Any kind can be on a knob.
 //
 // NB: The displayIndex is used to determine the display order (0-based).
 // displayIndex -1 = hidden (not displayed), -2 = auto-assign (default).
@@ -138,8 +140,12 @@ public:
     bool IsInnerEditable() const { return innerEditable_; }
 
     // ---- Control binding ----
-    // Exactly one of these applies per parameter; effects call the one that
-    // matches the physical control they want to drive this parameter with.
+    // Exactly one of these applies per parameter. Effects only bind knobs:
+    // in play, E1 selects a parameter on the display and E2 edits it, with
+    // the step size and reversal SetStepSize()/SetReversed() give, and E2's
+    // push works a selected time parameter's mode toggle. Several parameters
+    // may share a knob. BindEncoder() and BindButton() (a button event index,
+    // such as ENCODER_2_BUTTON_IDX) are for settings only.
     void BindPotentiometer(int index, PotCurve curve = PotCurve::LIN);
     void BindEncoder(int index, float stepSize = 0.01f, bool reversed = false);
     void BindButton(int index);
@@ -168,8 +174,9 @@ public:
     virtual void Increment(int steps = 1);
     virtual void Decrement(int steps = 1);
 
-    // Called by the UI layer when a bound button is pressed. Default is a
-    // no-op; Enum overrides this to cycle to the next option.
+    // Called when a bound button is pressed (a setting), or E2's push for a
+    // time parameter's mode toggle. Default is a no-op; Enum overrides this
+    // to cycle to the next option.
     virtual void OnButtonPress();
 
 protected:

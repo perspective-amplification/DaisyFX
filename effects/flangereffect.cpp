@@ -138,7 +138,6 @@ void FlangerEffect::Init(float sampleRate) {
 
     static const char* kWaveNames[] = {"Sine", "Tri", "Saw", "Square"};
     auto* waveParam = new EnumParameter("Wave", kWaveNames, 4, 0);
-    waveParam->BindEncoder(ENCODER_2_IDX);
     AddParameter(5, waveParam);
 
     Update();

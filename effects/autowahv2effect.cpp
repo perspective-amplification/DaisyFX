@@ -176,11 +176,9 @@ void AutowahV2Effect::Init(float sampleRate) {
     AddParameter(5, sensitivityParam);
 
     auto* voiceParam = new EnumParameter("Voice", kVoiceLabels, 4, kVoiceRefined);
-    voiceParam->BindEncoder(ENCODER_1_IDX);
     AddParameter(6, voiceParam);
 
     auto* downBoostParam = new EnumParameter("Down+", kDownBoostLabels, 4, 1);
-    downBoostParam->BindEncoder(ENCODER_2_IDX);
     AddParameter(7, downBoostParam);
 
     Update();

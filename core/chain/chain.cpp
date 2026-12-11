@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "../../controls.h"
+
 namespace perspective {
 namespace chain {
 
@@ -201,7 +203,10 @@ Error Validate(const Spec& spec) {
         for (size_t j = 0; j < i; j++) {
             if (spec.controls[j].id == c.id) return Error::BadControl;
         }
-        if (c.kind > 3 || c.binding > 3 || c.macroRole > 5 || c.curve > 6) return Error::BadControl;
+        // A control is on a knob the panel has, or on none (protocol version
+        // 13): not an encoder (2), a push (3) or the expression pedal (4)
+        if (c.kind > 3 || c.binding > 1 || c.macroRole > 5 || c.curve > 6) return Error::BadControl;
+        if (c.binding == 1 && c.control >= NUM_PANEL_KNOBS) return Error::BadControl;
         if (!Finite(c.min) || !Finite(c.max) || !Finite(c.def) || !Finite(c.step) || !Finite(c.scale)) {
             return Error::BadControl;
         }

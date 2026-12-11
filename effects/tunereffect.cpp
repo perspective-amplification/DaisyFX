@@ -45,7 +45,7 @@ void TunerEffect::Init(float sampleRate) {
 
     if (parameters_.empty()) {
         auto* tuningRefParam = new ValueParameter("Tuner Ref", 420.0f, 460.0f, 440.0f, 0);
-        tuningRefParam->BindEncoder(ENCODER_1_IDX, 0.5f);
+        tuningRefParam->SetStepSize(0.5f);  // On no control: set from the Tuner Ref setting
         AddParameter(0, tuningRefParam);
     }
 

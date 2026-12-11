@@ -218,7 +218,7 @@ def convert(path, chain=None):
         fail(path, f"more than {MAX_CONTROLS} controls")
     for c in raw_controls:
         where = f"control {c.get('id')}"
-        check_keys(path, c, ("id", "name", "kind", "min", "max", "default", "knob", "encoder", "button",
+        check_keys(path, c, ("id", "name", "kind", "min", "max", "default", "knob", "step", "reversed",
                              "macro", "primary", "row", "scale", "options", "wrap", "tempoName",
                              "modeToggle", "tempoLink", "map", "note"), where)
         cid = c.get("id")
@@ -245,22 +245,23 @@ def convert(path, chain=None):
         if kind in (1, 3) and any(v != int(v) for v in (lo, hi, default)):
             fail(path, f"{where}: whole numbers only")
 
-        flags, binding, index, curve, step = 0, 0, NONE, 0, 0.01
-        bindings = [b for b in ("knob", "encoder", "button") if b in c]
-        if len(bindings) > 1:
-            fail(path, f"{where}: one binding at most")
+        # Protocol version 13: a control is on a knob or on none. E1 selects
+        # and E2 edits any control on the display, so step and reversed say
+        # how E2 edits it, whatever its binding.
+        flags, binding, index, curve = 0, 0, NONE, 0
         if "knob" in c:
             binding, index = 1, int(c["knob"]["index"])
+            if index == NONE:
+                fail(path, f"{where}: a knob index of 255 is not usable")
             curve = CURVES.get(c["knob"].get("curve", "lin"))
             if curve is None:
                 fail(path, f"{where}: curve is one of {', '.join(CURVES)}")
-        elif "encoder" in c:
-            binding, index = 2, int(c["encoder"]["index"])
-            step = number(path, c["encoder"], "step", where, 0.01)
-            if c["encoder"].get("reversed", False):
-                flags |= FLAG_REVERSED
-        elif "button" in c:
-            binding, index = 3, int(c["button"])
+        step = number(path, c, "step", where, 0.01)
+        reversed_ = c.get("reversed", False)
+        if not isinstance(reversed_, bool):
+            fail(path, f"{where}: reversed is true or false")
+        if reversed_:
+            flags |= FLAG_REVERSED
         macro = MACROS.get(c.get("macro", "none"))
         if macro is None:
             fail(path, f"{where}: macro is one of {', '.join(MACROS)}")

@@ -55,7 +55,7 @@ struct Fixed {
 // Control flags
 constexpr uint8_t kControlPrimary  = 0x01;  // Primary for its macro role
 constexpr uint8_t kControlWrap     = 0x02;  // Enum wraps
-constexpr uint8_t kControlReversed = 0x04;  // Encoder reversed
+constexpr uint8_t kControlReversed = 0x04;  // E2 edits it the other way
 constexpr uint8_t kControlScaled   = 0x08;  // Display value x scale
 
 // Display row: 0-253, or one of these
@@ -71,15 +71,15 @@ struct Control {
     uint8_t id = 0;
     uint8_t kind = 0;        // 0 value, 1 enum, 2 time (ms), 3 integer
     uint8_t flags = 0;
-    uint8_t binding = 0;     // 0 none, 1 knob, 2 encoder, 3 button
-    uint8_t control = kNone; // Control index within the binding's kind
+    uint8_t binding = 0;     // 0 none, 1 knob (protocol version 13: no others)
+    uint8_t control = kNone; // Knob index, below NUM_PANEL_KNOBS; kNone with no knob
     uint8_t curve = 0;       // Knob taper (PotCurve)
     uint8_t macroRole = 0;   // 0 none, 1 mix, 2 depth, 3 rate, 4 feedback, 5 subdivision
     uint8_t displayRow = kRowAuto;
     float min = 0.0f;
     float max = 1.0f;
     float def = 0.0f;
-    float step = 0.01f;      // Encoder step
+    float step = 0.01f;      // How far one click of E2 moves it when editing
     float scale = 1.0f;      // Display scale, with kControlScaled
     char name[kNameLen] = {};      // Display name, for example "K1 Mix"
     char altName[kNameLen] = {};   // Time: name in tempo mode; empty for none

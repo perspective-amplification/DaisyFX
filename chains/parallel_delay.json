@@ -32,7 +32,7 @@
      "knob": {"index": 5, "curve": "lin"}, "macro": "subdivision", "primary": false,
      "map": [{"to": "d2", "id": 2, "note": "Note"}]},
     {"id": 6, "name": "Time 1", "kind": "time", "min": 250, "max": 2000, "default": 500,
-     "encoder": {"index": 0, "step": 1}, "tempoName": "Tempo 1", "modeToggle": 8,
+     "step": 1, "tempoName": "Tempo 1", "modeToggle": 8,
      "map": [
        {"to": "d1", "id": 3, "scale": 0.25, "when": {"control": 2, "option": 0}, "note": "Time mode: x 1/16"},
        {"to": "d1", "id": 3, "scale": 0.5, "when": {"control": 2, "option": 1}, "note": "Time mode: x 1/8"},
@@ -46,7 +46,7 @@
        {"to": "d1", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
      ]},
     {"id": 7, "name": "Time 2", "kind": "time", "min": 250, "max": 2000, "default": 500,
-     "encoder": {"index": 1, "step": 1}, "tempoName": "Tempo 2", "modeToggle": 9,
+     "step": 1, "tempoName": "Tempo 2", "modeToggle": 9,
      "map": [
        {"to": "d2", "id": 3, "scale": 0.25, "when": {"control": 5, "option": 0}, "note": "Time mode: x 1/16"},
        {"to": "d2", "id": 3, "scale": 0.5, "when": {"control": 5, "option": 1}, "note": "Time mode: x 1/8"},
@@ -60,10 +60,10 @@
        {"to": "d2", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
      ]},
     {"id": 8, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 0,
-     "button": 5, "row": "hidden",
+     "row": "hidden",
      "map": [{"to": "d1", "id": 4, "note": "Mode"}]},
     {"id": 9, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 0,
-     "button": 4, "row": "hidden",
+     "row": "hidden",
      "map": [{"to": "d2", "id": 4, "note": "Mode"}]}
   ]
 }

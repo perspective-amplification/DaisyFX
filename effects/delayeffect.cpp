@@ -142,12 +142,11 @@ void DelayEffect::Init(float sampleRate) {
 
     // TimeParameter with milliseconds range (10-2000 ms), 1ms step in time mode, 0.5 BPM in tempo mode
     auto* timeParam = new TimeParameter("Time", 10.0f, 2000.0f, 500.0f, "Tempo");
-    timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
+    timeParam->SetStepSize(1.0f);  // E2 steps it when editing
     AddParameter(3, timeParam);
     timeParamIndex_ = 3;  // Track time parameter index
 
-    auto* tempoModeParam = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1);  // Hidden - tempo mode toggle
-    tempoModeParam->BindButton(ENCODER_1_BUTTON_IDX);
+    auto* tempoModeParam = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1);  // Hidden - tempo mode toggle, on E2's push
     AddParameter(4, tempoModeParam);
     timeParam->SetModeToggle(tempoModeParam);
 

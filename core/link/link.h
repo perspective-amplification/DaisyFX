@@ -50,6 +50,11 @@ struct DeviceInfo {
     BootloaderVersion bootloader = BootloaderVersion::None;
     const char*       name       = "";
     const char*       version    = "";
+    // The panel, numbered from 0 in the protocol (protocol version 13)
+    uint8_t           knobs        = 0;
+    uint8_t           encoders     = 0;
+    uint8_t           footswitches = 0;
+    uint8_t           displayRows  = 0;  // Parameter rows below the title
 };
 
 class Link;

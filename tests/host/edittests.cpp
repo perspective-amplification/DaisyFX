@@ -143,6 +143,35 @@ void TestKnobPickup() {
     CHECK(pickup.Offer(1.0f, 2.0f, 0.5f));    // Jumped past 2
 }
 
+// Two parameters on one knob each have their own pickup (protocol version
+// 13): the knob takes each only once it reaches that one's value
+void TestSharedKnobPickup() {
+    int a = 0, b = 0;  // Stand-ins for two parameters' addresses
+    KnobPickups pickups;
+    pickups.ArmAll();  // An effect or sound change
+    // a is at 0.3 and b at 0.7: turning up from 0 catches a first
+    CHECK(!pickups.Offer(&a, 0.10f, 0.3f, 0.01f) && !pickups.Offer(&b, 0.10f, 0.7f, 0.01f));
+    CHECK(pickups.Offer(&a, 0.40f, 0.3f, 0.01f));    // Passed 0.3
+    CHECK(!pickups.Offer(&b, 0.40f, 0.7f, 0.01f));   // Not yet 0.7
+    CHECK(pickups.Offer(&a, 0.80f, 0.40f, 0.01f));   // a follows the knob
+    CHECK(pickups.Offer(&b, 0.80f, 0.7f, 0.01f));    // Passed 0.7
+
+    // The app sets b: only b is armed again
+    pickups.Arm(&b);
+    CHECK(pickups.Offer(&a, 0.20f, 0.80f, 0.01f));
+    CHECK(!pickups.Offer(&b, 0.20f, 0.9f, 0.01f));
+
+    // An effect change arms both
+    pickups.ArmAll();
+    CHECK(!pickups.Offer(&a, 0.20f, 0.5f, 0.01f) && !pickups.Offer(&b, 0.20f, 0.5f, 0.01f));
+
+    // Past its capacity a parameter applies directly
+    pickups.ArmAll();
+    int many[KnobPickups::kCapacity + 1];
+    for (size_t i = 0; i < KnobPickups::kCapacity; i++) CHECK(!pickups.Offer(&many[i], 0.0f, 0.5f, 0.01f));
+    CHECK(pickups.Offer(&many[KnobPickups::kCapacity], 0.0f, 0.5f, 0.01f));
+}
+
 void TestFindParameter() {
     Pair pair;
     pair.Init(48000.0f);
@@ -215,6 +244,7 @@ void TestValueTracker() {
 int main() {
     TestValueForKnob();
     TestKnobPickup();
+    TestSharedKnobPickup();
     TestFindParameter();
     TestValueTracker();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

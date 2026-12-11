@@ -130,11 +130,12 @@ A pedal holds one configuration: its chains, and an ordered list of sounds. A so
 - [x] Edit child parameters from the app: those no mapping or fixed value sets as ordinary parameters saved in sounds; fixed values and mapped parameters by editing the chain. Done in the firmware (protocol version 9, [chains](docs/design/chains.md#inner-parameters)); DaisyControl not yet. Decided in December 2026: tap tempo's targets are not editable either; sounds save inner values only where changed; applying a sound resets the rest to their defaults; the pedal's controls do not show them; an edit that renumbers nodes bumps the chain's schema version.
 - [x] Let a chain give an editable inner parameter a starting value other than its effect's default, without locking it as a fixed value does. Done in the firmware (chain record format 2, protocol version 10, [chains](docs/design/chains.md#inner-parameters)); DaisyControl not yet. Decided in December 2026: the starting value becomes the parameter's default in that chain, so sounds and the app follow it; a chain without starting values stays format 1; the factory chains do not use them.
 - [x] Describe any effect type by key for the chain editor, whatever the configuration holds, and specify the JSON form of chains and configurations so DaisyControl writes the same records as `chainc.py`. Done in the firmware (protocol version 12, `DESCRIBE_TYPE`, [protocol](docs/protocol.md#describe_type-0x1a-and-type_description-0x9b); [chain and configuration JSON](docs/design/chain-json.md)); DaisyControl not yet. Decided in December 2026: each type's records are captured at startup, as it is measured for `GET_COSTS`, rather than defined statically or built on request, so a request claims no pool and does not touch audio.
+- [x] Decouple the app from platform names and settle what the pedal's controls can drive. Done in the firmware and test page (protocol version 13, [protocol](docs/protocol.md#info-0x81), [controls](docs/design/controls-and-parameters.md)); DaisyControl not yet. Decided in December 2026: `INFO` reports the knob, encoder, footswitch and display row counts; controls are numbered from 0 in the protocol and from 1 for people (K1-K6, E1/E2, B1-B4); an effect's parameters are on a knob, the expression pedal (binding 4, control 0, as the wah's sweep) or none, and a chain's controls on a knob or none, as encoder 1 selects and encoder 2 edits, and encoder 2's push works the selected time parameter's mode toggle; footswitches are never bound; two parameters may share a knob, each with its own pickup.
 
 ##### Sounds on the pedal
 
 - Playing: switches 1 and 2 step to the next and previous sound. The title shows the position and name (`3/12 Sandman solo`). Knobs and encoders change the current sound live; the title gains `*` once it differs from the saved values. Unsaved changes are dropped when leaving the sound, as two sounds can share a chain.
-- Holding switch 1 (no longer needed to enter preset mode) opens the sound menu. Encoder 2 turns through the items and its push confirms; holding switch 1 again leaves without changing anything. Switch 2 hold (tuner), switches 3 and 4 and the settings menu are unchanged.
+- Holding switch 1 (no longer needed to enter preset mode) opens the sound menu. Encoder 2 turns through the items and encoder 1's push confirms; holding switch 1 again leaves without changing anything. Switch 2 hold (tuner), switches 3 and 4 and the settings menu are unchanged.
 
 | Item | Action |
 | --- | --- |
@@ -160,7 +161,7 @@ Every effect of every chain is built at startup, so the heap and external RAM mu
 
 ##### Controls
 
-Controls have two layers. The app can edit every parameter in a chain. The pedal exposes a chosen subset: knobs 1-5 keep the Mix, Depth, Rate, Feedback and Subdivision roles; knob 6 and the encoders take what matters most for the chain. The app proposes a mapping and the user can change it. Deeper edits are saved with the chain or sound.
+Controls have two layers. The app can edit every parameter in a chain. The pedal exposes a chosen subset: knobs 1-5 keep the Mix, Depth, Rate, Feedback and Subdivision roles; knob 6 takes what matters most for the chain, and the encoders select and edit any parameter on the display (protocol version 13). The app proposes a mapping and the user can change it. Deeper edits are saved with the chain or sound.
 
 #### 8. Android tablets and offline use
 
@@ -185,7 +186,7 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 ## Suggested first priorities
 
 - [ ] Establish a repeatable hardware smoke checklist for both platforms, including jack normalization, independent amp DI, sound list restore and macro pickup.
-- [ ] Verify physical encoder-button labels against `controls.h` and the switch array. Reconcile the index discrepancy and stale comments only after confirming wiring.
+- [x] Verify physical encoder-button labels against `controls.h` and the switch array. Checked on the pedal on 2026-12-11: button 4 is E1's push and button 5 E2's, in the order `Hardware::InitControls()` adds them, so the `controls.h` names had been the wrong way round; they were corrected without changing which button does what (E1's push edits and chooses in the sound menu, E2's push switches time and tempo and sets Start On).
 - [ ] Check tuner entry from true bypass on hardware, including relay state and expected mute behaviour.
 - [x] Harden preset reads/writes: validate counts, identifiers, finite/ranged values and strings; add sector-fit assertions, error reporting and readback/CRC checks. Done in phase 5, except that values read from flash are not range-checked and a failed save from the pedal's menu is only logged.
 - [x] Add interruption-safe persistence (for example two reserved sectors with sequence numbers and commit validation), with a deliberate flash reservation and wear policy. Done in phase 5: two sectors per slot, the top 512 KiB of QSPI reserved.

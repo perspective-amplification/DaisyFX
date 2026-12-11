@@ -28,6 +28,7 @@
 #include "core/chain/chain.h"
 #include <algorithm>
 #include "configlimits.h"
+#include "controls.h"
 #include "globalsettings.h"
 #include "parameters/enumparameter.h"
 #include "parameters/valueparameter.h"
@@ -1136,7 +1137,7 @@ void TestDecodeRefuses() {
 void TestSettingsLink() {
     // The settings as the pedal makes them, with the four added in version 11
     std::vector<EffectParameter*> list = MakeSettings(true);
-    auto* startOn = new EnumParameter("E1 Btn Start", {"First", "Last"}, 0, 7);
+    auto* startOn = new EnumParameter("E2 Btn Start", {"First", "Last"}, 0, 7);
     startOn->SetId(settings::kIdStartOn);
     auto* last = new IntegerParameter("Last Sound", 0, 63, 0, -1);
     last->SetInternal(true);
@@ -1319,6 +1320,12 @@ void TestTypeDescriptions() {
                 CHECK(tag == describe::kRecordParameter && f[0] == 0);
                 CHECK((f[3] & describe::kParamDerived) == 0);
                 CHECK(std::memcmp(f + 16, f + 20, 4) == 0);  // value == default
+                // On a knob, the expression pedal (binding 4, control 0: the
+                // wah's sweep) or none (protocol version 13)
+                CHECK(f[5] <= 1 || f[5] == 4);
+                CHECK((f[5] == 0) == (f[6] == describe::kNoIndex));
+                if (f[5] == 1) CHECK(f[6] < NUM_PANEL_KNOBS);
+                if (f[5] == 4) CHECK(f[6] == 0 && std::strcmp(key, "wah") == 0);
             }
             pos += 2 + records[pos + 1];
             count++;

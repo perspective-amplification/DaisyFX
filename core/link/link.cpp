@@ -269,8 +269,13 @@ void Link::SendInfo(uint8_t seq) {
     payload[pos++] = static_cast<uint8_t>(info_.bootloader);
     PutU16(payload + pos, static_cast<uint16_t>(kMaxPayload));
     pos += 2;
-    pos = PutString(payload, pos, sizeof(payload), info_.name);
-    pos = PutString(payload, pos, sizeof(payload), info_.version);
+    constexpr size_t kPanelBytes = 4;  // Kept free for the panel's counts
+    pos = PutString(payload, pos, sizeof(payload) - kPanelBytes, info_.name);
+    pos = PutString(payload, pos, sizeof(payload) - kPanelBytes, info_.version);
+    payload[pos++] = info_.knobs;
+    payload[pos++] = info_.encoders;
+    payload[pos++] = info_.footswitches;
+    payload[pos++] = info_.displayRows;
     Send(MessageType::Info, seq, payload, pos);
 }
 

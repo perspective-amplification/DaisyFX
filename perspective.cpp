@@ -292,37 +292,34 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
 void Perspective::RegisterEventListeners() {
     // Register event listeners, setup display, etc.
     
-    // Generic listener for knob changes - updates effect parameters
+    // Generic listener for knob changes: a knob drives every parameter of
+    // the current effect on it (two may share a knob)
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
             if (!currentEffect_) return;
-            
-            // Find parameter with matching index
+
+            Knob* knob = static_cast<Knob*>(event.source);
+            float normalizedValue = knob->Value(); // Get processed value from knob
             for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
                 EffectParameter* param = currentEffect_->GetParameter(i);
-                if (param && param->GetIndex() == event.controlIndex) {
-                    // Update parameter based on control binding
-                    if (param->GetControlBinding() == ControlBinding::POTENTIOMETER) {
-                        Knob* knob = static_cast<Knob*>(event.source);
-                        float normalizedValue = knob->Value(); // Get processed value from knob
-
-                        // Soft take-over: after the value was set another way (effect or
-                        // preset change, or the app), the knob takes control only once it
-                        // reaches or passes the stored value, so the value never jumps.
-                        if (event.controlIndex >= 0 && event.controlIndex < kPickupKnobs) {
-                            KnobPickup& pickup = knobPickup_[event.controlIndex];
-                            if (!pickup.Offer(param->ValueForKnob(normalizedValue), param->GetValue(),
-                                              PickupTolerance(param))) {
-                                break; // Not caught yet - ignore this movement
-                            }
-                        }
-
-                        param->SetNormalizedValueWithCurve(normalizedValue);
-                        OnParameterEdited(param);
-                        break;
-                    }
+                if (!param || param->GetControlBinding() != ControlBinding::POTENTIOMETER
+                    || param->GetIndex() != event.controlIndex) {
+                    continue;
                 }
+
+                // Soft take-over, for each parameter: after its value was set
+                // another way (effect or preset change, or the app), the knob
+                // takes it only once it reaches or passes the stored value, so
+                // the value never jumps. The expression pedal always applies.
+                if (event.controlIndex >= 0 && event.controlIndex < NUM_PANEL_KNOBS
+                    && !knobPickups_.Offer(param, param->ValueForKnob(normalizedValue), param->GetValue(),
+                                           PickupTolerance(param))) {
+                    continue; // Not caught yet - ignore this movement for it
+                }
+
+                param->SetNormalizedValueWithCurve(normalizedValue);
+                OnParameterEdited(param);
             }
         },
         UIEventType::KNOB_CHANGED
@@ -375,7 +372,7 @@ void Perspective::RegisterEventListeners() {
         UIEventType::KNOB_CHANGED
     );
     
-    // Settings mode: encoder 1's push sets Start On, encoder 2's starts and
+    // Settings mode: encoder 2's push sets Start On, encoder 1's starts and
     // ends an expression pedal sweep
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
@@ -385,35 +382,16 @@ void Perspective::RegisterEventListeners() {
         UIEventType::BUTTON_RELEASED
     );
 
-    // Generic listener for button presses - updates toggle parameters
-    eventHandler_.RegisterListener(
+    // Encoder 2 button: switches the selected time parameter between time
+    // and tempo mode (its mode toggle). Footswitches and encoder 1's push
+    // never act on parameters.
+    eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
-            if (!currentEffect_) return;
-            
-            // Find parameter with matching index
-            for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
-                EffectParameter* param = currentEffect_->GetParameter(i);
-                if (param && param->GetIndex() == event.controlIndex) {
-                    // Update parameter based on control binding
-                    if (param->GetControlBinding() == ControlBinding::BUTTON) {
-                        // A time parameter's mode toggle only fires while that time
-                        // parameter is selected in edit mode.
-                        EffectParameter* pairedTime = FindTimeParameterForModeToggle(param);
-                        if (pairedTime != nullptr) {
-                            bool isSelected = selectedParamIndex_ >= 0
-                                && currentEffect_->GetParameter(static_cast<size_t>(selectedParamIndex_)) == pairedTime;
-                            if (!isSelected) break;
-                        }
-
-                        param->OnButtonPress();
-                        OnParameterEdited(param);
-                        break;
-                    }
-               }
-            }
+            ToggleSelectedTimeMode();
         },
-        UIEventType::BUTTON_RELEASED
+        UIEventType::BUTTON_RELEASED,
+        ENCODER_2_BUTTON_IDX
     );
     
     // Register listener for Switch_1 being pressed (next sound / exit settings)
@@ -432,7 +410,7 @@ void Perspective::RegisterEventListeners() {
         0  // Index 0 = Switch_1
     );
 
-    // Encoder 2 button: confirms in the sound menu, otherwise toggles
+    // Encoder 1 button: confirms in the sound menu, otherwise toggles
     // parameter edit mode
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
@@ -444,7 +422,7 @@ void Perspective::RegisterEventListeners() {
             }
         },
         UIEventType::BUTTON_RELEASED,
-        ENCODER_2_BUTTON_IDX
+        ENCODER_1_BUTTON_IDX
     );
     
     // Register listener for Switch_1 being held (open the sound menu, or leave
@@ -823,15 +801,12 @@ void Perspective::ResetTiming() {
 }
 
 void Perspective::ArmKnobPickup() {
-    for (auto& pickup : knobPickup_) {
-        pickup.Arm();
-    }
+    knobPickups_.ArmAll();
 }
 
 void Perspective::ArmKnobPickupFor(const EffectParameter* param) {
     if (param->GetControlBinding() != ControlBinding::POTENTIOMETER) return;
-    int index = param->GetIndex();
-    if (index >= 0 && index < kPickupKnobs) knobPickup_[index].Arm();
+    knobPickups_.Arm(param);
 }
 
 void Perspective::ResetParameterSelection() {
@@ -874,21 +849,16 @@ void Perspective::ToggleParameterEditMode() {
     RefreshParameterDisplays();
 }
 
-// Finds the TimeParameter (if any) in currentEffect_ whose mode toggle is
-// exactly this parameter, so button presses only fire while that time
-// parameter is selected.
-EffectParameter* Perspective::FindTimeParameterForModeToggle(EffectParameter* toggle) const {
-    if (!currentEffect_ || !toggle) return nullptr;
-    for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
-        EffectParameter* p = currentEffect_->GetParameter(i);
-        if (p && p->GetKind() == ParameterKind::TIME) {
-            TimeParameter* timeParam = static_cast<TimeParameter*>(p);
-            if (timeParam->GetModeToggle() == toggle) {
-                return p;
-            }
-        }
-    }
-    return nullptr;
+// E2's push: works the mode toggle of the selected parameter, if it is a
+// time parameter with one
+void Perspective::ToggleSelectedTimeMode() {
+    if (!currentEffect_ || selectedParamIndex_ < 0) return;
+    EffectParameter* selected = currentEffect_->GetParameter(static_cast<size_t>(selectedParamIndex_));
+    if (!selected || selected->GetKind() != ParameterKind::TIME) return;
+    EnumParameter* toggle = static_cast<TimeParameter*>(selected)->GetModeToggle();
+    if (!toggle) return;
+    toggle->OnButtonPress();
+    OnParameterEdited(toggle);
 }
 
 void Perspective::AdjustSelectedParameter(int steps) {

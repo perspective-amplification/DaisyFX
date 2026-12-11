@@ -31,7 +31,7 @@ An invalid sound shows `?? Invalid ??`, leaves no current effect and passes audi
 
 ## The sound menu
 
-Holding footswitch 1 opens the menu in the bottom row; holding it again leaves without changing anything. Encoder 2 turns through the items and its push chooses one.
+Holding footswitch 1 opens the menu in the bottom row; holding it again leaves without changing anything. Encoder 2 turns through the items and encoder 1's push chooses one (button 4, the push that otherwise starts and ends editing; checked on the pedal on 2026-12-11). "Push" below is that push.
 
 | Item | Effect |
 | --- | --- |

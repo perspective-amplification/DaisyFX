@@ -59,10 +59,9 @@
        {"to": "reverb", "id": 2, "scale": -1500, "offset": 3400, "note": "Cutoff Hz: darker as it grows"}
      ]},
     {"id": 6, "name": "Time", "kind": "time", "min": 80, "max": 450, "default": 230, "row": 6,
-     "encoder": {"index": 0, "step": 1}, "tempoName": "Tempo",
+     "step": 1, "tempoName": "Tempo",
      "map": [{"to": "delay", "id": 3, "note": "Time ms"}]},
     {"id": 7, "name": "Down+", "kind": "enum", "options": ["Off", "Subtle", "Strong", "Max"], "default": 2, "row": 7,
-     "encoder": {"index": 1},
      "map": [{"to": "wah", "id": 7, "note": "Down boost"}]}
   ]
 }

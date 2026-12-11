@@ -12,6 +12,7 @@
 #include <cstring>
 #include <vector>
 
+#include "controls.h"
 #include "core/chain/chain.h"
 #include "core/describe/description.h"
 #include "effects/blockeffect.h"
@@ -137,9 +138,7 @@ Spec Sample() {
     s.controls = {mix, EnumControl(1, "Mode", {"Time", "Tempo"}, 0)};
     Control time = ValueControl(2, "Time", 10.0f, 2000.0f, 500.0f);
     time.kind = 2;
-    time.binding = 2;
-    time.control = 0;
-    time.step = 1.0f;
+    time.step = 1.0f;                 // On no knob: E2 steps it when editing
     time.modeToggle = 1;
     time.tempoLink = 3;
     std::snprintf(time.altName, sizeof(time.altName), "Tempo");
@@ -192,6 +191,7 @@ void TestRecordRoundTrip() {
     CHECK(mode && mode->optionCount == 2 && std::strcmp(mode->options[1].display, "Tempo") == 0);
     const Control* time = back.FindControl(2);
     CHECK(time && time->modeToggle == 1 && time->tempoLink == 3 && std::strcmp(time->altName, "Tempo") == 0);
+    CHECK(time->binding == 0 && time->control == kNone && time->step == 1.0f && time->flags == 0);
     CHECK(back.mappings.size() == 5 && back.mappings[3].condControl == 1 && back.mappings[3].condOption == 1);
     CHECK(back.mappings[4].kind == MappingKind::Reciprocal && back.mappings[4].scale == 60000.0f);
     // Encoding again gives the same bytes
@@ -260,6 +260,15 @@ void TestRecordErrors() {
     CHECK(invalid([](Spec& s) { s.controls[0].def = 1.5f; }) == Error::BadControl);
     CHECK(invalid([](Spec& s) { s.controls[1].max = 3.0f; }) == Error::BadControl);   // Enum range vs options
     CHECK(invalid([](Spec& s) { s.controls[0].binding = 0; }) == Error::BadControl);  // Control without binding
+    // Protocol version 13: on a knob the panel has, or on none
+    CHECK(invalid([](Spec& s) { s.controls[0].binding = 2; }) == Error::BadControl);  // Encoder
+    CHECK(invalid([](Spec& s) { s.controls[0].binding = 3; }) == Error::BadControl);  // Button
+    CHECK(invalid([](Spec& s) { s.controls[0].binding = 4; }) == Error::BadControl);  // Expression pedal: effects only
+    CHECK(invalid([](Spec& s) { s.controls[2].binding = 2; s.controls[2].control = 0; }) == Error::BadControl);
+    CHECK(invalid([](Spec& s) { s.controls[0].control = NUM_PANEL_KNOBS; }) == Error::BadControl);  // No K7
+    CHECK(invalid([](Spec& s) { s.controls[0].control = kNone; }) == Error::BadControl);
+    CHECK(invalid([](Spec& s) { s.controls[0].control = NUM_PANEL_KNOBS - 1; }) == Error::None);  // K6
+    CHECK(invalid([](Spec& s) { s.controls[3].binding = 1; s.controls[3].control = 0; }) == Error::None);  // Shares K1
     CHECK(invalid([](Spec& s) { s.controls[2].modeToggle = 0; }) == Error::BadReference);  // Not an enum
     CHECK(invalid([](Spec& s) { s.controls[0].altName[0] = 'X'; }) == Error::BadControl);
     CHECK(invalid([](Spec& s) { s.mappings[0].control = 9; }) == Error::BadReference);
@@ -328,6 +337,17 @@ void TestChainBuild() {
     CHECK(mix->GetDisplayType() == DisplayType::SCALED);
     CHECK(chain.FindParameterById(3)->GetDisplayIndex() == -1);
     CHECK(chain.FindParameterById(2)->GetKind() == ParameterKind::TIME);
+    // E2's step and direction apply with no binding
+    EffectParameter* timeParam = chain.FindParameterById(2);
+    CHECK(timeParam->GetControlBinding() == ControlBinding::NONE && timeParam->GetIndex() == -1);
+    CHECK(timeParam->GetStepSize() == 1.0f && !timeParam->IsReversed());
+    {
+        Spec reversed = Sample();
+        reversed.controls[2].flags = kControlReversed;
+        ChainEffect r(reversed, Create);
+        r.Init(48000.0f);
+        CHECK(r.IsValid() && r.FindParameterById(2)->IsReversed());
+    }
 
     // Fixed values and mappings
     Effect* g1 = chain.GetNode(1);

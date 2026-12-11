@@ -43,7 +43,7 @@ constexpr uint8_t kRoutingParallel = 2;
 constexpr uint8_t kParamDerived  = 0x01;  // Set by the parent compound; edits are overwritten
 constexpr uint8_t kParamPrimary  = 0x02;  // Primary instance of its macro role
 constexpr uint8_t kParamWrap     = 0x04;  // Enum wraps at the ends
-constexpr uint8_t kParamReversed = 0x08;  // Encoder direction reversed
+constexpr uint8_t kParamReversed = 0x08;  // E2 edits it the other way
 
 constexpr uint8_t kNoIndex = 0xFF;
 

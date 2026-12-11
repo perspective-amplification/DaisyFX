@@ -108,16 +108,14 @@ void ModDelayEffect::Init(float sampleRate) {
 
     // TimeParameter with milliseconds range (10-2000 ms), displayed as Time or Tempo
     auto* timeParam = new TimeParameter("Time", 10.0f, 2000.0f, 500.0f, "Tempo");
-    timeParam->BindEncoder(ENCODER_1_IDX, 1.0f);
+    timeParam->SetStepSize(1.0f);  // E2 steps it when editing
     AddParameter(5, timeParam);
     timeParamIndex_ = 5;  // Track time parameter index
 
     auto* waveParam = new EnumParameter("Wave", lfoWaveShapes, 8, 0);
-    waveParam->BindEncoder(ENCODER_2_IDX);
     AddParameter(6, waveParam);
 
-    auto* tempoModeParam = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1); // Encoder 1 switch
-    tempoModeParam->BindButton(ENCODER_1_BUTTON_IDX);
+    auto* tempoModeParam = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1); // Hidden - tempo mode toggle, on E2's push
     AddParameter(7, tempoModeParam);
     timeParam->SetModeToggle(tempoModeParam);
 

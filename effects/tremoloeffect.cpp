@@ -72,10 +72,9 @@ void TremoloEffect::Init(float sampleRate) {
     rateParam->SetMacroRole(MacroRole::RATE);
     AddParameter(1, rateParam);
 
-    // E1: Wave shape — Sine / Triangle / Square
+    // Wave shape — Sine / Triangle / Square
     static const char* kWaveNames[] = {"Sine", "Tri", "Square"};
     auto* waveParam = new EnumParameter("Wave", kWaveNames, 3, 0);
-    waveParam->BindEncoder(ENCODER_1_IDX);
     AddParameter(2, waveParam);
 
     // K5: Stereo offset — phase difference between L and R LFOs (0 = mono, 0.5 = full anti-phase)

@@ -61,10 +61,12 @@ PedalSettings::PedalSettings(Hardware& hardware, PedalStore& store) : hardware_(
     // takes the next.
     for (size_t i = 0; i < settings_.size(); i++) settings_[i]->SetId(static_cast<uint8_t>(i));
 
-    // Start on the first sound or the last one used (encoder 1's push)
+    // Start on the first sound or the last one used (encoder 2's push). The
+    // binding holds the button event index; SETTINGS reports it as encoder
+    // 1's push (core/describe)
     static const char* kStartOnLabels[] = {"First", "Last"};
-    startOn_ = new EnumParameter("E1 Btn Start", kStartOnLabels, 2, 0, static_cast<int>(settings_.size()));
-    startOn_->BindButton(ENCODER_1_BUTTON_IDX);
+    startOn_ = new EnumParameter("E2 Btn Start", kStartOnLabels, 2, 0, static_cast<int>(settings_.size()));
+    startOn_->BindButton(ENCODER_2_BUTTON_IDX);
     startOn_->SetId(settings::kIdStartOn);
     settings_.push_back(startOn_);
 
@@ -194,10 +196,10 @@ void PedalSettings::OnKnob(int index, float value) {
 }
 
 void PedalSettings::OnButton(int index) {
-    if (index == ENCODER_1_BUTTON_IDX) {
+    if (index == ENCODER_2_BUTTON_IDX) {
         startOn_->OnButtonPress();
         ShowRow(startOn_);
-    } else if (index == ENCODER_2_BUTTON_IDX) {
+    } else if (index == ENCODER_1_BUTTON_IDX) {
         ToggleCalibration();
     }
 }

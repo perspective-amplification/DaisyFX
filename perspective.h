@@ -118,7 +118,7 @@ protected:
     // Finds the TimeParameter (if any) in currentEffect_ whose mode toggle is
     // exactly this parameter, so button presses only fire while that time
     // parameter is selected.
-    EffectParameter* FindTimeParameterForModeToggle(EffectParameter* toggle) const;
+    void ToggleSelectedTimeMode();
 
     // Knob soft take-over: after a value is set another way, each knob
     // controls its parameter only once it reaches or passes that value
@@ -196,9 +196,9 @@ protected:
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none
     bool paramEditMode_ = false;    // true while the selected parameter is being edited via Encoder 1
 
-    // Soft take-over for knobs 1-6; the expression pedal always applies directly
-    static constexpr int kPickupKnobs = KNOB_EXP_IDX;
-    KnobPickup knobPickup_[kPickupKnobs];
+    // Soft take-over for each parameter on knobs 1-6; the expression pedal
+    // always applies directly
+    KnobPickups knobPickups_;
 
 
     // Display rows an effect asks to redraw during Update() are drawn after

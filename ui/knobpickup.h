@@ -12,6 +12,7 @@
 // so pot curves and enum steps need no special handling.
 
 #include <cmath>
+#include <cstddef>
 
 namespace perspective {
 
@@ -43,6 +44,51 @@ private:
     bool  caught_       = true;
     bool  havePrevious_ = false;
     float previous_     = 0.0f;
+};
+
+// A pickup for each parameter on a knob, so two parameters sharing a knob
+// are each taken over only once the knob reaches their own value (protocol
+// version 13). Parameters are keyed by address. ArmAll() forgets every
+// pickup, and a parameter not seen since is armed: an effect or sound change
+// arms them all. Foreground only.
+class KnobPickups {
+public:
+    static constexpr size_t kCapacity = 32;
+
+    void ArmAll() { count_ = 0; }
+
+    void Arm(const void* param) {
+        if (Entry* e = Find(param)) e->pickup.Arm();
+    }
+
+    // As KnobPickup::Offer(), for this parameter. With more parameters on
+    // knobs than kCapacity, the extra ones apply without a pickup.
+    bool Offer(const void* param, float knobValue, float current, float tolerance) {
+        Entry* e = Find(param);
+        return e ? e->pickup.Offer(knobValue, current, tolerance) : true;
+    }
+
+private:
+    struct Entry {
+        const void* param = nullptr;
+        KnobPickup  pickup;
+    };
+
+    // The parameter's entry, added armed if new; nullptr when full
+    Entry* Find(const void* param) {
+        for (size_t i = 0; i < count_; i++) {
+            if (entries_[i].param == param) return &entries_[i];
+        }
+        if (count_ >= kCapacity) return nullptr;
+        Entry& e = entries_[count_++];
+        e.param = param;
+        e.pickup = KnobPickup();
+        e.pickup.Arm();
+        return &e;
+    }
+
+    Entry  entries_[kCapacity];
+    size_t count_ = 0;
 };
 
 } // namespace perspective

@@ -108,6 +108,11 @@ namespace perspective {
         inline bool IsJackRightOutInserted()   const { return jackRightOut_; }
         inline bool IsJackExpressionInserted() const { return jackExpression_; }
 
+        // Parameter rows on the display below the title: the layers
+        // ParamLayer_1 to ParamLayer_9 that InitGFX2Display() adds. INFO
+        // reports this count.
+        static constexpr int kDisplayParameterRows = 9;
+
         void SetParameterDisplay(int layerIndex, const char* paramName, const char* valueText);
         void SetParameterDisplayHighlighted(int layerIndex, const char* paramName, const char* valueText);
         void SetParameterDisplayEditing(int layerIndex, const char* paramName, const char* valueText);

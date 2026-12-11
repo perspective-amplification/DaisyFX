@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **12**.
+Protocol version: **13**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -116,6 +116,14 @@ The pedal always replies with `INFO`, whatever version the app gives, so the app
 | firmware name | string | Identifies the firmware project, for example `DaisyFX` |
 | firmware version length | u8 | |
 | firmware version | string | `v0.2.0` for a release; a development build adds the build, for example `v0.2.0-3-g1a2b3c4-dirty` ([versions](firmware-update.md#versions)) |
+| knobs | u8 | Knobs on the pedal (6), from version 13 |
+| encoders | u8 | Encoders, each with a push button (2) |
+| footswitches | u8 | Footswitches (4) |
+| display rows | u8 | Parameter rows on the display, below the title (9) |
+
+The pedal's controls are numbered from 0 in the protocol, and from 1 where people see them: knob 0 is the knob labelled K1, encoder 0 is E1 and footswitch 0 is B1. An app shows the labels, never the indices.
+
+The footswitches have fixed jobs (stepping through sounds, bypass, tap tempo and their holds) and are never bound to a parameter. While playing, E1 selects a parameter on the display and E2 edits the selected one, so neither drives a parameter of its own; E2's push switches the selected time parameter between time and tempo mode (its mode toggle), and E1's push starts and ends editing. Only the knobs, and the expression pedal for an effect that uses it, drive parameters directly.
 
 Apps must ignore any bytes after the fields they know.
 
@@ -238,16 +246,16 @@ Parameter record (tag 2):
 | node | u8 | |
 | id | u8 | Parameter ID |
 | kind | u8 | 0 value, 1 enum, 2 time (milliseconds), 3 integer |
-| flags | u8 | Bit 0 derived, bit 1 primary for its macro role, bit 2 enum wraps, bit 3 encoder reversed |
+| flags | u8 | Bit 0 derived, bit 1 primary for its macro role, bit 2 enum wraps, bit 3 reversed: E2 edits it the other way |
 | display row | u8 | Row on the pedal's display, from 0, or 255 if hidden |
-| binding | u8 | 0 none, 1 knob, 2 encoder, 3 button |
-| control | u8 | Control index within the binding's kind, from 0, or 255 for none. Knob 0 is the knob labelled K1, encoder 0 the encoder labelled E1, and so on |
+| binding | u8 | 0 none, 1 knob, 4 the expression pedal. Settings only: 2 encoder, 3 an encoder's push |
+| control | u8 | Knob index (or, for a setting, encoder index), from 0, as in `INFO`; 0 for the expression pedal; 255 for none |
 | macro role | u8 | 0 none, 1 mix, 2 depth, 3 rate, 4 feedback, 5 subdivision |
 | min | f32 | |
 | max | f32 | |
 | default | f32 | |
 | value | f32 | Current value |
-| step | f32 | Encoder step size |
+| step | f32 | How far one click of E2 moves it when editing |
 | name | string with u8 length | Plain name, without the pedal's control label |
 | display name | string with u8 length | As shown on the pedal, for example `K1 Mix` |
 | options | | Enum only: count u8, then each option label as a string with u8 length |
@@ -255,12 +263,14 @@ Parameter record (tag 2):
 
 Values are IEEE 754 single-precision floats, little-endian. Enum values are the option index (0 to count - 1); integer values are whole numbers.
 
+From version 13 an effect's parameters are on a knob, on the expression pedal (binding 4, control 0: the pedal plugged into the EP jack, which the wah's sweep uses) or on none, and a chain's controls are on a knob or on none; encoder and push-button bindings are for the pedal's settings only (`SETTINGS`). Two parameters of the current effect may be on the same knob: turning it moves each, and each has its own pickup, so each takes over only once the knob reaches its value. A time parameter's mode toggle is worked by E2's push while the time parameter is selected.
+
 A time parameter's value is always in milliseconds, whichever mode its mode toggle selects. While the toggle selects tempo mode (option 1):
 
 - **With a separate tempo parameter**, the effect follows that tempo. The time value is kept but not used until time mode is selected again. This applies to:
   - the delay and mod delay effects, whose tempo is their hidden `Tempo BPM` parameter, which tap tempo sets;
   - a chain time control with a tempo link (`GET_CHAIN`), whose tempo is the linked control.
-- **Otherwise**, the value is the length of a beat. The pedal shows it as 60000 / value BPM, and its encoder steps it in BPM.
+- **Otherwise**, the value is the length of a beat. The pedal shows it as 60000 / value BPM, and E2 steps it in BPM.
 
 A derived parameter belongs to an effect inside a compound, and the compound sets it, so it is shown for information only. Inside a chain, from protocol version 9, only the parameters the chain sets are derived: targets of its fixed values and mappings (a conditional mapping included) and each tempo effect's tempo, which tap tempo sets. The chain's other inner parameters are not derived: the app can set them with `SET_PARAMETER` and sounds save them ([chain inner parameters](design/chains.md#inner-parameters)). Before version 9 every parameter of a node other than 0 was derived.
 
@@ -380,16 +390,16 @@ Each control record starts with its length (u16, the bytes after it). An app rea
 | length | u16 | Bytes after this field |
 | id | u8 | Parameter ID on node 0, 0-127 |
 | kind | u8 | As in a parameter record |
-| flags | u8 | Bit 0 primary for its macro role, bit 1 enum wraps, bit 2 encoder reversed, bit 3 the display shows the value × display scale |
-| binding | u8 | As in a parameter record |
-| control | u8 | As in a parameter record |
+| flags | u8 | Bit 0 primary for its macro role, bit 1 enum wraps, bit 2 reversed (E2 edits it the other way), bit 3 the display shows the value × display scale |
+| binding | u8 | 0 none, 1 knob. The pedal refuses any other binding |
+| control | u8 | Knob index, below `INFO`'s knob count, or 255 with binding 0 |
 | knob curve | u8 | 0 linear, 1 log, 2 log A, 3 reverse log, 4 W, 5 squared, 6 cubed |
 | macro role | u8 | As in a parameter record |
 | display row | u8 | 255 hidden, 254 the next free row |
-| min, max, default, step, display scale | f32 each | |
+| min, max, default, step, display scale | f32 each | Step as in a parameter record |
 | name | string | As shown on the pedal |
 | tempo-mode name | string | The name in tempo mode, or empty. Empty unless the kind is time |
-| mode toggle | u8 | Control ID of the two-option enum control that selects tempo mode (option 1), or 255. 255 unless the kind is time |
+| mode toggle | u8 | Control ID of the two-option enum control that selects tempo mode (option 1), or 255. 255 unless the kind is time. On the pedal, E2's push switches it while the time control is selected |
 | tempo link | u8 | Control ID of the value control holding the tempo in BPM, or 255. 255 unless the kind is time; needs a mode toggle |
 | option count | u8 | Then each option, as its display string and its label (empty if the same as the display string). The display string may use the pedal's font glyphs; show the label. 1-16 for an enum, 0 for other kinds |
 
@@ -669,7 +679,7 @@ Messages `0x19`, `0x26` and `0x9A` (protocol version 11) read and set the pedal'
 | count | u8 | Settings in this message |
 | records | | `count` parameter records, as in [`EFFECT_DESCRIPTION`](#describe_effect-0x12-and-effect_description-0x92), with node 0 |
 
-Read on from `start + count` until `total`. A `start` past the end gets `BAD_PAYLOAD`. A setting's ID is stable and is what `SET_SETTING` names; the display row and control are where the settings menu shows it (Start On, a button, is encoder 1's push). The settings are:
+Read on from `start + count` until `total`. A `start` past the end gets `BAD_PAYLOAD`. A setting's ID is stable and is what `SET_SETTING` names; the display row and binding are where the settings menu shows it: encoder 0 is E1 and encoder 1 is E2, and a push-button binding (3) is that encoder's push (Start On is E2's push: binding 3, control 1). The settings are:
 
 | ID | Setting | Range |
 | --- | --- | --- |
@@ -736,5 +746,6 @@ The protocol version increases when a change would break an existing app or firm
 | 10 | Chain record format 2: starting values for inner parameters, in `GET_CHAIN`, `CONFIGURATION` and `PUT_CONFIGURATION` |
 | 11 | Settings: `GET_SETTINGS`, `SET_SETTING`, `SETTINGS` and its notification |
 | 12 | `DESCRIBE_TYPE` and `TYPE_DESCRIPTION`: an effect type's description by type key, whatever the configuration holds. Clarified: the JSON form of chains and configurations ([chain and configuration JSON](design/chain-json.md)); which replies carry the request's sequence number; that every chain control record has every field; what a time value means in tempo mode; the sequence number of further `VALUES_CHANGED`; that the CPU limits compare a chain's larger figure; when a configuration's sounds replace the sound list |
+| 13 | `INFO` gives the number of knobs, encoders, footswitches and display rows. Bindings: an effect's parameters are on a knob, the expression pedal (binding 4) or none, and a chain's controls on a knob or none; encoder and push-button bindings are for settings only, a push binding's control is its encoder's index, and the pedal refuses a chain control on an encoder, a button or a knob it does not have. A time parameter's mode toggle is on E2's push while it is selected. Two parameters may share a knob, each with its own pickup |
 
 Firmware and app should each say clearly when the other side's version is not one they support.

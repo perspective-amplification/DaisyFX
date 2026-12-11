@@ -61,6 +61,7 @@
   <tr><td>Platform</td><td id="platform">-</td></tr>
   <tr><td>Bootloader</td><td id="bootloader">-</td></tr>
   <tr><td>Protocol</td><td id="protocol">-</td></tr>
+  <tr><td>Panel</td><td id="panel">-</td></tr>
 </table>
 
 <div class="row">
@@ -169,7 +170,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 12;
+const PROTOCOL_VERSION = 13;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -372,13 +373,24 @@ async function connect() {
   }
 }
 
-let pedalInfo = null;   // {name, version, platform, bootloader} from INFO
+let pedalInfo = null;   // {name, version, platform, bootloader, panel} from INFO
+
+// The panel's controls, numbered from 0 in the protocol and from 1 for people
+// (protocol version 13): knob 0 is K1, encoder 0 is E1, footswitch 0 is B1
+const labelRange = (letter, count) => count === 0 ? "none" : count === 1 ? `${letter}1` : `${letter}1-${letter}${count}`;
 
 function showInfo(p) {
   const version = p[0] | (p[1] << 8);
   const [name, pos] = readString(p, 6);
-  const [fw] = readString(p, pos);
-  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3] };
+  const [fw, after] = readString(p, pos);
+  // Version 13: knobs, encoders, footswitches and display rows follow
+  const panel = after + 4 <= p.length
+    ? { knobs: p[after], encoders: p[after + 1], footswitches: p[after + 2], rows: p[after + 3] } : null;
+  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3], panel };
+  document.getElementById("panel").textContent = panel
+    ? `${panel.knobs} knobs (${labelRange("K", panel.knobs)}), ${panel.encoders} encoders with pushes (${labelRange("E", panel.encoders)}), ` +
+      `${panel.footswitches} footswitches (${labelRange("B", panel.footswitches)}), ${panel.rows} display rows`
+    : "not reported (before protocol version 13)";
   refreshUpdate();
   document.getElementById("fw").textContent = `${name} ${fw}`;
   document.getElementById("platform").textContent = PLATFORMS[p[2]] ?? `unknown (${p[2]})`;
@@ -639,7 +651,18 @@ document.getElementById("selftest").onclick = () => {
 // Mode 0 is "effect" on firmware before sounds; mode 1 is only sent by it
 const MODES = ["play", "preset", "tuner", "settings"];
 const KINDS = ["value", "enum", "time", "integer"];
-const BINDINGS = ["", "pot", "encoder", "button"];
+// A binding and control as the pedal labels them: binding 1 is a knob and 4
+// the expression pedal (effects only); 2 an encoder and 3 an encoder's push
+// are for settings only
+function controlLabel(binding, control) {
+  if (binding === 0) return "";
+  if (control === NONE) return `binding ${binding}, no control`;
+  if (binding === 1) return `K${control + 1}`;
+  if (binding === 2) return `E${control + 1}`;
+  if (binding === 3) return `E${control + 1} push`;
+  if (binding === 4) return "Expression pedal";
+  return `binding ${binding}, control ${control}`;
+}
 const MACROS = ["", "mix", "depth", "rate", "feedback", "subdivision"];
 const ROUTINGS = ["", "series", "parallel"];
 const NONE = 0xFF;
@@ -840,7 +863,7 @@ function chainLines(c) {
   lines.push("Controls:");
   for (const k of c.controls) {
     const notes = [KINDS[k.kind] ?? k.kind];
-    if (k.binding) notes.push(`${BINDINGS[k.binding]} ${k.control}`);
+    if (k.binding) notes.push(controlLabel(k.binding, k.control));
     if (k.macro) notes.push(MACROS[k.macro]);
     if (k.row === NONE) notes.push("hidden");
     const range = k.kind === 1 ? k.options.join(" | ") : `${num(k.min)}..${num(k.max)}`;
@@ -869,7 +892,7 @@ function describeLines(d) {
     lines.push(`${indent}${node.name} [${node.key}, schema ${node.schema}${node.routing ? ", " + ROUTINGS[node.routing] : ""}]`);
     for (const p of d.params.filter((q) => q.node === node.index)) {
       const notes = [KINDS[p.kind] ?? p.kind];
-      if (p.binding) notes.push(`${BINDINGS[p.binding]} ${p.control}`);
+      if (p.binding) notes.push(controlLabel(p.binding, p.control));
       if (p.macro) notes.push(MACROS[p.macro] + (p.flags & 2 ? "" : " (secondary)"));
       if (p.display === NONE) notes.push("hidden");
       if (p.flags & 1) notes.push("derived");
@@ -1350,6 +1373,7 @@ function showSettings(settings) {
     const row = table.insertRow();
     row.insertCell().textContent = `#${p.id}`;
     row.insertCell().textContent = p.plain || p.name;
+    row.insertCell().textContent = controlLabel(p.binding, p.control);
     const cell = row.insertCell();
     let input;
     if (p.kind === 1) {

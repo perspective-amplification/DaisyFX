@@ -136,12 +136,11 @@ bool ChainEffect::AddControls() {
                 Fail("bad control kind");
                 return false;
         }
-        switch (c.binding) {
-            case 1: p->BindPotentiometer(c.control, static_cast<PotCurve>(c.curve)); break;
-            case 2: p->BindEncoder(c.control, c.step, (c.flags & chain::kControlReversed) != 0); break;
-            case 3: p->BindButton(c.control); break;
-            default: break;
-        }
+        // On a knob or none (Validate() refuses any other binding); E2's
+        // step and direction apply whatever the binding
+        if (c.binding == 1) p->BindPotentiometer(c.control, static_cast<PotCurve>(c.curve));
+        p->SetStepSize(c.step);
+        p->SetReversed((c.flags & chain::kControlReversed) != 0);
         if (c.macroRole != 0) {
             p->SetMacroRole(static_cast<MacroRole>(c.macroRole), (c.flags & chain::kControlPrimary) != 0);
         }

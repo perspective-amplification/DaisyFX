@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "controls.h"
 #include "core/describe/description.h"
 #include "core/link/protocol.h"
 #include "effects/compoundeffect.h"
@@ -58,13 +59,19 @@ public:
         AddParameter(1, subdivision);
 
         auto* time = new TimeParameter("E1 Time", 10.0f, 2000.0f, 500.0f, "E1 Tempo");
-        time->BindEncoder(0, 1.0f);
+        time->SetStepSize(1.0f);  // On no control: E2 steps it when editing
         AddParameter(2, time);
 
         auto* mode = new EnumParameter("Tempo Mode", {"Off", "On"}, 0, -1);
         AddParameter(3, mode);
         time->SetModeToggle(mode);
+        if (expression) {
+            auto* sweep = new ValueParameter("EP Sweep", 0.0f, 1.0f, 0.5f);
+            sweep->BindPotentiometer(KNOB_EXP_IDX, PotCurve::REVERSE_LOG);
+            AddParameter(4, sweep);
+        }
     }
+    bool expression = false;
     void Process(const float* in, float* out, size_t size) override {
         std::memcpy(out, in, size * sizeof(float));
     }
@@ -313,7 +320,9 @@ void TestDescription() {
     CHECK(subdivision.value == 3.0f);
 
     const ParamRec& time = parsed.params[3];
-    CHECK(time.kind == 2 && time.toggle == 3 && time.binding == 2 && time.step == 1.0f);
+    // Protocol version 13: an effect's parameters are on a knob or none
+    CHECK(time.kind == 2 && time.toggle == 3 && time.step == 1.0f);
+    CHECK(time.binding == 0 && time.control == describe::kNoIndex);
     CHECK(time.plain == "Time");
 
     const ParamRec& mode = parsed.params[4];
@@ -541,6 +550,66 @@ void TestTypeDescriptions() {
     CHECK(!types.Captured(1) && types.Used() == 0);
 }
 
+// A parameter on the expression pedal is binding 4, control 0 (protocol
+// version 13); knob indices stay below INFO's knob count
+void TestExpressionBinding() {
+    Leaf leaf;
+    leaf.expression = true;
+    leaf.Init(48000.0f);
+    Paged all = DescribeAll(&leaf, link::kMaxPayload);
+    CHECK(all.ok);
+    Reader r{all.records.data(), all.records.size()};
+    Parsed parsed;
+    ParseRecords(r, all.total, parsed);
+    CHECK(parsed.ok && parsed.params.size() == 5);
+    if (parsed.params.size() != 5) return;
+    CHECK(parsed.params[0].binding == 1 && parsed.params[0].control == 0);
+    CHECK(parsed.params[4].id == 4 && parsed.params[4].binding == 4 && parsed.params[4].control == 0);
+    CHECK(parsed.params[4].plain == "Sweep");
+}
+
+// Settings keep encoder and push bindings; a push is numbered by its
+// encoder (protocol version 13: Start On, on E2's push, is binding 3,
+// control 1)
+void TestSettingsBindings() {
+    auto* tuning = new ValueParameter("E1 Tuner Ref", 420.0f, 460.0f, 440.0f, 2);
+    tuning->BindEncoder(ENCODER_1_IDX, 0.5f);
+    auto* bypass = new EnumParameter("E2 Bypass", {"Pass", "True"}, 0, 3);
+    bypass->BindEncoder(ENCODER_2_IDX);
+    auto* startOn = new EnumParameter("E2 Btn Start", {"First", "Last"}, 0, 4);
+    startOn->BindButton(ENCODER_2_BUTTON_IDX);  // As PedalSettings binds it
+    auto* other = new EnumParameter("E1 Btn", {"A", "B"}, 0, 5);
+    other->BindButton(ENCODER_1_BUTTON_IDX);
+    auto* level = new ValueParameter("K1 Met Vol", 0.0f, 1.0f, 0.7f, 0);
+    level->BindPotentiometer(KNOB_1_IDX);
+    std::vector<EffectParameter*> list = {tuning, bypass, startOn, other, level};
+    for (size_t i = 0; i < list.size(); i++) list[i]->SetId(static_cast<uint8_t>(i));
+
+    uint8_t page[link::kMaxPayload];
+    size_t n = describe::WriteSettings(list, 0, page, sizeof(page));
+    CHECK(n > 3 && page[0] == 5 && page[2] == 5);
+    Reader r{page + 3, n > 3 ? n - 3 : 0};
+    Parsed parsed;
+    ParseRecords(r, 5, parsed);
+    CHECK(parsed.ok && parsed.params.size() == 5);
+    if (parsed.params.size() == 5) {
+        CHECK(parsed.params[0].binding == 2 && parsed.params[0].control == 0 && parsed.params[0].step == 0.5f);
+        CHECK(parsed.params[1].binding == 2 && parsed.params[1].control == 1);
+        CHECK(parsed.params[2].binding == 3 && parsed.params[2].control == 1);  // Start On: E2's push
+        CHECK(parsed.params[2].plain == "Btn Start" && parsed.params[2].name == "E2 Btn Start");
+        CHECK(parsed.params[3].binding == 3 && parsed.params[3].control == 0);
+        CHECK(parsed.params[4].binding == 1 && parsed.params[4].control == 0);
+    }
+    // Checked on the pedal (2026-12-11): button 4 is E1's push, button 5 E2's,
+    // in the order Hardware::InitControls() adds them
+    CHECK(ENCODER_1_BUTTON_IDX == NUM_SWITCHES && ENCODER_2_BUTTON_IDX == NUM_SWITCHES + 1);
+    CHECK(EncoderForButton(4) == 0 && EncoderForButton(5) == 1);
+    CHECK(EncoderForButton(ENCODER_1_BUTTON_IDX) == ENCODER_1_IDX);
+    CHECK(EncoderForButton(ENCODER_2_BUTTON_IDX) == ENCODER_2_IDX);
+    CHECK(EncoderForButton(SWITCH_1_IDX) == -1);
+    for (EffectParameter* p : list) delete p;
+}
+
 } // namespace
 
 int main() {
@@ -552,6 +621,8 @@ int main() {
     TestChain();
     TestValues();
     TestTypeDescriptions();
+    TestSettingsBindings();
+    TestExpressionBinding();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
