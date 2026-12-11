@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 11;
+constexpr uint16_t kProtocolVersion = 12;
 
 // Decoded frame: type, seq, payload, crc16.
 constexpr size_t kFrameOverhead = 4;
@@ -42,6 +42,7 @@ enum class MessageType : uint8_t {
     GetLimits       = 0x17,
     GetCosts        = 0x18,
     GetSettings     = 0x19,
+    DescribeType    = 0x1A,
     SetParameter    = 0x20,
     SelectEffect    = 0x21,
     SetBypass       = 0x22,
@@ -72,6 +73,7 @@ enum class MessageType : uint8_t {
     Limits            = 0x98,
     Costs             = 0x99,
     Settings          = 0x9A,
+    TypeDescription   = 0x9B,
     Preset            = 0xA0,
     Error = 0xFF,
 };

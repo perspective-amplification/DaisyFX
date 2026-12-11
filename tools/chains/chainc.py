@@ -20,55 +20,10 @@ compare, and build each chain from the real effects. This script checks
 structure and references; whether a (node, parameter ID) exists is checked
 by the host tests, which know the effects.
 
-JSON format, one chain per file:
-
-{
-  "key": "sandman", "name": "Sandman", "schema": 1,
-  "envelope": "drive",            # node the LED's envelope follows (optional)
-  "pulse": "delay",               # node the tempo pulse follows (optional)
-  "tempo": 3,                     # control tap tempo writes, in BPM (optional)
-  "tree": {"series": [            # or "parallel"; node 0, named "root"
-    {"effect": "drive", "as": "drive"},
-    {"parallel": [...], "as": "split"}
-  ]},
-  "fixed": [{"node": "drive", "id": 2, "value": 0.5, "note": "Asym"}],
-  "start": [{"node": "delay", "id": 1, "value": 0.3}],   # starting values (optional):
-                                  # an editable inner parameter's default in this
-                                  # chain; sounds and the app can still change it
-  "controls": [{
-    "id": 0, "name": "K1 Level", "kind": "value",   # value, enum, time, integer
-    "min": -18, "max": 6, "default": -3,
-    "knob": {"index": 0, "curve": "lin"},           # or "encoder": {"index", "step", "reversed"}, or "button": 0
-    "macro": "mix", "primary": true,
-    "row": "auto",                                  # a number, "auto" or "hidden"
-    "scale": 100,                                   # display scale (optional)
-    "options": ["2", {"display": "3", "label": "Three"}],  # enum
-    "wrap": true,                                   # enum, default true
-    "tempoName": "Tempo", "modeToggle": 1, "tempoLink": 3,  # time
-    "map": [{"to": "tone", "id": 4, "scale": 1, "offset": 0,
-             "kind": "linear", "when": {"control": 1, "option": 1}, "note": "Level"}]
-  }]
-}
-
-"note" fields are free text for readers and are ignored.
-
-Configuration format (configs/default.json; core/config/config.cpp reads
-the record):
-
-{
-  "name": "Default",
-  "chains": [
-    {"effect": "delay"},           # a single effect, by type key
-    {"chain": "sandman"},          # a factory chain, chains/sandman.json
-    {"chain": {...}}               # a chain written out, as above
-  ],
-  "sounds": [{
-    "chain": "sandman", "name": "Solo",       # name optional: the chain's
-    "useTempo": false,                        # apply its saved tempo
-    "schema": 2,                              # the chain's, needed with values for an effect
-    "values": [{"id": 2, "value": -24, "node": 0}]
-  }]
-}
+The JSON format of chains and configurations, every field with its
+default, range and the record bytes it gives, is specified in
+docs/design/chain-json.md. Keep that document and this script in step:
+the control app (DaisyControl) writes the same records from it.
 """
 
 import argparse

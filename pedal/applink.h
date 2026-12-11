@@ -88,6 +88,7 @@ private:
     void HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     // Protocol version 11: settings
     void HandleGetSettings(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    void HandleDescribeType(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void SendSettings(link::Link& link, uint8_t seq);
 

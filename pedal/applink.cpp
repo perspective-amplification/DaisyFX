@@ -224,6 +224,9 @@ bool AppLink::HandleMessage(link::Link& link, link::MessageType type, uint8_t se
         case MessageType::GetSettings:
             HandleGetSettings(link, seq, payload, len);
             return true;
+        case MessageType::DescribeType:
+            HandleDescribeType(link, seq, payload, len);
+            return true;
         case MessageType::SetSetting:
             HandleSetSetting(link, seq, payload, len);
             return true;
@@ -555,6 +558,43 @@ void AppLink::HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t* pay
     pedal_.ApplySettings();
     settings_.ClearChanged();  // The reply tells the app
     SendSettings(link, seq);
+}
+
+// ---------------------------------------------------------------------------
+// An effect type described by key (protocol version 12)
+
+void AppLink::HandleDescribeType(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::DescribeType);
+    // start u16, then the key with its length byte
+    if (len < 4 || payload[2] == 0 || payload[2] >= config::kKeyLen || len != 3u + payload[2]) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    char key[config::kKeyLen];
+    std::memcpy(key, payload + 3, payload[2]);
+    key[payload[2]] = '\0';
+    size_t index = PrimitiveCount();
+    for (size_t t = 0; t < PrimitiveCount(); t++) {
+        if (std::strcmp(PrimitiveKey(t), key) == 0) index = t;
+    }
+    if (index == PrimitiveCount()) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    // Captured at startup, so nothing is built: a type whose pool the
+    // configuration uses up is described all the same
+    const describe::TypeDescriptions& types = builder_.TypeDescriptions();
+    if (!types.Captured(index)) {
+        link.SendError(link::ErrorCode::NotSupported, type, seq);  // Not built at startup
+        return;
+    }
+    static uint8_t reply[link::kMaxPayload];
+    size_t n = types.WritePage(index, key, ReadU16(payload), reply, sizeof(reply));
+    if (n == 0) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);  // Start past the end
+        return;
+    }
+    link.Send(link::MessageType::TypeDescription, seq, reply, n);
 }
 
 void AppLink::HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {

@@ -73,6 +73,52 @@ size_t WriteValues(Effect* effect, uint8_t effectIndex, uint16_t start,
 size_t WriteSettings(const std::vector<EffectParameter*>& settings, uint8_t start,
                      uint8_t* buf, size_t cap);
 
+// Effect types described by type key (protocol version 12: DESCRIBE_TYPE).
+// Each type's records are captured once, from an instance at its defaults,
+// into an arena the caller provides, so a request builds nothing and claims
+// no buffer pool. EffectBuilder captures them at startup, as it measures
+// each type.
+//
+// Foreground only.
+//
+// The arena EffectBuilder gives it, in external RAM. The host tests check
+// that every effect type fits, with room to spare.
+constexpr size_t kTypeDescriptionBytes = 32 * 1024;
+
+class TypeDescriptions {
+public:
+    TypeDescriptions(uint8_t* arena, size_t cap) : arena_(arena), cap_(cap) {}
+
+    // Forgets every capture and makes room for types entries
+    void Reset(size_t types);
+    // Captures the records of type (an index below Reset()'s count) from
+    // effect, which must be at its defaults: each value is written as the
+    // parameter's default. False if the arena is full or a record does not
+    // fit; the type then stays uncaptured.
+    bool Capture(size_t type, Effect* effect);
+    bool Captured(size_t type) const;
+    // Arena bytes in use
+    size_t Used() const { return used_; }
+
+    // TYPE_DESCRIPTION payload: key, total u16, start u16, count u8, then
+    // the captured records from start, as many as fit. 0 if the type is not
+    // captured or start is past the end.
+    size_t WritePage(size_t type, const char* key, uint16_t start, uint8_t* buf, size_t cap) const;
+
+private:
+    struct Entry {
+        size_t offset = 0;
+        size_t size = 0;
+        uint16_t count = 0;
+        bool captured = false;
+    };
+
+    uint8_t* arena_;
+    size_t cap_;
+    size_t used_ = 0;
+    std::vector<Entry> entries_;
+};
+
 // Finds a node's parameter by ID. Returns nullptr if the node or ID does not
 // exist.
 EffectParameter* FindParameter(Effect* effect, uint8_t node, uint8_t id);

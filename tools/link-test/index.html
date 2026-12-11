@@ -104,6 +104,11 @@
     <button id="valuesBtn" disabled>Current values</button>
     <button id="chainBtn" disabled>Chain structure</button>
   </div>
+  <div class="row">
+    <label>Effect type <input id="typeKey" list="typeKeys" size="16" maxlength="15" placeholder="type key" disabled></label>
+    <datalist id="typeKeys"></datalist>
+    <button id="typeBtn" disabled>Describe type</button>
+  </div>
   <div id="effectOut"></div>
 </fieldset>
 
@@ -164,16 +169,16 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 11;
+const PROTOCOL_VERSION = 12;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
-  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18, GET_SETTINGS: 0x19,
+  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18, GET_SETTINGS: 0x19, DESCRIBE_TYPE: 0x1A,
   SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25, SET_SETTING: 0x26,
   GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32, PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A, TYPE_DESCRIPTION: 0x9B,
   PRESET: 0xA0, ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -422,7 +427,7 @@ function setConnected(on) {
   document.getElementById("disconnect").disabled = !on;
   document.getElementById("ping").disabled = !on;
   document.getElementById("level").disabled = !on;
-  for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn"]) document.getElementById(id).disabled = !on;
+  for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn", "typeKey", "typeBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("liveOn").disabled = !on;
   for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload", "limitsShow", "settingsShow"]) {
     document.getElementById(id).disabled = !on;
@@ -689,6 +694,23 @@ function readParamRecord(r) {
   return p;
 }
 
+// Reads count description records (EFFECT_DESCRIPTION, TYPE_DESCRIPTION)
+// into nodes and params. Each is a tag, the length of the rest, then fields:
+// fields a later version adds, and records with an unknown tag, are skipped
+function readRecords(r, count, start, nodes, params) {
+  for (let i = 0; i < count; i++) {
+    const tag = r.u8();
+    const end = r.pos + 1 + r.u8();
+    if (tag === 1) {
+      nodes.push({ index: r.u8(), parent: r.u8(), routing: r.u8(), schema: r.u16(), key: r.str(), name: r.str() });
+    } else if (tag === 2) {
+      params.push(readParamRecord(r));
+    }
+    if (r.pos > end) throw new Error(`record ${start + i} is longer than its length`);
+    r.pos = end;
+  }
+}
+
 // Pages through a description; returns its node and parameter records
 async function describeEffect(index) {
   const nodes = [], params = [];
@@ -698,19 +720,32 @@ async function describeEffect(index) {
     r.u8(); total = r.u16(); r.u16();
     const count = r.u8();
     if (count === 0) break;
-    for (let i = 0; i < count; i++) {
-      // Tag, length of the rest, fields; fields a later version adds are skipped
-      const tag = r.u8();
-      const end = r.pos + 1 + r.u8();
-      if (tag === 1) {
-        nodes.push({ index: r.u8(), parent: r.u8(), routing: r.u8(), schema: r.u16(), key: r.str(), name: r.str() });
-      } else if (tag === 2) {
-        params.push(readParamRecord(r));
-      }
-      // An unknown tag is skipped whole
-      if (r.pos > end) throw new Error(`record ${start + i} is longer than its length`);
-      r.pos = end;
-    }
+    readRecords(r, count, start, nodes, params);
+    start += count;
+  } while (start < total);
+  return { nodes, params };
+}
+
+// An effect type's description by key (protocol version 12): one instance
+// at its defaults, whatever the configuration holds. DESCRIBE_TYPE is
+// start u16, then the key with its length byte; TYPE_DESCRIPTION echoes the
+// key, then total, start, count and records as EFFECT_DESCRIPTION
+async function describeType(key) {
+  const keyBytes = new TextEncoder().encode(key);
+  const nodes = [], params = [];
+  let start = 0, total = 0;
+  do {
+    const payload = new Uint8Array(3 + keyBytes.length);
+    payload.set([start & 0xFF, start >> 8, keyBytes.length]);
+    payload.set(keyBytes, 3);
+    const r = new PayloadReader((await request(T.DESCRIBE_TYPE, payload)).payload);
+    const echoed = r.str();
+    if (echoed !== key) throw new Error(`reply for ${echoed}, not ${key}`);
+    total = r.u16();
+    if (r.u16() !== start) throw new Error("reply for another page");
+    const count = r.u8();
+    if (count === 0) break;
+    readRecords(r, count, start, nodes, params);
     start += count;
   } while (start < total);
   return { nodes, params };
@@ -871,6 +906,23 @@ document.getElementById("listBtn").onclick = () => runEffectCommand(async () =>
 
 document.getElementById("describeBtn").onclick = () => runEffectCommand(async () =>
   describeLines(await describeEffect(await currentEffectIndex())));
+
+// The keys come from COSTS table 0, read once; any key can be typed, to try
+// the pedal's refusal of one it does not have
+async function fillTypeKeys() {
+  const list = $("typeKeys");
+  if (list.options.length > 0) return;
+  for (const t of await readCosts(0)) list.append(new Option(t.key, t.key));
+}
+$("typeKey").onfocus = () => fillTypeKeys().catch(() => {});
+$("typeBtn").onclick = () => runEffectCommand(async () => {
+  await fillTypeKeys();
+  const key = $("typeKey").value.trim() || $("typeKeys").options[0]?.value;
+  if (!key) throw new Error("no effect type");
+  $("typeKey").value = key;
+  const d = await describeType(key);
+  return [`Effect type ${key}: ${d.params.length} parameters, at their defaults`, ...describeLines(d)];
+});
 
 document.getElementById("chainBtn").onclick = () => runEffectCommand(async () =>
   chainLines(parseChain(await getChain(await currentEffectIndex()))));

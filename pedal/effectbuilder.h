@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../core/config/config.h"
+#include "../core/describe/description.h"
 #include "../effects/effectcost.h"
 
 namespace perspective {
@@ -57,6 +58,9 @@ public:
     const std::vector<EffectCost>& EffectCosts() const { return effectCosts_; }
     const std::vector<EffectCost>& PrimitiveCosts() const { return primitiveCosts_; }
     const std::vector<uint8_t>& PrimitiveUses() const { return primitiveUses_; }
+    // Each primitive's description at its defaults, captured as it is
+    // measured, in PrimitiveKey() order (protocol version 12: DESCRIBE_TYPE)
+    const describe::TypeDescriptions& TypeDescriptions() const { return typeDescriptions_; }
     // A block's length in timer ticks; 0 before the sample rate is known
     float BlockTicks() const;
 
@@ -72,8 +76,9 @@ private:
     bool BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict);
     // Deletes every effect, releasing its buffers
     void ClearEffects();
-    // Builds one of each primitive in turn, before the configuration, and
-    // measures what it costs (protocol version 8: GET_COSTS)
+    // Builds one of each primitive in turn, before the configuration,
+    // measures what it costs (protocol version 8: GET_COSTS) and captures
+    // its description (protocol version 12: DESCRIBE_TYPE)
     void MeasurePrimitiveCosts();
     // Times one effect on blocks of silence: the longest block at its
     // values, then with every parameter at its maximum, leaving its values
@@ -93,6 +98,7 @@ private:
     std::vector<EffectCost> effectCosts_;
     std::vector<EffectCost> primitiveCosts_;
     std::vector<uint8_t> primitiveUses_;
+    describe::TypeDescriptions typeDescriptions_;
     size_t costLogLine_ = 0;  // Next line LogCosts() writes; 0 is the summary
     uint32_t costLogLastMs_ = 0;
 };
