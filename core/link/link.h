@@ -55,6 +55,11 @@ struct DeviceInfo {
     uint8_t           encoders     = 0;
     uint8_t           footswitches = 0;
     uint8_t           displayRows  = 0;  // Parameter rows below the title
+    // The knob for each macro role, from role 1 (protocol version 14);
+    // 255 for a role with no knob. INFO sends at most kMaxRoles.
+    static constexpr size_t kMaxRoles = 8;
+    uint8_t           roleCount    = 0;
+    uint8_t           roleKnobs[kMaxRoles] = {};
 };
 
 class Link;

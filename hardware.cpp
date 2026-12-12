@@ -6,6 +6,7 @@
 #include "core/link/log.h"
 #include "core/link/usbport.h"
 #include "controls.h"
+#include "core/describe/description.h"
 #include "platform.h"
 #include "version.h"
 
@@ -75,6 +76,7 @@ void Hardware::InitLink()
     info.encoders     = NUM_ENCODERS;
     info.footswitches = NUM_SWITCHES;
     info.displayRows  = kDisplayParameterRows;
+    info.roleCount    = static_cast<uint8_t>(describe::RoleKnobs(info.roleKnobs, link::DeviceInfo::kMaxRoles));
 
     g_link.Init(&g_usbPort, &g_usbPort, info);
     g_usbPort.Init(&g_link);

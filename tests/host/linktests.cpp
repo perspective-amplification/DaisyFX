@@ -139,6 +139,8 @@ struct Fixture {
         info.encoders     = 2;
         info.footswitches = 4;
         info.displayRows  = 8;
+        info.roleCount    = 5;
+        for (uint8_t i = 0; i < 5; i++) info.roleKnobs[i] = i;
         link.Init(&port, &port, info);
         link.SetBeforeBootloader([](void* ctx) { (*static_cast<int*>(ctx))++; }, &beforeCalls);
     }
@@ -262,11 +264,14 @@ void TestHelloInfoThenHeldLogs() {
     CHECK(p[6] == 7);
     CHECK(std::string(p.begin() + 7, p.begin() + 14) == "DaisyFX");
     CHECK(p[14] == 10);
-    CHECK(p.size() == 29);
+    CHECK(p.size() == 35);
     CHECK(std::string(p.begin() + 15, p.begin() + 25) == "0.1.0+test");
     // The panel, from protocol version 13: knobs, encoders, footswitches,
     // display rows
     CHECK(p[25] == 6 && p[26] == 2 && p[27] == 4 && p[28] == 8);
+    // Version 14: the role count, then the knob for each macro role
+    CHECK(p.size() >= 35 && p[29] == 5);
+    if (p.size() >= 35) CHECK(p[30] == 0 && p[31] == 1 && p[32] == 2 && p[33] == 3 && p[34] == 4);
 
     CHECK(frames[1].type == static_cast<uint8_t>(MessageType::Log));
     CHECK(frames[1].seq == 0);

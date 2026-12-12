@@ -103,6 +103,8 @@ Plain `#define` constants (`KNOB_1_IDX`, `ENCODER_1_IDX`, `MACRO_KNOB_MIX_IDX`, 
 
 Knobs 1–5 are statically dedicated to macro roles (Mix/Depth/Rate/Feedback/Subdivision) via `MacroRole` tagging on a parameter (`SetMacroRole`) — the pairing between a macro role and its physical knob is convention (matching index + role in each effect's `Init()`), not enforced by the type system.
 
+From protocol version 14, `INFO` reports this pairing to the control app (`describe::RoleKnobs()`).
+
 ## Licence
 
 GPL-3.0-or-later. New `.cpp`/`.h` files start with the SPDX header used by the existing sources. Third-party code is recorded in [docs/third-party.md](docs/third-party.md).

@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **13**.
+Protocol version: **14**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -120,6 +120,10 @@ The pedal always replies with `INFO`, whatever version the app gives, so the app
 | encoders | u8 | Encoders, each with a push button (2) |
 | footswitches | u8 | Footswitches (4) |
 | display rows | u8 | Parameter rows on the display (8): below the title, above the status line, which is always shown |
+| role count | u8 | Macro roles that follow (5), from version 14 |
+| role knobs | u8 × role count | The knob for each macro role, from role 1 (mix) in order: mix, depth, rate, feedback, subdivision. 255 for a role with no knob |
+
+A role's knob is where the pedal's own effects put the parameter with that [macro role](#describe_effect-0x12-and-effect_description-0x92), and where an app suggests putting a chain's control with it; the pedal does nothing else with it. DaisyFX gives mix K1, depth K2, rate K3, feedback K4 and subdivision K5. An app reads at most role count entries and ignores roles it does not know.
 
 The pedal's controls are numbered from 0 in the protocol, and from 1 where people see them: knob 0 is the knob labelled K1, encoder 0 is E1 and footswitch 0 is B1. An app shows the labels, never the indices.
 
@@ -762,5 +766,6 @@ The protocol version increases when a change would break an existing app or firm
 | 11 | Settings: `GET_SETTINGS`, `SET_SETTING`, `SETTINGS` and its notification |
 | 12 | `DESCRIBE_TYPE` and `TYPE_DESCRIPTION`: an effect type's description by type key, whatever the configuration holds. Clarified: the JSON form of chains and configurations ([chain and configuration JSON](design/chain-json.md)); which replies carry the request's sequence number; that every chain control record has every field; what a time value means in tempo mode; the sequence number of further `VALUES_CHANGED`; that the CPU limits compare a chain's larger figure; when a configuration's sounds replace the sound list |
 | 13 | `INFO` gives the number of knobs, encoders, footswitches and display rows. Bindings: an effect's parameters are on a knob, the expression pedal (binding 4) or none, and a chain's controls on a knob or none; encoder and push-button bindings are for settings only, a push binding's control is its encoder's index, and the pedal refuses a chain control on an encoder, a button or a knob it does not have. A time parameter's mode toggle is on E2's push while it is selected. Two parameters may share a knob, each with its own pickup. `STATE` gives the display row E1 has selected, whether E2 is editing it (flag bit 5) and which knobs wait to be picked up. `INFO`'s display rows are those for parameters, above the always-shown status line (8); a chain control on another row is refused |
+| 14 | `INFO` ends with the knob for each macro role, so an app takes the pairing from the pedal rather than from the firmware's conventions |
 
 Firmware and app should each say clearly when the other side's version is not one they support.

@@ -668,6 +668,21 @@ void TestState() {
     CHECK(describe::KnobsWaiting(&leaf, pickups) == 0x01);
 }
 
+// INFO's role knobs (protocol version 14): mix K1, depth K2, rate K3,
+// feedback K4, subdivision K5, in the protocol's role order
+void TestRoleKnobs() {
+    uint8_t knobs[8];
+    std::memset(knobs, 0xAA, sizeof(knobs));
+    CHECK(describe::RoleKnobs(knobs, sizeof(knobs)) == 5);
+    const uint8_t expected[] = {0, 1, 2, 3, 4};
+    CHECK(std::memcmp(knobs, expected, sizeof(expected)) == 0);
+    CHECK(knobs[5] == 0xAA);  // Nothing past the roles
+    CHECK(knobs[describe::MacroCode(MacroRole::FEEDBACK) - 1] == MACRO_KNOB_FEEDBACK_IDX);
+    CHECK(describe::MacroCode(MacroRole::MIX) == 1 && describe::MacroCode(MacroRole::SUBDIVISION) == 5);
+    std::memset(knobs, 0xAA, sizeof(knobs));
+    CHECK(describe::RoleKnobs(knobs, 2) == 2 && knobs[0] == 0 && knobs[1] == 1 && knobs[2] == 0xAA);
+}
+
 // Settings keep encoder and push bindings; a push is numbered by its
 // encoder (protocol version 13: Start On, on E2's push, is binding 3,
 // control 1)
@@ -725,6 +740,7 @@ int main() {
     TestExpressionBinding();
     TestDisplayRows();
     TestState();
+    TestRoleKnobs();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

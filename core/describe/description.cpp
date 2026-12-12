@@ -112,18 +112,6 @@ uint8_t BindingCode(ControlBinding binding) {
     return 0;
 }
 
-uint8_t MacroCode(MacroRole role) {
-    switch (role) {
-        case MacroRole::NONE:        return 0;
-        case MacroRole::MIX:         return 1;
-        case MacroRole::DEPTH:       return 2;
-        case MacroRole::RATE:        return 3;
-        case MacroRole::FEEDBACK:    return 4;
-        case MacroRole::SUBDIVISION: return 5;
-    }
-    return 0;
-}
-
 void WriteNodeRecord(Writer& w, const Tree& tree, uint8_t index) {
     const Node& node = tree.nodes[index];
     size_t at = w.BeginRecord(kRecordNode);
@@ -292,6 +280,39 @@ size_t WriteDescription(Effect* effect, uint8_t effectIndex, uint16_t start,
 done:
     buf[countPos] = count;
     return w.pos;
+}
+
+uint8_t MacroCode(MacroRole role) {
+    switch (role) {
+        case MacroRole::NONE:        return 0;
+        case MacroRole::MIX:         return 1;
+        case MacroRole::DEPTH:       return 2;
+        case MacroRole::RATE:        return 3;
+        case MacroRole::FEEDBACK:    return 4;
+        case MacroRole::SUBDIVISION: return 5;
+    }
+    return 0;
+}
+
+size_t RoleKnobs(uint8_t* knobs, size_t cap) {
+    // The knob the pedal's own effects put each role on (controls.h)
+    struct Pair { MacroRole role; int knob; };
+    static constexpr Pair kPairs[] = {
+        {MacroRole::MIX, MACRO_KNOB_MIX_IDX},
+        {MacroRole::DEPTH, MACRO_KNOB_DEPTH_IDX},
+        {MacroRole::RATE, MACRO_KNOB_RATE_IDX},
+        {MacroRole::FEEDBACK, MACRO_KNOB_FEEDBACK_IDX},
+        {MacroRole::SUBDIVISION, MACRO_KNOB_SUBDIVISION_IDX},
+    };
+    static_assert(sizeof(kPairs) / sizeof(kPairs[0]) == kMacroRoles, "a knob for each role");
+    static_assert(kMacroRoles == NUM_MACRO_KNOBS, "each macro knob has a role");
+    size_t count = kMacroRoles < cap ? kMacroRoles : cap;
+    for (size_t i = 0; i < count; i++) knobs[i] = kNoIndex;
+    for (const Pair& p : kPairs) {
+        size_t at = static_cast<size_t>(MacroCode(p.role)) - 1;  // Role 1 first
+        if (at < count) knobs[at] = p.knob >= 0 && p.knob < NUM_PANEL_KNOBS ? static_cast<uint8_t>(p.knob) : kNoIndex;
+    }
+    return count;
 }
 
 void WriteState(const State& state, uint8_t* out) {

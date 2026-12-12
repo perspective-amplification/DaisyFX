@@ -62,6 +62,7 @@
   <tr><td>Bootloader</td><td id="bootloader">-</td></tr>
   <tr><td>Protocol</td><td id="protocol">-</td></tr>
   <tr><td>Panel</td><td id="panel">-</td></tr>
+  <tr><td>Role knobs</td><td id="roleKnobs">-</td></tr>
 </table>
 
 <div class="row">
@@ -170,7 +171,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 13;
+const PROTOCOL_VERSION = 14;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -386,7 +387,17 @@ function showInfo(p) {
   // Version 13: knobs, encoders, footswitches and display rows follow
   const panel = after + 4 <= p.length
     ? { knobs: p[after], encoders: p[after + 1], footswitches: p[after + 2], rows: p[after + 3] } : null;
-  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3], panel };
+  // Version 14: the role count, then the knob for each macro role from role 1
+  let roleKnobs = null;
+  if (after + 5 <= p.length) {
+    const count = p[after + 4];
+    roleKnobs = Array.from(p.subarray(after + 5, Math.min(p.length, after + 5 + count)));
+  }
+  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3], panel, roleKnobs };
+  const ROLE_NAMES = ["Mix", "Depth", "Rate", "Feedback", "Subdivision"];
+  document.getElementById("roleKnobs").textContent = roleKnobs
+    ? roleKnobs.map((k, i) => `${ROLE_NAMES[i] ?? `role ${i + 1}`} ${k === 0xFF ? "no knob" : `K${k + 1}`}`).join(", ") || "none"
+    : "not reported (before protocol version 14)";
   document.getElementById("panel").textContent = panel
     ? `${panel.knobs} knobs (${labelRange("K", panel.knobs)}), ${panel.encoders} encoders with pushes (${labelRange("E", panel.encoders)}), ` +
       `${panel.footswitches} footswitches (${labelRange("B", panel.footswitches)}), ${panel.rows} display rows`

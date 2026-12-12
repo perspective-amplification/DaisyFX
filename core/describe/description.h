@@ -120,6 +120,15 @@ private:
     std::vector<Entry> entries_;
 };
 
+// A macro role's code in the protocol: 0 none, 1 mix, 2 depth, 3 rate,
+// 4 feedback, 5 subdivision
+constexpr size_t kMacroRoles = 5;
+uint8_t MacroCode(MacroRole role);
+
+// INFO's role knobs (protocol version 14): the knob for each macro role,
+// from role 1, kNoIndex for none. Writes min(kMacroRoles, cap); returns it.
+size_t RoleKnobs(uint8_t* knobs, size_t cap);
+
 // STATE payload (protocol version 13: 7 bytes)
 constexpr size_t kStateSize = 7;
 constexpr uint8_t kStateBypassed = 0x01;
