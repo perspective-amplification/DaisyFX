@@ -81,6 +81,8 @@ private:
     bool Save(bool dry);
     // After any change to sounds_: GET_SOUNDS readers see a new list version
     void NoteChanged() { version_++; }
+    // Logs each sound that cannot be played, and why
+    void LogInvalid() const;
 
     enum class MenuItem { SAVE, SAVE_AS_NEW, NEW_SOUND, MOVE, REVERT, DELETE, COUNT };
     enum class MenuStep { CHOOSE, PICK_CHAIN, MOVING, CONFIRM_DELETE };

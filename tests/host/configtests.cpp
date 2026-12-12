@@ -397,6 +397,49 @@ void TestSoundTransfer() {
     CHECK(upload.Accept(0, 2, record.data(), 2) == link::PagedUpload::Result::Complete);
     CHECK(upload.Size() == 2);
 
+    // Protocol version 15: each page names the list version it replaces
+    auto versionedPage = [&](uint16_t version, size_t start) {
+        size_t count = record.size() - start < 300 ? record.size() - start : 300;
+        std::vector<uint8_t> p = {static_cast<uint8_t>(version), static_cast<uint8_t>(version >> 8),
+                                  static_cast<uint8_t>(start), static_cast<uint8_t>(start >> 8),
+                                  static_cast<uint8_t>(total), static_cast<uint8_t>(total >> 8)};
+        p.insert(p.end(), record.begin() + static_cast<long>(start), record.begin() + static_cast<long>(start + count));
+        return p;
+    };
+    using R = link::PagedUpload::Result;
+    const uint16_t current = 9;
+    // The right version, every page: the list arrives whole
+    result = R::Bad;
+    for (size_t start = 0; start < record.size(); start += 300) {
+        std::vector<uint8_t> p = versionedPage(current, start);
+        result = upload.AcceptVersioned(current, p.data(), p.size());
+        CHECK(result == (start + 300 >= record.size() ? R::Complete : R::More));
+    }
+    CHECK(result == R::Complete && upload.Size() == record.size());
+    CHECK(std::memcmp(upload.Data(), record.data(), record.size()) == 0);
+    // A stale version on the first page: CHANGED, nothing collected
+    {
+        std::vector<uint8_t> p = versionedPage(current - 1, 0);
+        CHECK(upload.AcceptVersioned(current, p.data(), p.size()) == R::Changed);
+        CHECK(upload.Size() == 0);
+    }
+    // The list changes on the pedal during an upload: a later page gets
+    // CHANGED and the list in progress is discarded, so it cannot complete
+    {
+        std::vector<uint8_t> p0 = versionedPage(current, 0);
+        CHECK(upload.AcceptVersioned(current, p0.data(), p0.size()) == R::More);
+        std::vector<uint8_t> p1 = versionedPage(current, 300);
+        CHECK(upload.AcceptVersioned(current + 1, p1.data(), p1.size()) == R::Changed);  // Saved on the pedal
+        CHECK(upload.Size() == 0);
+        std::vector<uint8_t> p2 = versionedPage(current + 1, 600);
+        CHECK(upload.AcceptVersioned(current + 1, p2.data(), p2.size()) == R::Bad);  // Nothing to continue
+    }
+    // Too short to hold the version, start, total and a byte
+    {
+        const uint8_t shortPage[6] = {9, 0, 0, 0, 1, 0};
+        CHECK(upload.AcceptVersioned(current, shortPage, sizeof(shortPage)) == R::Bad);
+    }
+
     // What an uploaded list may hold
     CHECK(FindUnfitSound({}, effects) == 0);  // At least one sound
     std::vector<config::Sound> list = {c.sounds[0], saved};
@@ -411,6 +454,43 @@ void TestSoundTransfer() {
     list[1] = saved;
     list[1].values.push_back({0, 250, 0.0f});  // An ID the chain does not have
     CHECK(FindUnfitSound(list, effects) == 1);
+
+    // Protocol version 15: a sound whose values do not fit its chain, as a
+    // configuration can store, cannot be played at startup or when selected
+    // (Perspective::SelectSound(), SELECT_EFFECT and the log at startup all
+    // ask SoundIsPlayable())
+    CHECK(SoundIsPlayable(saved, effects));
+    config::Sound unfit = saved;
+    unfit.values[0].value = 1e9f;
+    CHECK(CheckSound(unfit, effects) == SoundCheck::BadValue && !SoundIsPlayable(unfit, effects));
+    CHECK(std::strcmp(SoundCheckText(SoundCheck::BadValue), "a value the chain cannot take") == 0);
+    unfit = saved;
+    unfit.values.push_back({0, 250, 0.0f});
+    CHECK(!SoundIsPlayable(unfit, effects));
+    unfit = saved;
+    unfit.schemaVersion = static_cast<uint16_t>(saved.schemaVersion + 1);
+    CHECK(!SoundIsPlayable(unfit, effects));   // Another schema, as before
+    std::strcpy(unfit.chain, "looper");
+    CHECK(!SoundIsPlayable(unfit, effects));   // No such chain, as before
+    config::Sound bare;
+    std::strcpy(bare.chain, saved.chain);
+    bare.schemaVersion = 999;
+    CHECK(SoundIsPlayable(bare, effects));     // No values: any schema
+    // A configuration with an unfit sound decodes and stores it, as
+    // PUT_CONFIGURATION does; only playing it is refused
+    {
+        config::Configuration withUnfit = c;
+        config::Sound bad = saved;
+        bad.values[0].value = 1e9f;
+        withUnfit.sounds = {c.sounds[0], bad};
+        std::vector<uint8_t> enc(16384);
+        enc.resize(config::Encode(withUnfit, enc.data(), enc.size()));
+        CHECK(!enc.empty());
+        config::Configuration decoded;
+        CHECK(config::Decode(enc.data(), enc.size(), decoded) == config::Error::None);
+        CHECK(decoded.sounds.size() == 2 && SoundIsPlayable(decoded.sounds[0], effects));
+        CHECK(!SoundIsPlayable(decoded.sounds[1], effects));
+    }
 
     for (Effect* e : effects) delete e;
 }

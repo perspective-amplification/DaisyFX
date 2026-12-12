@@ -34,9 +34,14 @@ SoundCheck CheckSound(const config::Sound& sound, const std::vector<Effect*>& ef
 // The effect a sound's chain names, or -1
 int FindChainForSound(const config::Sound& sound, const std::vector<Effect*>& effects);
 
-// Whether the sound can be applied: its chain exists and, if it has
-// values, they were saved with the chain's schema version. A sound that
-// cannot be applied shows as invalid and passes audio through.
+// Why a sound cannot be played, for the log: "no such chain", and so on
+const char* SoundCheckText(SoundCheck check);
+
+// Whether the sound can be applied: CheckSound() finds nothing wrong. Its
+// chain exists and, if it has values, they were saved with the chain's
+// schema version and fit it (protocol version 15: a configuration can
+// store a sound whose values do not). A sound that cannot be applied shows
+// as invalid and passes audio through.
 bool SoundIsPlayable(const config::Sound& sound, const std::vector<Effect*>& effects);
 
 // Stores the effect's current values in the sound, with its chain key and

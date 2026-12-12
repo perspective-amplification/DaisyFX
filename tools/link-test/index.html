@@ -171,7 +171,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 14;
+const PROTOCOL_VERSION = 15;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -185,7 +185,7 @@ const T = {
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
 const ERROR_NAMES = { 1: "BAD_FRAME", 2: "TOO_LONG", 3: "UNKNOWN_TYPE", 4: "BAD_PAYLOAD", 5: "NOT_SUPPORTED",
-                      6: "BAD_STATE", 7: "STORAGE_FAILED" };
+                      6: "BAD_STATE", 7: "STORAGE_FAILED", 8: "CHANGED" };
 const PLATFORMS = { 0: "unknown", 1: "stereo", 2: "amp" };
 const BOOTLOADERS = { 0: "none", 1: "Daisy, before v6", 2: "Daisy v6.0", 3: "Daisy v6.1 or later" };
 const LEVELS = ["E", "W", "I", "D"];
@@ -945,6 +945,7 @@ async function runEffectCommand(fn) {
 document.getElementById("stateBtn").onclick = () => runEffectCommand(async () => {
   const s = await getState();
   const flags = ["bypassed", "invalid sound", "metronome", "volume", "edited"].filter((_, i) => s.flags & (1 << i));
+  if (s.flags & 0x40) flags.push("sound menu open");
   flags.push(...stateSelection(s));
   return [`Mode ${MODES[s.mode] ?? s.mode}, effect ${s.effect === NONE ? "none" : s.effect}, ` +
           `sound ${s.slot + 1} of ${s.count}${flags.length ? ", " + flags.join(", ") : ""}`];
@@ -1027,6 +1028,7 @@ async function applyState(s) {
   if (!live.on) return;
   live.state = s;
   const flags = ["invalid sound", "metronome", "volume", "edited"].filter((_, i) => s.flags & (2 << i));
+  if (s.flags & 0x40) flags.push("sound menu open");
   flags.push(...stateSelection(s));
   $("liveMode").textContent = `Mode ${MODES[s.mode] ?? s.mode}${flags.length ? ", " + flags.join(", ") : ""}`;
   $("liveBypass").checked = (s.flags & 1) !== 0;
@@ -1163,13 +1165,17 @@ $("liveOn").onchange = async (e) => {
 //
 // GET_SOUNDS reads the sound list record a page at a time; PUT_SOUNDS sends
 // a whole list the same way, and the pedal stores it once the last page
-// arrives. A backup file holds the sounds decoded, so it can be read and
+// arrives. Each PUT_SOUNDS page names the list version it replaces
+// (protocol version 15); if the list changed since, the pedal replies CHANGED
+// and writes nothing. A backup file holds the sounds decoded, so it can be read and
 // edited; restoring encodes them again and replaces the pedal's list.
 
 const soundOut = document.getElementById("soundOut");
 const textEncoder = new TextEncoder();
 const SOUND_LIST_FORMAT = 1;
 const SOUND_USE_TEMPO = 0x01;
+
+let soundListVersion = null;  // As the last complete read gave it
 
 async function readSoundRecord() {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -1191,6 +1197,7 @@ async function readSoundRecord() {
     const record = new Uint8Array(read);
     let pos = 0;
     for (const part of parts) { record.set(part, pos); pos += part.length; }
+    soundListVersion = version;
     return record;
   }
   throw new Error("the list kept changing while it was read");
@@ -1224,19 +1231,24 @@ function encodeSoundList(sounds) {
   return Uint8Array.from(bytes);
 }
 
-// Sends a record in pages; the last waits for the flash write
-async function putRecord(type, record) {
+// Sends a record in pages, each after the given prefix; the last waits for
+// the flash write
+async function putRecord(type, record, prefix = []) {
   const page = 500;
   for (let start = 0; start < record.length; start += page) {
     const bytes = record.subarray(start, start + page);
-    const payload = new Uint8Array(4 + bytes.length);
-    payload.set([start & 0xFF, start >> 8, record.length & 0xFF, record.length >> 8]);
-    payload.set(bytes, 4);
+    const payload = new Uint8Array(prefix.length + 4 + bytes.length);
+    payload.set(prefix);
+    payload.set([start & 0xFF, start >> 8, record.length & 0xFF, record.length >> 8], prefix.length);
+    payload.set(bytes, prefix.length + 4);
     await request(type, payload, start + page >= record.length ? 5000 : 1000);
   }
 }
 
-async function putSoundRecord(record) { await putRecord(T.PUT_SOUNDS, record); }
+// The list version is the one the list being replaced was read with
+async function putSoundRecord(record, version) {
+  await putRecord(T.PUT_SOUNDS, record, [version & 0xFF, version >> 8]);
+}
 
 async function readSounds() {
   const [sounds, effects] = [decodeSoundList(await readSoundRecord()), await listEffects()];
@@ -1290,11 +1302,22 @@ $("soundRestore").onchange = async (e) => {
     count = backup.sounds.length;
   } catch (err) { soundOut.textContent = `${file.name}: ${err.message}`; return; }
 
-  if (!confirm(`Replace the pedal's sounds with the ${count} in ${file.name}?`)) return;
+  // Read the list being replaced first, so the user sees it and PUT_SOUNDS
+  // names its version; if it changes before the upload, CHANGED says so
+  let current;
+  try { current = await readSounds(); }
+  catch (err) { soundOut.textContent = `Restore failed: ${err.message}; the pedal keeps its sounds`; return; }
+  const version = soundListVersion;
+  soundOut.textContent = soundLines(current).join("\n");
+  if (!confirm(`Replace the pedal's ${current.sounds.length} sounds (list version ${version}) with the ${count} in ${file.name}?`)) return;
   try {
-    await putSoundRecord(record);
+    await putSoundRecord(record, version);
     soundOut.textContent = soundLines(await readSounds()).join("\n") + `\n\nRestored ${file.name}`;
-  } catch (err) { soundOut.textContent = `Restore failed: ${err.message}; the pedal keeps its sounds`; }
+  } catch (err) {
+    soundOut.textContent = /^CHANGED/.test(err.message)
+      ? "Restore refused: the pedal's sounds changed after they were read (CHANGED); nothing was written. Restore again to see the new list first."
+      : `Restore failed: ${err.message}; the pedal keeps its sounds`;
+  }
 };
 
 // ---- Limits and costs (protocol version 8) ---------------------------------

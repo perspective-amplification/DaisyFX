@@ -538,6 +538,13 @@ void TestBackPressureSplitsAcrossStages() {
     }
 }
 
+// Error codes are the protocol's numbers (docs/protocol.md)
+void TestErrorCodes() {
+    CHECK(static_cast<uint8_t>(ErrorCode::StorageFailed) == 7);
+    CHECK(static_cast<uint8_t>(ErrorCode::Changed) == 8);  // Protocol version 15
+    CHECK(kProtocolVersion == 15);
+}
+
 void TestDroppedCount() {
     Fixture f;
     std::string text(150, 'y');
@@ -579,6 +586,7 @@ void PrintVectors() {
 } // namespace
 
 int main() {
+    TestErrorCodes();
     TestCrc();
     TestCobsVectors();
     TestCobsRoundTrip();

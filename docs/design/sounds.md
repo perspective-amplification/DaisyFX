@@ -12,7 +12,7 @@ A sound saved from the pedal stores every parameter of its chain except internal
 
 ## Startup
 
-1. If the stored list (below) is valid, the pedal uses it. A sound whose chain is not built, or whose values were saved with another schema version, is kept and shows as invalid.
+1. If the stored list (below) is valid, the pedal uses it. A sound whose chain is not built, or whose values were saved with another schema version, is kept and shows as invalid. So, from protocol version 15, is a sound whose chain is built with the same schema version but whose values do not fit it (`CheckSound()`: a parameter ID the chain lacks, or a value it cannot take), which only an uploaded configuration can store, since `PUT_SOUNDS` refuses one; before, such a sound was played with whatever its values did. `SoundList::LogInvalid()` logs each invalid sound, its position, name and why, and the count.
 2. Otherwise it stores the configuration's sounds as the list, the last of them dropped if there are more than 64.
 3. The pedal starts at sound 1, or with the Start On setting at Last, the last sound used, if the list still has it ([storage](presets-and-storage.md#global-settings)).
 
@@ -27,7 +27,7 @@ Footswitch 1 steps to the next sound and footswitch 2 to the previous one, both 
 
 The title row shows `3/24 Sandman solo`: the position, the count and the sound's name, or its chain's name if it has none. Once the values differ from the saved sound (`SoundDiffers()`), an `*` follows; the tempo does not count unless the sound uses its own. Edits are not kept: leaving the sound and coming back applies its saved values.
 
-An invalid sound shows `?? Invalid ??`, leaves no current effect and passes audio through dry (earlier firmware muted an empty or invalid preset). The controls other than the footswitches do nothing while it is selected. On the amp, channel 2 carries on through the cab simulator throughout.
+An invalid sound (`SoundIsPlayable()` false: any of the three reasons under [startup](#startup)) shows `?? Invalid ??`, leaves no current effect and passes audio through dry (earlier firmware muted an empty or invalid preset). The controls other than the footswitches do nothing while it is selected. On the amp, channel 2 carries on through the cab simulator throughout.
 
 ## The sound menu
 
@@ -60,16 +60,16 @@ The longest list, 64 sounds of 64 values each with the longest key and name, is 
 
 ## Control app
 
-Protocol version 6 ([sounds](../protocol.md#sounds)) reads the list in pages (`GET_SOUNDS`), replaces it whole (`PUT_SOUNDS`), selects a sound (`SELECT_SOUND`) and saves the current one (`SAVE_SOUND`). `STATE` reports the sound's position, the count and whether the values differ from the saved sound.
+Protocol version 6 ([sounds](../protocol.md#sounds)) reads the list in pages (`GET_SOUNDS`), replaces it whole (`PUT_SOUNDS`), selects a sound (`SELECT_SOUND`) and saves the current one (`SAVE_SOUND`). `STATE` reports the sound's position, the count, whether the sound is invalid (flag bit 1, with effect index 255), whether the values differ from the saved sound and (protocol version 15) whether the sound menu is open (flag bit 6). Opening or closing the menu changes `STATE`'s bytes (bit 6, and the selected row goes to 255), so a subscribed app is sent it; the mode stays 0 (play).
 
 - Reading: the list is encoded into a buffer in external RAM once per list version, which changes with every change to the list, so pages are consistent and an app can tell if the list changed between them.
-- Replacing: pages collect in a second buffer in external RAM (`SoundListUpload`). The last page is decoded and checked (`FindUnfitSound()`): the sounds that would be invalid at startup are kept as invalid, those whose values do not fit a matching chain refuse the whole list. The pedal writes the list before replying and keeps the previous one if the write fails, then selects the sound at the same position.
+- Replacing: each page names the list version it replaces (protocol version 15). Pages collect in a second buffer in external RAM (`SoundListUpload`, through `link::PagedUpload::AcceptVersioned()`); a page whose version is not the list's current one gets `CHANGED`, the pages collected so far are discarded and nothing is written, so a list changed on the pedal after the app read it is not overwritten. The check cannot be skipped. The last page is decoded and checked (`FindUnfitSound()`): sounds whose chain is not built or that have another schema version are kept as invalid, and one whose values do not fit a chain built with its schema version refuses the whole list. The pedal writes the list before replying and keeps the previous one if the write fails, then selects the sound at the same position.
 - `SAVE_SOUND` is the menu's Save, written before replying.
-- `SELECT_EFFECT` still selects the first valid sound on that chain. `SET_PARAMETER`, `SELECT_SOUND`, `PUT_SOUNDS` and `SAVE_SOUND` are refused with `BAD_STATE` while the sound menu is open.
+- `SELECT_EFFECT` still selects the first valid sound on that chain, `SELECT_SOUND` selects an invalid sound as the footswitches do, and passes audio through. `SET_PARAMETER`, `SELECT_SOUND`, `PUT_SOUNDS` and `SAVE_SOUND` are refused with `BAD_STATE` while the sound menu is open.
 - `LOAD_PRESET`, `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET` reply `NOT_SUPPORTED`.
 
-The test page (`tools/link-test/index.html`) lists the sounds, backs them up to a JSON file and restores one, and its live panel selects and saves sounds and shows the edited flag.
+The test page (`tools/link-test/index.html`) lists the sounds, backs them up to a JSON file and restores one, and its live panel selects and saves sounds and shows the edited flag and the open menu. A restore reads the pedal's list first, shows it, and sends its list version; `CHANGED` is reported as the list having changed since.
 
 ## Tests
 
-`tests/host/storagetests.cpp` covers multi-sector slots (a record larger than a sector, erasing only what it needs, a power cut during a long write), and `tests/host/pedalstoretests.cpp` storing and loading the list at its address. `tests/host/configtests.cpp` covers the sound list record, capturing, applying and comparing values, tempo parameters, names for copies, checking a sound's values, reading the list in pages, collecting an upload and what an uploaded list may hold. Switching, the menu and flash writes need checking on the pedal.
+`tests/host/storagetests.cpp` covers multi-sector slots (a record larger than a sector, erasing only what it needs, a power cut during a long write), and `tests/host/pedalstoretests.cpp` storing and loading the list at its address. `tests/host/configtests.cpp` covers the sound list record, capturing, applying and comparing values, tempo parameters, names for copies, checking a sound's values, which sounds are playable (an unfit one is not, as an unfit configuration sound at startup), reading the list in pages, collecting an upload, its list version check and what an uploaded list may hold. `tests/host/describetests.cpp` covers the `STATE` flags, the sound menu's bit included. Switching, the menu and flash writes need checking on the pedal.

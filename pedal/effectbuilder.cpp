@@ -228,10 +228,7 @@ void EffectBuilder::CheckSounds() {
         const config::Sound& sound = configuration_.sounds[i];
         SoundCheck check = CheckSound(sound, effects_);
         if (check != SoundCheck::Ok) {
-            logging::Error("Sound %u (%s): %s", static_cast<unsigned>(i + 1), sound.chain,
-                           check == SoundCheck::UnknownEffect ? "no such chain"
-                           : check == SoundCheck::SchemaMismatch ? "saved with another schema version"
-                           : "a value the chain cannot take");
+            logging::Error("Sound %u (%s): %s", static_cast<unsigned>(i + 1), sound.chain, SoundCheckText(check));
         }
     }
 }

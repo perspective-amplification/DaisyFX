@@ -621,15 +621,21 @@ void TestState() {
     describe::State none;
     describe::WriteState(none, out);
     CHECK(out[1] == describe::kNoIndex && out[5] == describe::kNoIndex && out[6] == 0);
+    // Version 15: flag bit 6, the sound menu is open (selected row 255 then)
+    describe::State menu;
+    menu.flags = describe::kStateMenu;
+    describe::WriteState(menu, out);
+    CHECK(describe::kStateMenu == 0x40 && out[3] == 0x40 && out[5] == describe::kNoIndex);
 
     // Each new field alone changes the bytes
     uint8_t before[describe::kStateSize], after[describe::kStateSize];
     describe::WriteState(s, before);
-    for (int field = 0; field < 3; field++) {
+    for (int field = 0; field < 4; field++) {
         describe::State t = s;
         if (field == 0) t.selectedRow = 3;
         if (field == 1) t.flags &= static_cast<uint8_t>(~describe::kStateEditing);
         if (field == 2) t.pickup = 0x04;
+        if (field == 3) t.flags |= describe::kStateMenu;  // The menu opening notifies
         describe::WriteState(t, after);
         CHECK(std::memcmp(before, after, describe::kStateSize) != 0);
     }

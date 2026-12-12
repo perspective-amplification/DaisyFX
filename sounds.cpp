@@ -48,10 +48,18 @@ int perspective::FindChainForSound(const config::Sound& sound, const std::vector
     return -1;
 }
 
+const char* perspective::SoundCheckText(SoundCheck check) {
+    switch (check) {
+        case SoundCheck::Ok:             return "fits its chain";
+        case SoundCheck::UnknownEffect:  return "no such chain";
+        case SoundCheck::SchemaMismatch: return "saved with another schema version";
+        case SoundCheck::BadValue:       return "a value the chain cannot take";
+    }
+    return "?";
+}
+
 bool perspective::SoundIsPlayable(const config::Sound& sound, const std::vector<Effect*>& effects) {
-    int index = FindChainForSound(sound, effects);
-    if (index < 0) return false;
-    return sound.values.empty() || effects[index]->GetSchemaVersion() == sound.schemaVersion;
+    return CheckSound(sound, effects) == SoundCheck::Ok;
 }
 
 size_t perspective::CaptureSound(Effect* effect, config::Sound& sound) {

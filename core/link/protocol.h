@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 14;
+constexpr uint16_t kProtocolVersion = 15;
 
 // Decoded frame: type, seq, payload, crc16.
 constexpr size_t kFrameOverhead = 4;
@@ -86,6 +86,7 @@ enum class ErrorCode : uint8_t {
     NotSupported = 5,
     BadState     = 6,
     StorageFailed = 7,
+    Changed      = 8,  // What the request replaces changed since it was read (version 15)
 };
 
 enum class LogLevel : uint8_t {

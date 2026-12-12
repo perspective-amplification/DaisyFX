@@ -21,10 +21,8 @@ void SoundList::Load(const config::Configuration& configuration) {
     config::Error error = config::Error::None;
     PedalStore::LoadResult result = store_.LoadSounds(sounds_, error);
     if (result == PedalStore::LoadResult::Loaded) {
-        unsigned invalid = 0;
-        for (const config::Sound& sound : sounds_) invalid += SoundIsPlayable(sound, effects_) ? 0 : 1;
         logging::Info("Sounds: %u loaded", static_cast<unsigned>(sounds_.size()));
-        if (invalid > 0) logging::Warn("Sounds: %u cannot be played with this configuration", invalid);
+        LogInvalid();
         return;
     }
     if (result == PedalStore::LoadResult::Unreadable) {
@@ -41,7 +39,23 @@ void SoundList::Load(const config::Configuration& configuration) {
         sounds_.push_back(sound);
     }
     logging::Info("Sounds: made %u from the configuration", static_cast<unsigned>(sounds_.size()));
+    LogInvalid();
     Save(false);  // At startup, as before: not passed dry
+}
+
+// Each sound that cannot be played, and why: it shows Invalid and passes
+// audio through (SoundIsPlayable()), a sound whose values do not fit its
+// chain included (protocol version 15)
+void SoundList::LogInvalid() const {
+    unsigned invalid = 0;
+    for (size_t i = 0; i < sounds_.size(); i++) {
+        SoundCheck check = CheckSound(sounds_[i], effects_);
+        if (check == SoundCheck::Ok) continue;
+        invalid++;
+        logging::Warn("Sound %u (%s): invalid, %s", static_cast<unsigned>(i + 1), sounds_[i].chain,
+                      SoundCheckText(check));
+    }
+    if (invalid > 0) logging::Warn("Sounds: %u cannot be played with this configuration", invalid);
 }
 
 bool SoundList::Save(bool dry) {

@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **14**.
+Protocol version: **15**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -196,10 +196,12 @@ Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only.
 | mode | u8 | 0 playing sounds, 2 tuner, 3 settings |
 | effect index | u8 | The current sound's chain, or 255 for none (an invalid sound) |
 | sound index | u8 | The current sound's position in the list, from 0 |
-| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid, bit 2 metronome on, bit 3 expression pedal controls volume, bit 4 the values differ from the saved sound (the pedal's title shows `*`), bit 5 E2 is editing the selected row (from version 13) |
+| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid, bit 2 metronome on, bit 3 expression pedal controls volume, bit 4 the values differ from the saved sound (the pedal's title shows `*`), bit 5 E2 is editing the selected row (from version 13), bit 6 the sound menu is open (from version 15) |
 | sound count | u8 | Sounds in the list (protocol version 6) |
 | selected row | u8 | The display row E1 has selected, or 255 for none (no current effect, the tuner, settings or the sound menu) (protocol version 13) |
 | pickup | u8 | Bit *k* set: knob *k* (K*k*+1) is waiting to be picked up, so turning it changes nothing until it reaches its parameter's value. Knobs re-arm when a sound is selected, and one re-arms when the app sets a parameter on it. 0 for knobs with no parameter. Given in every mode: the tuner and settings keep the current effect's pickup (version 13) |
+
+While the sound menu is open (flag bit 6), the mode is 0 and the pedal refuses `SET_PARAMETER`, `SELECT_EFFECT`, `SELECT_SOUND`, `SAVE_SOUND`, `PUT_SOUNDS` and `PUT_CONFIGURATION` with `BAD_STATE`, as each message's section says. `STATE` is sent when the menu opens or closes, as for any change to its fields.
 
 The pedal steps through one list of [sounds](#sounds). Before version 6, mode 0 was effect mode, mode 1 preset mode, the third byte the selected preset slot and flag bit 1 an empty or invalid preset slot; the sound count was absent.
 
@@ -398,7 +400,15 @@ Little-endian. Strings are a length u8 followed by the characters.
 
 Nodes are numbered as in `EFFECT_DESCRIPTION`. Node 0 is the chain itself: a block whose parameters, after the block's own, are the controls. Effect type keys are those of the pedal's primitive effects; an app that does not know one can still show it by key.
 
-A block's settings are parameters of its node with IDs from 128, set by fixed values: a parallel block's dry level (128), each branch's gain (144 + branch) and whether each branch is wet only (176 + branch, 1 for wet only). They are not in `EFFECT_DESCRIPTION` or `VALUES`.
+A block's settings are parameters of its node with IDs from 128, set by fixed values. They are not in `EFFECT_DESCRIPTION`, `VALUES` or `DESCRIBE_TYPE`, so they are given here. A series block has none. A parallel block has, for each of its first 16 branches (from 0, in the order of its children):
+
+| ID | Setting | Range | Default |
+| --- | --- | --- | --- |
+| 128 | Dry level: how much of the block's input is added to the branches' outputs | 0 to 1 | 1 |
+| 144 + branch | Branch gain: the branch's output is multiplied by it | 0 to 2 | 1 |
+| 176 + branch | Wet only: 1 (on) for a branch whose effect gives only its processed signal, 0 (off) for its usual output | 0 or 1 | 0 |
+
+A setting with no fixed value keeps its default.
 
 A starting value (format 2, protocol version 10) gives an inner parameter the chain leaves editable a default of the chain's own: the parameter starts there, `EFFECT_DESCRIPTION` reports it as the default, applying a sound resets the parameter to it, and a sound saved on the pedal holds the parameter only if it differs from it. Sounds and `SET_PARAMETER` change it as any editable inner parameter. A starting value may not target node 0, a parameter the chain sets (a fixed value, a mapping target or a tempo effect's tempo) or an internal one, and must be within the parameter's range and whole for an enum or integer; a chain that breaks this is built invalid. A chain with no starting values is written as format 1, so older firmware still reads it; firmware before version 10 refuses a configuration with a format 2 chain.
 
@@ -546,17 +556,20 @@ A parameter the sound does not mention takes its default. Node 0's parameters ar
 
 Request again with `start + count` until it equals `total`. If the list version differs between pages, the list changed while it was read (a save from the pedal's menu, say): start again from 0. A start past the end gets `BAD_PAYLOAD`.
 
-A sound whose chain the pedal does not build, or whose values were saved with another schema version than the chain's (see `EFFECT_LIST`), is invalid: it is kept, shows `Invalid` on the pedal and passes audio through.
+A sound whose chain the pedal does not build, or whose values were saved with another schema version than the chain's (see `EFFECT_LIST`), is invalid: it is kept, shows `Invalid` on the pedal and passes audio through. From version 15 so, at startup, is a sound whose chain is built with the same schema version but whose values do not fit it (as `PUT_SOUNDS` checks below), which only `PUT_CONFIGURATION` can store; the pedal logs which sound and why. Before version 15 such a sound was played with whatever its values did.
 
 ### `PUT_SOUNDS` (0x33)
 
 | Field | Type | Notes |
 | --- | --- | --- |
+| list version | u16 | The list version of the list this one replaces, as `SOUNDS` gave it; the same on every page (protocol version 15) |
 | start | u16 | Byte offset of this page in the record |
 | total | u16 | Bytes in the whole record |
 | bytes | | At least 1, filling the rest of the payload |
 
 Replaces the whole list. Send the record in pages, in order, from start 0; the pedal replies `ACK` to each. A page starting at 0 begins a new list and discards one in progress. A page that does not continue the list in progress, or would pass `total`, gets `BAD_PAYLOAD` and discards it.
+
+Each page's list version is compared with the pedal's current one. If they differ, the list changed after the app read it (a save from the pedal's menu, say): the pedal replies `CHANGED`, discards the list in progress and writes nothing. The app should read the list again and ask the user before sending it, a restore from a backup included. There is no way to skip the check.
 
 When the last page arrives, the pedal decodes and checks the list. It refuses, with `BAD_PAYLOAD`, a malformed record, an empty list, or a sound whose chain is built with the same schema version but whose values do not fit it (an unknown or repeated ID, an unknown node, a derived inner parameter, or a value that is not finite, outside the parameter's range, or not whole for an enum or integer). A sound on a chain the pedal does not build, or with another schema version, is accepted and kept as invalid, so a backup restores after a firmware update that changed one chain. It refuses with `BAD_STATE` in the tuner, in settings and while the sound menu is open.
 
@@ -612,7 +625,7 @@ Replaces the configuration. Pages go in order, as for `PUT_SOUNDS`; the pedal re
 
 When the last page arrives, the pedal checks what it can without building the configuration, and refuses with `BAD_PAYLOAD`, logging why: a record that does not decode, no chains, an effect this firmware does not have (as a chain or inside one), a chain record that does not decode, or more uses of an effect than its buffer pool holds (32 delays, 2 mod delays, 4 reverbs, 4 slapbacks, 4 12-strings, 8 choruses, 8 flangers). It refuses with `BAD_STATE` in the tuner, in settings, with the sound menu open, or while a restart is pending.
 
-Otherwise it writes the record to flash, in the copy not in use, so the running configuration stays stored as the previous one. If the configuration has sounds, they replace the pedal's stored sound list; one without sounds leaves the list as it is. This upload is the only time a configuration's sounds replace a stored list. At startup a stored sound list is always used, and a configuration's sounds start the list only when none is stored or it cannot be read ([sounds](design/sounds.md#startup)). A failed write of the configuration gets `STORAGE_FAILED` and changes nothing; a failed write of its sounds is logged and the previous sounds stay. The pedal then replies `ACK` (allow 5 seconds), passes audio through dry, and about half a second later restarts to build it. The serial port disappears and comes back: send `HELLO` again.
+Otherwise it writes the record to flash, in the copy not in use, so the running configuration stays stored as the previous one. If the configuration has sounds, they replace the pedal's stored sound list; one without sounds leaves the list as it is. This upload is the only time a configuration's sounds replace a stored list. Their values are not checked against their chains, which are not built until the restart: a sound whose values do not fit its chain is kept and is invalid at startup (from version 15; see [`SOUNDS`](#get_sounds-0x15-and-sounds-0x96)). At startup a stored sound list is always used, and a configuration's sounds start the list only when none is stored or it cannot be read ([sounds](design/sounds.md#startup)). A failed write of the configuration gets `STORAGE_FAILED` and changes nothing; a failed write of its sounds is logged and the previous sounds stay. The pedal then replies `ACK` (allow 5 seconds), passes audio through dry, and about half a second later restarts to build it. The serial port disappears and comes back: send `HELLO` again.
 
 Heap and CPU can only be measured by building. At startup, if the stored configuration cannot be built in full (a chain left out for heap or CPU), the pedal uses the copy stored before it, or else the built-in configuration, and reports it in `CONFIGURATION`'s source. Nothing stored is erased. A chain that is built but whose record cannot be set up (an unknown parameter, say) does not count: it is listed, passes audio through and shows the fault.
 
@@ -744,6 +757,7 @@ Sets a setting and applies it at once; replies `SETTINGS` from start 0. The valu
 | 5 | `NOT_SUPPORTED` | Valid request that this pedal cannot carry out |
 | 6 | `BAD_STATE` | Valid request that the pedal cannot carry out in its current mode (protocol version 3) |
 | 7 | `STORAGE_FAILED` | Writing to flash failed; nothing was changed (protocol version 4) |
+| 8 | `CHANGED` | What the request replaces has changed since the app read it; nothing was changed. Sent for `PUT_SOUNDS` (protocol version 15) |
 
 Errors for frames the pedal could not read are sent only while connected, with sequence number 0.
 
@@ -767,5 +781,6 @@ The protocol version increases when a change would break an existing app or firm
 | 12 | `DESCRIBE_TYPE` and `TYPE_DESCRIPTION`: an effect type's description by type key, whatever the configuration holds. Clarified: the JSON form of chains and configurations ([chain and configuration JSON](design/chain-json.md)); which replies carry the request's sequence number; that every chain control record has every field; what a time value means in tempo mode; the sequence number of further `VALUES_CHANGED`; that the CPU limits compare a chain's larger figure; when a configuration's sounds replace the sound list |
 | 13 | `INFO` gives the number of knobs, encoders, footswitches and display rows. Bindings: an effect's parameters are on a knob, the expression pedal (binding 4) or none, and a chain's controls on a knob or none; encoder and push-button bindings are for settings only, a push binding's control is its encoder's index, and the pedal refuses a chain control on an encoder, a button or a knob it does not have. A time parameter's mode toggle is on E2's push while it is selected. Two parameters may share a knob, each with its own pickup. `STATE` gives the display row E1 has selected, whether E2 is editing it (flag bit 5) and which knobs wait to be picked up. `INFO`'s display rows are those for parameters, above the always-shown status line (8); a chain control on another row is refused |
 | 14 | `INFO` ends with the knob for each macro role, so an app takes the pairing from the pedal rather than from the firmware's conventions |
+| 15 | `PUT_SOUNDS` starts each page with the list version it replaces, and a list that has changed since gets the new error `CHANGED`. `STATE` flag bit 6: the sound menu is open. A sound whose values do not fit its chain at the same schema version, as a configuration can store, is invalid at startup. Clarified: a parallel block's settings' ranges and defaults |
 
 Firmware and app should each say clearly when the other side's version is not one they support.

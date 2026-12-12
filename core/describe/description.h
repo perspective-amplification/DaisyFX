@@ -137,6 +137,7 @@ constexpr uint8_t kStateMetronome = 0x04;
 constexpr uint8_t kStateVolume   = 0x08;  // Expression pedal controls volume
 constexpr uint8_t kStateEdited   = 0x10;  // Differs from the saved sound: the title shows *
 constexpr uint8_t kStateEditing  = 0x20;  // E2 is editing the selected row
+constexpr uint8_t kStateMenu     = 0x40;  // The sound menu is open (version 15)
 
 struct State {
     uint8_t mode        = 0;        // 0 playing, 2 tuner, 3 settings

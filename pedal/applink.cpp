@@ -58,6 +58,7 @@ void AppLink::WriteState(uint8_t* out) const {
     if (pedal_.MetronomeOn()) s.flags |= describe::kStateMetronome;
     if (pedal_.VolumeMode()) s.flags |= describe::kStateVolume;
     if (soundList_.Edited()) s.flags |= describe::kStateEdited;
+    if (soundList_.MenuOpen()) s.flags |= describe::kStateMenu;
     s.selectedRow = pedal_.SelectedRow();
     if (s.selectedRow != describe::kNoIndex && pedal_.EditingSelected()) s.flags |= describe::kStateEditing;
     s.mode = pedal_.ModeCode();
@@ -325,12 +326,13 @@ void AppLink::HandleGetSounds(link::Link& link, uint8_t seq, const uint8_t* payl
 
 void AppLink::HandlePutSounds(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
     constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::PutSounds);
-    if (len < 5) {
-        g_soundUpload.Reset();
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
+    // Each page names the list version it replaces (protocol version 15)
+    link::PagedUpload::Result result = g_soundUpload.AcceptVersioned(soundList_.Version(), payload, len);
+    if (result == link::PagedUpload::Result::Changed) {
+        logging::Warn("Sounds: upload refused, the list changed since it was read");
+        link.SendError(link::ErrorCode::Changed, type, seq);
         return;
     }
-    link::PagedUpload::Result result = g_soundUpload.Accept(ReadU16(payload), ReadU16(payload + 2), payload + 4, len - 4);
     if (result == link::PagedUpload::Result::Bad) {
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;

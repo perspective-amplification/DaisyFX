@@ -39,7 +39,8 @@ inline size_t WritePage(const uint8_t* header, size_t headerLen, const uint8_t* 
 // continue it, with the same total.
 class PagedUpload {
 public:
-    enum class Result { Bad, More, Complete };
+    // Changed: only from AcceptVersioned()
+    enum class Result { Bad, More, Complete, Changed };
 
     PagedUpload(uint8_t* buffer, size_t capacity) : buffer_(buffer), capacity_(capacity) {}
 
@@ -61,6 +62,25 @@ public:
         received_ += count;
         return received_ == total_ ? Result::Complete : Result::More;
     }
+
+    // A page that starts with the version of what it replaces, then start,
+    // total and the bytes (PUT_SOUNDS, protocol version 15). A version other
+    // than current gets Changed and discards the record in progress, so
+    // nothing is written; the check cannot be skipped.
+    Result AcceptVersioned(uint16_t current, const uint8_t* payload, size_t len) {
+        if (len < 7) {
+            Reset();
+            return Result::Bad;
+        }
+        uint16_t version = static_cast<uint16_t>(payload[0] | (payload[1] << 8));
+        if (version != current) {
+            Reset();
+            return Result::Changed;
+        }
+        return Accept(static_cast<uint16_t>(payload[2] | (payload[3] << 8)),
+                      static_cast<uint16_t>(payload[4] | (payload[5] << 8)), payload + 6, len - 6);
+    }
+
     void Reset() { total_ = received_ = 0; }
     const uint8_t* Data() const { return buffer_; }
     size_t Size() const { return received_; }
