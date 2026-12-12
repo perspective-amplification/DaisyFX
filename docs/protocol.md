@@ -125,6 +125,19 @@ The pedal's controls are numbered from 0 in the protocol, and from 1 where peopl
 
 The footswitches have fixed jobs (stepping through sounds, bypass, tap tempo and their holds) and are never bound to a parameter. While playing, E1 selects a parameter on the display and E2 edits the selected one, so neither drives a parameter of its own; E2's push switches the selected time parameter between time and tempo mode (its mode toggle), and E1's push starts and ends editing. Only the knobs, and the expression pedal for an effect that uses it, drive parameters directly.
 
+What the fixed controls do while playing, for an app that shows them (from version 13; a firmware that changes them says so here). Footswitches act on release; a hold is a press of about a second.
+
+| Control | Press | Hold | While the sound menu is open |
+| --- | --- | --- | --- |
+| B1 | Next sound, wrapping | Open the sound menu | Nothing; a hold leaves the menu |
+| B2 | Previous sound, wrapping | The tuner | Nothing |
+| B1 and B2 together | | Settings | Nothing |
+| B3 | Bypass | Expression pedal controls volume, where allowed | The same |
+| B4 | Tap tempo | Metronome | The same |
+| E1 | Turn: select a row (not while editing). Push: start or end editing the selected row | | Push: choose |
+| E2 | Turn: edit the selected row while editing. Push: the selected time parameter's mode toggle | | Turn: move through the items |
+
+
 Apps must ignore any bytes after the fields they know.
 
 ### `PING` (0x02) and `PONG` (0x82)
