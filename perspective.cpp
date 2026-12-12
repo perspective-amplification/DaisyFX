@@ -800,6 +800,16 @@ void Perspective::ResetTiming() {
     callbackMaxTicks_ = 0;
 }
 
+// STATE: the row E1 has selected while playing with the sound menu closed
+uint8_t Perspective::SelectedRow() const {
+    if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return describe::kNoIndex;
+    return describe::SelectedRow(currentEffect_, selectedParamIndex_);
+}
+
+uint8_t Perspective::KnobsWaiting() const {
+    return describe::KnobsWaiting(currentEffect_, knobPickups_);
+}
+
 void Perspective::ArmKnobPickup() {
     knobPickups_.ArmAll();
 }

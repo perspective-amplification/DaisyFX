@@ -370,8 +370,8 @@ void Hardware::SetParameterDisplay(int layerIndex, const char* paramName, const 
 
 void Hardware::SetStatusDisplay(const char* left, const char* middle, const char* right)
 {
-    // Layer 9 is reserved for status; three fixed columns across the 220px layer.
-    const int kLayerIndex = 9;
+    // The status layer, below the parameter rows; three fixed columns across the 220px layer.
+    const int kLayerIndex = kStatusLayer;
     if (kLayerIndex >= static_cast<int>(paramLayers.size())) return;
 
     DadGFX::cLayer* layer = paramLayers[kLayerIndex];

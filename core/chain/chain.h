@@ -58,7 +58,7 @@ constexpr uint8_t kControlWrap     = 0x02;  // Enum wraps
 constexpr uint8_t kControlReversed = 0x04;  // E2 edits it the other way
 constexpr uint8_t kControlScaled   = 0x08;  // Display value x scale
 
-// Display row: 0-253, or one of these
+// Display row: below NUM_DISPLAY_ROWS (controls.h, 8), or one of these
 constexpr uint8_t kRowHidden = 255;
 constexpr uint8_t kRowAuto   = 254;  // Next free row, as AddParameter() assigns
 

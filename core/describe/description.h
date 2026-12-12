@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "../../effects/effect.h"
+#include "../../ui/knobpickup.h"
 
 namespace perspective {
 namespace describe {
@@ -118,6 +119,37 @@ private:
     size_t used_ = 0;
     std::vector<Entry> entries_;
 };
+
+// STATE payload (protocol version 13: 7 bytes)
+constexpr size_t kStateSize = 7;
+constexpr uint8_t kStateBypassed = 0x01;
+constexpr uint8_t kStateInvalid  = 0x02;  // An invalid sound: audio passes through
+constexpr uint8_t kStateMetronome = 0x04;
+constexpr uint8_t kStateVolume   = 0x08;  // Expression pedal controls volume
+constexpr uint8_t kStateEdited   = 0x10;  // Differs from the saved sound: the title shows *
+constexpr uint8_t kStateEditing  = 0x20;  // E2 is editing the selected row
+
+struct State {
+    uint8_t mode        = 0;        // 0 playing, 2 tuner, 3 settings
+    uint8_t effect      = kNoIndex; // The current sound's chain, or kNoIndex
+    uint8_t sound       = 0;
+    uint8_t flags       = 0;
+    uint8_t soundCount  = 0;
+    uint8_t selectedRow = kNoIndex; // The display row E1 has selected
+    uint8_t pickup      = 0;        // Bit k: knob k waits to be picked up
+};
+
+// Writes kStateSize bytes. A subscribed app is sent STATE whenever these
+// bytes change, so selection, edit mode and pickup all notify.
+void WriteState(const State& state, uint8_t* out);
+
+// The display row of the current effect's parameter at index selected (in
+// GetParameter() order), or kNoIndex if none or not shown
+uint8_t SelectedRow(Effect* effect, int selected);
+
+// STATE's pickup bits: knob k's bit is set if any parameter of the effect on
+// panel knob k waits to be picked up. The expression pedal has no pickup.
+uint8_t KnobsWaiting(Effect* effect, const KnobPickups& pickups);
 
 // Finds a node's parameter by ID. Returns nullptr if the node or ID does not
 // exist.

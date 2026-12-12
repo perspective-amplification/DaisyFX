@@ -132,6 +132,9 @@ protected:
     bool VolumeMode() const override { return volumeMode_; }
     Effect* CurrentEffect() const override { return currentEffect_; }
     size_t CurrentEffectIndex() const override { return currentEffectIndex_; }
+    uint8_t SelectedRow() const override;
+    bool EditingSelected() const override { return paramEditMode_; }
+    uint8_t KnobsWaiting() const override;
     void SelectSound(size_t index) override;
     void SetBypass(bool bypassed) override;
     void ApplySettings() override;

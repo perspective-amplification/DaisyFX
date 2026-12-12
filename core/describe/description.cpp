@@ -294,6 +294,36 @@ done:
     return w.pos;
 }
 
+void WriteState(const State& state, uint8_t* out) {
+    out[0] = state.mode;
+    out[1] = state.effect;
+    out[2] = state.sound;
+    out[3] = state.flags;
+    out[4] = state.soundCount;
+    out[5] = state.selectedRow;
+    out[6] = state.pickup;
+}
+
+uint8_t SelectedRow(Effect* effect, int selected) {
+    if (!effect || selected < 0 || static_cast<size_t>(selected) >= effect->GetParameterCount()) return kNoIndex;
+    const EffectParameter* p = effect->GetParameter(static_cast<size_t>(selected));
+    int row = p ? p->GetDisplayIndex() : -1;
+    return row >= 0 && row < NUM_DISPLAY_ROWS ? static_cast<uint8_t>(row) : kNoIndex;
+}
+
+uint8_t KnobsWaiting(Effect* effect, const KnobPickups& pickups) {
+    static_assert(NUM_PANEL_KNOBS <= 8, "one bit a knob");
+    uint8_t bits = 0;
+    if (!effect) return 0;
+    for (size_t i = 0; i < effect->GetParameterCount(); i++) {
+        const EffectParameter* p = effect->GetParameter(i);
+        if (!p || p->GetControlBinding() != ControlBinding::POTENTIOMETER) continue;
+        int knob = p->GetIndex();
+        if (knob >= 0 && knob < NUM_PANEL_KNOBS && pickups.Waiting(p)) bits |= static_cast<uint8_t>(1u << knob);
+    }
+    return bits;
+}
+
 size_t WriteSettings(const std::vector<EffectParameter*>& settings, uint8_t start,
                      uint8_t* buf, size_t cap) {
     size_t total = 0;

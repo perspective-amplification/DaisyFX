@@ -264,6 +264,12 @@ void TestRecordErrors() {
     CHECK(invalid([](Spec& s) { s.controls[0].binding = 2; }) == Error::BadControl);  // Encoder
     CHECK(invalid([](Spec& s) { s.controls[0].binding = 3; }) == Error::BadControl);  // Button
     CHECK(invalid([](Spec& s) { s.controls[0].binding = 4; }) == Error::BadControl);  // Expression pedal: effects only
+    // Rows above the status line only (protocol version 13), or auto or hidden
+    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = NUM_DISPLAY_ROWS; }) == Error::BadControl);
+    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = 253; }) == Error::BadControl);
+    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = NUM_DISPLAY_ROWS - 1; }) == Error::None);
+    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = kRowAuto; }) == Error::None);
+    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = kRowHidden; }) == Error::None);
     CHECK(invalid([](Spec& s) { s.controls[2].binding = 2; s.controls[2].control = 0; }) == Error::BadControl);
     CHECK(invalid([](Spec& s) { s.controls[0].control = NUM_PANEL_KNOBS; }) == Error::BadControl);  // No K7
     CHECK(invalid([](Spec& s) { s.controls[0].control = kNone; }) == Error::BadControl);
@@ -341,6 +347,16 @@ void TestChainBuild() {
     EffectParameter* timeParam = chain.FindParameterById(2);
     CHECK(timeParam->GetControlBinding() == ControlBinding::NONE && timeParam->GetIndex() == -1);
     CHECK(timeParam->GetStepSize() == 1.0f && !timeParam->IsReversed());
+    {
+        // Auto rows run out above the status line: the rest are hidden
+        Spec many = Sample();
+        for (uint8_t id = 10; id < 16; id++) many.controls.push_back(ValueControl(id, "More", 0.0f, 1.0f, 0.5f));
+        ChainEffect m(many, Create);
+        m.Init(48000.0f);
+        CHECK(m.IsValid());
+        CHECK(m.FindParameterById(14)->GetDisplayIndex() == NUM_DISPLAY_ROWS - 1);  // Rows 0-2, then 3-7
+        CHECK(m.FindParameterById(15)->GetDisplayIndex() == -1);
+    }
     {
         Spec reversed = Sample();
         reversed.controls[2].flags = kControlReversed;

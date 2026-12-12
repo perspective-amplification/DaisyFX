@@ -51,19 +51,22 @@ AppLink::AppLink(Hardware& hardware, PedalControl& pedal, PedalStore& store, Eff
       settings_(settings), effects_(builder.Effects()) {}
 
 void AppLink::WriteState(uint8_t* out) const {
-    uint8_t flags = 0;
+    describe::State s;
     Effect* current = pedal_.CurrentEffect();
-    if (pedal_.Bypassed()) flags |= 0x01;
-    if (!current) flags |= 0x02;  // An invalid sound: audio passes through
-    if (pedal_.MetronomeOn()) flags |= 0x04;
-    if (pedal_.VolumeMode()) flags |= 0x08;
-    if (soundList_.Edited()) flags |= 0x10;  // Differs from the saved sound: the title shows *
-    out[0] = pedal_.ModeCode();
-    out[1] = current && pedal_.CurrentEffectIndex() < 0xFF
+    if (pedal_.Bypassed()) s.flags |= describe::kStateBypassed;
+    if (!current) s.flags |= describe::kStateInvalid;
+    if (pedal_.MetronomeOn()) s.flags |= describe::kStateMetronome;
+    if (pedal_.VolumeMode()) s.flags |= describe::kStateVolume;
+    if (soundList_.Edited()) s.flags |= describe::kStateEdited;
+    s.selectedRow = pedal_.SelectedRow();
+    if (s.selectedRow != describe::kNoIndex && pedal_.EditingSelected()) s.flags |= describe::kStateEditing;
+    s.mode = pedal_.ModeCode();
+    s.effect = current && pedal_.CurrentEffectIndex() < 0xFF
         ? static_cast<uint8_t>(pedal_.CurrentEffectIndex()) : describe::kNoIndex;
-    out[2] = static_cast<uint8_t>(soundList_.Current());
-    out[3] = flags;
-    out[4] = static_cast<uint8_t>(soundList_.Count());
+    s.sound = static_cast<uint8_t>(soundList_.Current());
+    s.soundCount = static_cast<uint8_t>(soundList_.Count());
+    s.pickup = pedal_.KnobsWaiting();
+    describe::WriteState(s, out);
 }
 
 // Replies STATE, which also counts as notifying the change
@@ -73,8 +76,8 @@ void AppLink::ReplyState(link::Link& link, uint8_t seq) {
 }
 
 // Sends the app what changed since the last call, at most every
-// kSyncIntervalMs, once it has subscribed: STATE when the mode, effect,
-// preset or flags change, and VALUES_CHANGED for parameter values.
+// kSyncIntervalMs, once it has subscribed: STATE when any of its bytes
+// change (mode, effect, sound, flags, selection, pickup), and VALUES_CHANGED for parameter values.
 void AppLink::Service() {
     link::Link& link = hardware_.GetLink();
     if (!link.IsConnected()) {

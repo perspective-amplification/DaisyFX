@@ -568,6 +568,106 @@ void TestExpressionBinding() {
     CHECK(parsed.params[4].plain == "Sweep");
 }
 
+// An effect with more parameters than display rows: those past row 7 are
+// hidden, so the status line below them stays shown (protocol version 13)
+class Crowded : public Effect {
+public:
+    Crowded() : Effect("crowded", "Crowded") {}
+    void Init(float sampleRate) override {
+        sampleRate_ = sampleRate;
+        for (uint8_t i = 0; i < 10; i++) {
+            auto* p = new ValueParameter("P", 0.0f, 1.0f, 0.5f);
+            if (i < 2) p->BindPotentiometer(KNOB_3_IDX);  // Two on K3
+            AddParameter(i, p);
+        }
+        AddParameter(20, new ValueParameter("Row 8", 0.0f, 1.0f, 0.5f, NUM_DISPLAY_ROWS));
+        AddParameter(21, new ValueParameter("Row 3", 0.0f, 1.0f, 0.5f, 3));
+    }
+    void Process(const float* in, float* out, size_t size) override {
+        std::memcpy(out, in, size * sizeof(float));
+    }
+    void Update() override {}
+};
+
+void TestDisplayRows() {
+    Crowded e;
+    e.Init(48000.0f);
+    for (uint8_t i = 0; i < 8; i++) CHECK(e.FindParameterById(i)->GetDisplayIndex() == i);
+    CHECK(e.FindParameterById(8)->GetDisplayIndex() == -1);
+    CHECK(e.FindParameterById(9)->GetDisplayIndex() == -1);
+    CHECK(e.FindParameterById(20)->GetDisplayIndex() == -1);  // An explicit row 8 is hidden too
+    CHECK(e.FindParameterById(21)->GetDisplayIndex() == 3);
+    Paged all = DescribeAll(&e, link::kMaxPayload);
+    Reader r{all.records.data(), all.records.size()};
+    Parsed parsed;
+    ParseRecords(r, all.total, parsed);
+    CHECK(parsed.ok);
+    for (const ParamRec& p : parsed.params) CHECK(p.display < NUM_DISPLAY_ROWS || p.display == describe::kNoIndex);
+}
+
+// STATE (protocol version 13): the selected row, the editing flag and the
+// knobs waiting for pickup; any change changes the bytes, which is what
+// sends a subscribed app a STATE notification
+void TestState() {
+    describe::State s;
+    s.mode = 0; s.effect = 3; s.sound = 5; s.soundCount = 12;
+    s.flags = describe::kStateBypassed | describe::kStateEditing;
+    s.selectedRow = 2;
+    s.pickup = 0x05;
+    uint8_t out[describe::kStateSize];
+    describe::WriteState(s, out);
+    const uint8_t expected[] = {0, 3, 5, 0x21, 12, 2, 0x05};
+    CHECK(describe::kStateSize == 7 && std::memcmp(out, expected, sizeof(expected)) == 0);
+    describe::State none;
+    describe::WriteState(none, out);
+    CHECK(out[1] == describe::kNoIndex && out[5] == describe::kNoIndex && out[6] == 0);
+
+    // Each new field alone changes the bytes
+    uint8_t before[describe::kStateSize], after[describe::kStateSize];
+    describe::WriteState(s, before);
+    for (int field = 0; field < 3; field++) {
+        describe::State t = s;
+        if (field == 0) t.selectedRow = 3;
+        if (field == 1) t.flags &= static_cast<uint8_t>(~describe::kStateEditing);
+        if (field == 2) t.pickup = 0x04;
+        describe::WriteState(t, after);
+        CHECK(std::memcmp(before, after, describe::kStateSize) != 0);
+    }
+
+    // The selected row is the parameter's display row; none when hidden
+    Crowded e;
+    e.Init(48000.0f);
+    CHECK(describe::SelectedRow(&e, 0) == 0);
+    CHECK(describe::SelectedRow(&e, 7) == 7);
+    CHECK(describe::SelectedRow(&e, 8) == describe::kNoIndex);   // Hidden
+    CHECK(describe::SelectedRow(&e, 11) == 3);
+    CHECK(describe::SelectedRow(&e, -1) == describe::kNoIndex);
+    CHECK(describe::SelectedRow(&e, 99) == describe::kNoIndex);
+    CHECK(describe::SelectedRow(nullptr, 0) == describe::kNoIndex);
+
+    // Pickup: K3 waits while either parameter on it does
+    KnobPickups pickups;
+    CHECK(describe::KnobsWaiting(&e, pickups) == 0x04);  // Nothing seen yet: armed
+    EffectParameter* a = e.FindParameterById(0);
+    EffectParameter* b = e.FindParameterById(1);
+    CHECK(pickups.Offer(a, 0.5f, 0.5f, 0.01f));
+    CHECK(describe::KnobsWaiting(&e, pickups) == 0x04);  // b still waits
+    CHECK(pickups.Offer(b, 0.5f, 0.5f, 0.01f));
+    CHECK(describe::KnobsWaiting(&e, pickups) == 0);
+    pickups.Arm(b);                                      // The app set b
+    CHECK(describe::KnobsWaiting(&e, pickups) == 0x04);
+    pickups.ArmAll();
+    CHECK(describe::KnobsWaiting(&e, pickups) == 0x04);
+    CHECK(describe::KnobsWaiting(nullptr, pickups) == 0);
+
+    // The leaf's mix is on K1; its time parameter on no knob adds nothing,
+    // and the expression pedal has no pickup
+    Leaf leaf;
+    leaf.expression = true;
+    leaf.Init(48000.0f);
+    CHECK(describe::KnobsWaiting(&leaf, pickups) == 0x01);
+}
+
 // Settings keep encoder and push bindings; a push is numbered by its
 // encoder (protocol version 13: Start On, on E2's push, is binding 3,
 // control 1)
@@ -623,6 +723,8 @@ int main() {
     TestTypeDescriptions();
     TestSettingsBindings();
     TestExpressionBinding();
+    TestDisplayRows();
+    TestState();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

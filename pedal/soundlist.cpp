@@ -296,7 +296,7 @@ void SoundList::ShowMenuRow() {
             std::snprintf(value, sizeof(value), "Push again");
             break;
     }
-    hardware_.SetParameterDisplay(8, label, value);
+    hardware_.SetParameterDisplay(NUM_DISPLAY_ROWS, label, value);  // The last parameter row's layer
 }
 
 } // namespace perspective

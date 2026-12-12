@@ -61,6 +61,15 @@ public:
         if (Entry* e = Find(param)) e->pickup.Arm();
     }
 
+    // Whether the knob ignores this parameter until it reaches its value. A
+    // parameter not seen since ArmAll() is armed; past kCapacity, none is.
+    bool Waiting(const void* param) const {
+        for (size_t i = 0; i < count_; i++) {
+            if (entries_[i].param == param) return !entries_[i].pickup.IsCaught();
+        }
+        return count_ < kCapacity;
+    }
+
     // As KnobPickup::Offer(), for this parameter. With more parameters on
     // knobs than kCapacity, the extra ones apply without a pickup.
     bool Offer(const void* param, float knobValue, float current, float tolerance) {

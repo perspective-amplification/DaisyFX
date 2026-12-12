@@ -41,6 +41,12 @@ public:
     // The effect playing, or nullptr for a sound that cannot be played
     virtual Effect* CurrentEffect() const = 0;
     virtual size_t CurrentEffectIndex() const = 0;
+    // STATE (protocol version 13): the display row E1 has selected, or 255
+    // for none (no current effect, tuner, settings, the sound menu); whether
+    // E2 is editing it; and the knobs waiting to be picked up, a bit each
+    virtual uint8_t SelectedRow() const = 0;
+    virtual bool EditingSelected() const = 0;
+    virtual uint8_t KnobsWaiting() const = 0;
 
     virtual void SelectSound(size_t index) = 0;
     virtual void SetBypass(bool bypassed) = 0;
@@ -71,7 +77,7 @@ public:
     bool RestartDue(uint32_t now) const { return restartPending_ && now - restartRequestedMs_ >= kRestartDelayMs; }
 
 private:
-    static constexpr size_t kStateSize = 5;
+    static constexpr size_t kStateSize = describe::kStateSize;
     void WriteState(uint8_t* out) const;
     // Replies STATE, which also counts as notifying the change
     void ReplyState(link::Link& link, uint8_t seq);

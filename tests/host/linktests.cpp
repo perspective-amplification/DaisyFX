@@ -138,7 +138,7 @@ struct Fixture {
         info.knobs        = 6;
         info.encoders     = 2;
         info.footswitches = 4;
-        info.displayRows  = 9;
+        info.displayRows  = 8;
         link.Init(&port, &port, info);
         link.SetBeforeBootloader([](void* ctx) { (*static_cast<int*>(ctx))++; }, &beforeCalls);
     }
@@ -266,7 +266,7 @@ void TestHelloInfoThenHeldLogs() {
     CHECK(std::string(p.begin() + 15, p.begin() + 25) == "0.1.0+test");
     // The panel, from protocol version 13: knobs, encoders, footswitches,
     // display rows
-    CHECK(p[25] == 6 && p[26] == 2 && p[27] == 4 && p[28] == 9);
+    CHECK(p[25] == 6 && p[26] == 2 && p[27] == 4 && p[28] == 8);
 
     CHECK(frames[1].type == static_cast<uint8_t>(MessageType::Log));
     CHECK(frames[1].seq == 0);

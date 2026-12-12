@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2025-2026 Oliver Gardiner
 #include "effect.h"
+#include "../controls.h"
 #include "../core/link/log.h"
 
 using namespace perspective;
@@ -85,8 +86,14 @@ void Effect::AddParameter(uint8_t id, EffectParameter* param) {
                     maxDisplayIndex = p->GetDisplayIndex();
                 }
             }
-            // Assign the next sequential displayIndex
-            param->SetDisplayIndex(maxDisplayIndex + 1);
+            // Assign the next sequential displayIndex; hidden once the rows
+            // above the status line are used up
+            int next = maxDisplayIndex + 1;
+            param->SetDisplayIndex(next < NUM_DISPLAY_ROWS ? next : -1);
+        } else if (param->GetDisplayIndex() >= NUM_DISPLAY_ROWS) {
+            // The status line's row or past the display: not shown
+            logging::Warn("%s: %s has no display row", key_, param->GetName());
+            param->SetDisplayIndex(-1);
         }
         parameters_.push_back(param);
     }

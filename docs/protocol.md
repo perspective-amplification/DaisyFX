@@ -119,7 +119,7 @@ The pedal always replies with `INFO`, whatever version the app gives, so the app
 | knobs | u8 | Knobs on the pedal (6), from version 13 |
 | encoders | u8 | Encoders, each with a push button (2) |
 | footswitches | u8 | Footswitches (4) |
-| display rows | u8 | Parameter rows on the display, below the title (9) |
+| display rows | u8 | Parameter rows on the display (8): below the title, above the status line, which is always shown |
 
 The pedal's controls are numbered from 0 in the protocol, and from 1 where people see them: knob 0 is the knob labelled K1, encoder 0 is E1 and footswitch 0 is B1. An app shows the labels, never the indices.
 
@@ -179,8 +179,10 @@ Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only.
 | mode | u8 | 0 playing sounds, 2 tuner, 3 settings |
 | effect index | u8 | The current sound's chain, or 255 for none (an invalid sound) |
 | sound index | u8 | The current sound's position in the list, from 0 |
-| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid, bit 2 metronome on, bit 3 expression pedal controls volume, bit 4 the values differ from the saved sound (the pedal's title shows `*`) |
+| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid, bit 2 metronome on, bit 3 expression pedal controls volume, bit 4 the values differ from the saved sound (the pedal's title shows `*`), bit 5 E2 is editing the selected row (from version 13) |
 | sound count | u8 | Sounds in the list (protocol version 6) |
+| selected row | u8 | The display row E1 has selected, or 255 for none (no current effect, the tuner, settings or the sound menu) (protocol version 13) |
+| pickup | u8 | Bit *k* set: knob *k* (K*k*+1) is waiting to be picked up, so turning it changes nothing until it reaches its parameter's value. Knobs re-arm when a sound is selected, and one re-arms when the app sets a parameter on it. 0 for knobs with no parameter. Given in every mode: the tuner and settings keep the current effect's pickup (version 13) |
 
 The pedal steps through one list of [sounds](#sounds). Before version 6, mode 0 was effect mode, mode 1 preset mode, the third byte the selected preset slot and flag bit 1 an empty or invalid preset slot; the sound count was absent.
 
@@ -247,7 +249,7 @@ Parameter record (tag 2):
 | id | u8 | Parameter ID |
 | kind | u8 | 0 value, 1 enum, 2 time (milliseconds), 3 integer |
 | flags | u8 | Bit 0 derived, bit 1 primary for its macro role, bit 2 enum wraps, bit 3 reversed: E2 edits it the other way |
-| display row | u8 | Row on the pedal's display, from 0, or 255 if hidden |
+| display row | u8 | Row on the pedal's display, from 0 and below `INFO`'s display rows, or 255 if hidden |
 | binding | u8 | 0 none, 1 knob, 4 the expression pedal. Settings only: 2 encoder, 3 an encoder's push |
 | control | u8 | Knob index (or, for a setting, encoder index), from 0, as in `INFO`; 0 for the expression pedal; 255 for none |
 | macro role | u8 | 0 none, 1 mix, 2 depth, 3 rate, 4 feedback, 5 subdivision |
@@ -395,7 +397,7 @@ Each control record starts with its length (u16, the bytes after it). An app rea
 | control | u8 | Knob index, below `INFO`'s knob count, or 255 with binding 0 |
 | knob curve | u8 | 0 linear, 1 log, 2 log A, 3 reverse log, 4 W, 5 squared, 6 cubed |
 | macro role | u8 | As in a parameter record |
-| display row | u8 | 255 hidden, 254 the next free row |
+| display row | u8 | Below `INFO`'s display rows, 255 hidden, or 254 the next free row (hidden if none is free). The pedal refuses another row |
 | min, max, default, step, display scale | f32 each | Step as in a parameter record |
 | name | string | As shown on the pedal |
 | tempo-mode name | string | The name in tempo mode, or empty. Empty unless the kind is time |
@@ -746,6 +748,6 @@ The protocol version increases when a change would break an existing app or firm
 | 10 | Chain record format 2: starting values for inner parameters, in `GET_CHAIN`, `CONFIGURATION` and `PUT_CONFIGURATION` |
 | 11 | Settings: `GET_SETTINGS`, `SET_SETTING`, `SETTINGS` and its notification |
 | 12 | `DESCRIBE_TYPE` and `TYPE_DESCRIPTION`: an effect type's description by type key, whatever the configuration holds. Clarified: the JSON form of chains and configurations ([chain and configuration JSON](design/chain-json.md)); which replies carry the request's sequence number; that every chain control record has every field; what a time value means in tempo mode; the sequence number of further `VALUES_CHANGED`; that the CPU limits compare a chain's larger figure; when a configuration's sounds replace the sound list |
-| 13 | `INFO` gives the number of knobs, encoders, footswitches and display rows. Bindings: an effect's parameters are on a knob, the expression pedal (binding 4) or none, and a chain's controls on a knob or none; encoder and push-button bindings are for settings only, a push binding's control is its encoder's index, and the pedal refuses a chain control on an encoder, a button or a knob it does not have. A time parameter's mode toggle is on E2's push while it is selected. Two parameters may share a knob, each with its own pickup |
+| 13 | `INFO` gives the number of knobs, encoders, footswitches and display rows. Bindings: an effect's parameters are on a knob, the expression pedal (binding 4) or none, and a chain's controls on a knob or none; encoder and push-button bindings are for settings only, a push binding's control is its encoder's index, and the pedal refuses a chain control on an encoder, a button or a knob it does not have. A time parameter's mode toggle is on E2's push while it is selected. Two parameters may share a knob, each with its own pickup. `STATE` gives the display row E1 has selected, whether E2 is editing it (flag bit 5) and which knobs wait to be picked up. `INFO`'s display rows are those for parameters, above the always-shown status line (8); a chain control on another row is refused |
 
 Firmware and app should each say clearly when the other side's version is not one they support.

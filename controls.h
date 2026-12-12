@@ -69,6 +69,12 @@ constexpr int EncoderForButton(int buttonIndex) {
          : -1;
 }
 
+// ========== DISPLAY ROWS ==========
+// Parameter rows on the display: below the title and above the status line,
+// which is always shown. INFO reports this count; parameters on later rows
+// are hidden (Effect::AddParameter()) and a chain refuses one.
+#define NUM_DISPLAY_ROWS 8
+
 // ========== LED INDICES ==========
 #define LED_1_IDX       0
 #define LED_2_IDX       1

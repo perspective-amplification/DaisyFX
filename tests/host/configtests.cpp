@@ -107,6 +107,24 @@ void TestDefaultBuilds() {
             CHECK(chain->IsValid());
         }
     }
+    // Every shown parameter is on a row above the status line (protocol
+    // version 13: INFO's display rows), and no two share a row
+    for (Effect* e : effects) {
+        bool used[NUM_DISPLAY_ROWS] = {};
+        for (size_t k = 0; k < e->GetParameterCount(); k++) {
+            const EffectParameter* p = e->GetParameter(k);
+            int row = p->GetDisplayIndex();
+            if (row >= NUM_DISPLAY_ROWS || row < -1) {
+                std::printf("  %s: %s on row %d\n", e->GetTypeKey(), p->GetName(), row);
+            }
+            CHECK(row >= -1 && row < NUM_DISPLAY_ROWS);
+            if (row >= 0 && row < NUM_DISPLAY_ROWS) {
+                CHECK(!used[row]);
+                used[row] = true;
+            }
+        }
+    }
+
     // External RAM is counted per effect: a delay's pair, none for the tremolo
     CHECK(costs[0].externalBytes > 0);
     CHECK(costs[8].externalBytes == 0);
@@ -1322,6 +1340,7 @@ void TestTypeDescriptions() {
                 CHECK(std::memcmp(f + 16, f + 20, 4) == 0);  // value == default
                 // On a knob, the expression pedal (binding 4, control 0: the
                 // wah's sweep) or none (protocol version 13)
+                CHECK(f[4] < NUM_DISPLAY_ROWS || f[4] == describe::kNoIndex);  // Above the status line
                 CHECK(f[5] <= 1 || f[5] == 4);
                 CHECK((f[5] == 0) == (f[6] == describe::kNoIndex));
                 if (f[5] == 1) CHECK(f[6] < NUM_PANEL_KNOBS);

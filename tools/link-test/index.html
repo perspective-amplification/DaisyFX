@@ -684,7 +684,22 @@ function parseState(payload) {
   const mode = r.u8(), effect = r.u8(), slot = r.u8(), flags = r.u8();
   // Sound count: protocol version 6; the third byte is the sound's position
   const count = payload.length > 4 ? r.u8() : 0;
-  return { mode, effect, slot, flags, count };
+  // Version 13: the selected display row (255 none) and the knobs waiting
+  // for pickup, a bit each
+  const row = payload.length > 5 ? r.u8() : NONE;
+  const pickup = payload.length > 6 ? r.u8() : 0;
+  return { mode, effect, slot, flags, count, row, pickup };
+}
+
+// STATE's selection, edit flag (bit 5) and pickup, as people see them: rows
+// and knobs from 1
+function stateSelection(s) {
+  const parts = [];
+  if (s.row !== NONE) parts.push(`row ${s.row + 1} selected${s.flags & 0x20 ? ", E2 editing it" : ""}`);
+  const waiting = [];
+  for (let k = 0; k < 8; k++) if (s.pickup & (1 << k)) waiting.push(`K${k + 1}`);
+  if (waiting.length) parts.push(`waiting for pickup: ${waiting.join(" ")}`);
+  return parts;
 }
 
 async function getState() {
@@ -919,6 +934,7 @@ async function runEffectCommand(fn) {
 document.getElementById("stateBtn").onclick = () => runEffectCommand(async () => {
   const s = await getState();
   const flags = ["bypassed", "invalid sound", "metronome", "volume", "edited"].filter((_, i) => s.flags & (1 << i));
+  flags.push(...stateSelection(s));
   return [`Mode ${MODES[s.mode] ?? s.mode}, effect ${s.effect === NONE ? "none" : s.effect}, ` +
           `sound ${s.slot + 1} of ${s.count}${flags.length ? ", " + flags.join(", ") : ""}`];
 });
@@ -1000,6 +1016,7 @@ async function applyState(s) {
   if (!live.on) return;
   live.state = s;
   const flags = ["invalid sound", "metronome", "volume", "edited"].filter((_, i) => s.flags & (2 << i));
+  flags.push(...stateSelection(s));
   $("liveMode").textContent = `Mode ${MODES[s.mode] ?? s.mode}${flags.length ? ", " + flags.join(", ") : ""}`;
   $("liveBypass").checked = (s.flags & 1) !== 0;
   if (s.effect !== NONE) $("liveEffect").value = s.effect;

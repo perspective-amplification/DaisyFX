@@ -108,6 +108,7 @@ Rules:
   - `knob.index` is *truncated*, and counts from 0: 0 is the knob labelled K1. The pedal refuses an index at or above `INFO`'s knob count, which the script does not know, so it accepts 0-254.
   - `knob.curve` is one of `lin` (0, the default), `log` (1), `log_a` (2), `reverse_log` (3), `w_taper` (4), `squared` (5) and `cubed` (6). With no knob the curve byte is 0.
   - Two controls may be on the same knob; the pedal moves each.
+- **Row.** A number is a display row from 0. The pedal refuses one at or above `INFO`'s display rows (8: those above the always-shown status line), which the script does not know, so it accepts 0-255 (254 and 255 are auto and hidden, as the strings are).
 - **Flags** byte: bit 0 primary, bit 1 wrap, bit 2 reversed, bit 3 scaled.
 - **Time-only fields.** `tempoName`, `modeToggle` and `tempoLink` are refused on a control that is not `time`. The record still always writes all three, as an empty string and two 255 bytes.
   - `modeToggle` must name an `enum` control with exactly two options. Option 1 selects tempo mode.

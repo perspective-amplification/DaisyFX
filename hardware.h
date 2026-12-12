@@ -6,6 +6,7 @@
 #include "daisy_seed.h"
 #include <vector>
 
+#include "controls.h"
 #include "hardware_pins.h"
 #include "ui/knob.h"
 #include "ui/switch.h"
@@ -108,10 +109,12 @@ namespace perspective {
         inline bool IsJackRightOutInserted()   const { return jackRightOut_; }
         inline bool IsJackExpressionInserted() const { return jackExpression_; }
 
-        // Parameter rows on the display below the title: the layers
-        // ParamLayer_1 to ParamLayer_9 that InitGFX2Display() adds. INFO
-        // reports this count.
-        static constexpr int kDisplayParameterRows = 9;
+        // The display's layers, from InitGFX2Display(): 0 the title, 1-8
+        // the parameter rows 0-7 (the sound menu borrows the last while
+        // open), 9 the status line, which is always shown. INFO reports
+        // the parameter rows.
+        static constexpr int kDisplayParameterRows = NUM_DISPLAY_ROWS;
+        static constexpr int kStatusLayer = NUM_DISPLAY_ROWS + 1;
 
         void SetParameterDisplay(int layerIndex, const char* paramName, const char* valueText);
         void SetParameterDisplayHighlighted(int layerIndex, const char* paramName, const char* valueText);
