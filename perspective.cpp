@@ -18,6 +18,7 @@
 #include "core/link/log.h"
 #include "core/link/pages.h"
 #include "core/describe/description.h"
+#include "ui/rowview.h"
 #include "per/rng.h"
 #include <cmath>
 #include <cstring>
@@ -638,16 +639,19 @@ void Perspective::LoadEffects() {
                 }
             }
             if (mode_ != PerspectiveMode::PLAY) return;  // Settings or the tuner own the display
+            // Only rows in the view are drawn (protocol version 17)
+            const int layer = LayerForRow(static_cast<int>(displayIndex));
+            if (layer < 0) return;
             if ((int)displayIndex == param->GetDisplayIndex()
                        && selectedParamIndex_ >= 0 && currentEffect_
                        && currentEffect_->GetParameter(selectedParamIndex_) == param) {
                 if (paramEditMode_) {
-                    this->UpdateParameterDisplayEditing(param, displayIndex + 1);
+                    this->UpdateParameterDisplayEditing(param, layer);
                 } else {
-                    this->UpdateParameterDisplayHighlighted(param, displayIndex + 1);
+                    this->UpdateParameterDisplayHighlighted(param, layer);
                 }
             } else {
-                this->UpdateParameterDisplay(param, displayIndex + 1); // +1 to skip effect name display
+                this->UpdateParameterDisplay(param, layer);
             }
         });
     }
@@ -730,8 +734,31 @@ void Perspective::UpdateStatusDisplay() {
 
 void Perspective::ShowParameterRow(EffectParameter* param) {
     if (!param || param->GetDisplayIndex() < 0) return;
-    size_t row = static_cast<size_t>(param->GetDisplayIndex()) + 1;
-    UpdateParameterRow(param, row);
+    const int layer = LayerForRow(param->GetDisplayIndex());
+    if (layer < 0) return;  // Outside the view
+    UpdateParameterRow(param, static_cast<size_t>(layer));
+}
+
+// Layer 1 shows firstRow_; the sound menu borrows the last row's layer
+int Perspective::LayerForRow(int row) const {
+    if (row < firstRow_ || row >= firstRow_ + NUM_DISPLAY_ROWS) return -1;
+    const int layer = row - firstRow_ + 1;
+    if (layer == NUM_DISPLAY_ROWS && soundList_.MenuOpen()) return -1;
+    return layer;
+}
+
+bool Perspective::ScrollToRow(int row) {
+    const int first = rowview::FirstRowToShow(firstRow_, row, NUM_DISPLAY_ROWS);
+    if (first == firstRow_) return false;
+    firstRow_ = first;
+    return true;
+}
+
+// Only when the effect has rows past the view
+void Perspective::ShowScrollBar() {
+    rowview::ScrollBar bar = rowview::ScrollBarFor(firstRow_, NUM_DISPLAY_ROWS, rowview::RowsUsed(currentEffect_),
+                                                   Hardware::kScrollTrackHeight, Hardware::kScrollThumbMin);
+    hardware.SetScrollBar(bar.shown, bar.top, bar.height);
 }
 
 void Perspective::OnParameterEdited(EffectParameter* param) {
@@ -824,36 +851,25 @@ void Perspective::ArmKnobPickupFor(const EffectParameter* param) {
     knobPickups_.Arm(param);
 }
 
+// A new sound or effect: the view at row 0, the parameter on the lowest row
+// selected (protocol version 17)
 void Perspective::ResetParameterSelection() {
     selectedParamIndex_ = -1;
     paramEditMode_ = false;
+    firstRow_ = 0;
     if (!currentEffect_) return;
-    // Auto-select the first visible parameter
-    for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
-        EffectParameter* param = currentEffect_->GetParameter(i);
-        if (param && param->GetDisplayIndex() >= 0) {
-            selectedParamIndex_ = static_cast<int>(i);
-            break;
-        }
-    }
+    selectedParamIndex_ = rowview::FirstInRowOrder(currentEffect_);
+    if (selectedParamIndex_ >= 0) ScrollToRow(rowview::RowOf(currentEffect_, static_cast<size_t>(selectedParamIndex_)));
 }
 
+// Encoder 1: the next or previous parameter in row order, wrapping; the
+// view follows (protocol version 17)
 void Perspective::SelectAdjacentParameter(int direction) {
     if (!currentEffect_) return;
-    size_t count = currentEffect_->GetParameterCount();
-    if (count == 0) return;
-
-    int start = selectedParamIndex_;
-    int idx = start;
-    for (size_t step = 0; step < count; step++) {
-        idx = static_cast<int>((idx + direction + static_cast<int>(count)) % static_cast<int>(count));
-        EffectParameter* param = currentEffect_->GetParameter(static_cast<size_t>(idx));
-        if (param && param->GetDisplayIndex() >= 0) {
-            selectedParamIndex_ = idx;
-            break;
-        }
-    }
-
+    int idx = rowview::AdjacentInRowOrder(currentEffect_, selectedParamIndex_, direction);
+    if (idx < 0) return;
+    selectedParamIndex_ = idx;
+    ScrollToRow(rowview::RowOf(currentEffect_, static_cast<size_t>(idx)));
     RefreshParameterDisplays();
 }
 
@@ -903,12 +919,18 @@ void Perspective::AdjustSelectedParameter(int steps) {
     OnParameterEdited(param);
 }
 
+// Every row in the view: a row with no parameter is drawn empty. Then the
+// scroll bar (protocol version 17)
 void Perspective::RefreshParameterDisplays() {
     if (!currentEffect_) return;
+    bool drawn[NUM_DISPLAY_ROWS + 1] = {};
     for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
         EffectParameter* param = currentEffect_->GetParameter(i);
         if (!param || param->GetDisplayIndex() < 0) continue;
-        size_t displayIndex = static_cast<size_t>(param->GetDisplayIndex()) + 1;
+        const int layer = LayerForRow(param->GetDisplayIndex());
+        if (layer < 0) continue;  // Outside the view
+        drawn[layer] = true;
+        size_t displayIndex = static_cast<size_t>(layer);
         if (static_cast<int>(i) == selectedParamIndex_) {
             if (paramEditMode_) {
                 UpdateParameterDisplayEditing(param, displayIndex);
@@ -919,6 +941,11 @@ void Perspective::RefreshParameterDisplays() {
             UpdateParameterDisplay(param, displayIndex);
         }
     }
+    for (int layer = 1; layer <= NUM_DISPLAY_ROWS; layer++) {
+        // The menu's row is its own
+        if (!drawn[layer] && LayerForRow(firstRow_ + layer - 1) == layer) hardware.SetParameterDisplay(layer, "", "");
+    }
+    ShowScrollBar();
 }
 
 void Perspective::EnterTunerMode() {

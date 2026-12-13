@@ -323,13 +323,14 @@ void WriteState(const State& state, uint8_t* out) {
     out[4] = state.soundCount;
     out[5] = state.selectedRow;
     out[6] = state.pickup;
+    out[7] = state.firstRow;
 }
 
 uint8_t SelectedRow(Effect* effect, int selected) {
     if (!effect || selected < 0 || static_cast<size_t>(selected) >= effect->GetParameterCount()) return kNoIndex;
     const EffectParameter* p = effect->GetParameter(static_cast<size_t>(selected));
     int row = p ? p->GetDisplayIndex() : -1;
-    return row >= 0 && row < NUM_DISPLAY_ROWS ? static_cast<uint8_t>(row) : kNoIndex;
+    return row >= 0 && row < NUM_PARAMETER_ROWS ? static_cast<uint8_t>(row) : kNoIndex;
 }
 
 uint8_t KnobsWaiting(Effect* effect, const KnobPickups& pickups) {

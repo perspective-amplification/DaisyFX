@@ -60,6 +60,9 @@ struct DeviceInfo {
     static constexpr size_t kMaxRoles = 8;
     uint8_t           roleCount    = 0;
     uint8_t           roleKnobs[kMaxRoles] = {};
+    // The most rows an effect's parameters may use; rows from displayRows
+    // on are shown by scrolling (protocol version 17)
+    uint8_t           rowLimit     = 0;
 };
 
 class Link;

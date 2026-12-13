@@ -110,16 +110,24 @@ namespace perspective {
         inline bool IsJackExpressionInserted() const { return jackExpression_; }
 
         // The display's layers, from InitGFX2Display(): 0 the title, 1-8
-        // the parameter rows 0-7 (the sound menu borrows the last while
+        // the parameter rows in view (the sound menu borrows the last while
         // open), 9 the status line, which is always shown. INFO reports
-        // the parameter rows.
+        // the parameter rows. Beside the rows, at the right edge, a scroll
+        // bar layer (protocol version 17).
         static constexpr int kDisplayParameterRows = NUM_DISPLAY_ROWS;
         static constexpr int kStatusLayer = NUM_DISPLAY_ROWS + 1;
+        // The scroll bar's track: the height of the parameter rows, 32
+        // pixels each; the thumb is never shorter than kScrollThumbMin
+        static constexpr int kScrollTrackHeight = NUM_DISPLAY_ROWS * 32;
+        static constexpr int kScrollThumbMin = 8;
 
         void SetParameterDisplay(int layerIndex, const char* paramName, const char* valueText);
         void SetParameterDisplayHighlighted(int layerIndex, const char* paramName, const char* valueText);
         void SetParameterDisplayEditing(int layerIndex, const char* paramName, const char* valueText);
         void SetStatusDisplay(const char* left, const char* middle, const char* right);
+        // Draws the scroll bar's thumb from top for height pixels down the
+        // track, over a faint track; shown false erases it
+        void SetScrollBar(bool shown, int top, int height);
         void ClearDisplay();
         void ShowTunerOverlay(const char* noteName, int octave, float centsOffset, float frequency, float referenceFrequency, bool signalDetected);
         void HideTunerOverlay();
@@ -155,6 +163,7 @@ namespace perspective {
 
         std::vector<DadGFX::cLayer*> paramLayers;
         DadGFX::cLayer* tunerLayer_ = nullptr;
+        DadGFX::cLayer* scrollLayer_ = nullptr;
         DadGFX::cFont* fontBody14;
         DadGFX::cFont* fontDisplay72 = nullptr;
 

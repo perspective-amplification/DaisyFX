@@ -67,6 +67,7 @@ void AppLink::WriteState(uint8_t* out) const {
     s.sound = static_cast<uint8_t>(soundList_.Current());
     s.soundCount = static_cast<uint8_t>(soundList_.Count());
     s.pickup = pedal_.KnobsWaiting();
+    s.firstRow = pedal_.FirstRow();
     describe::WriteState(s, out);
 }
 
@@ -275,13 +276,6 @@ bool AppLink::HandleMessage(link::Link& link, link::MessageType type, uint8_t se
             ReplyState(link, seq);
             return true;
         }
-        case MessageType::LoadPreset:
-        case MessageType::GetPreset:
-        case MessageType::PutPreset:
-        case MessageType::DeletePreset:
-            // There are no preset slots: sounds replace them
-            link.SendError(link::ErrorCode::NotSupported, static_cast<uint8_t>(type), seq);
-            return true;
         case MessageType::Subscribe: {
             if (len != 1 || payload[0] > 1) break;
             subscribed_ = payload[0] != 0;

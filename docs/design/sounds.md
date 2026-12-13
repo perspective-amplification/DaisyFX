@@ -67,7 +67,7 @@ Protocol version 6 ([sounds](../protocol.md#sounds)) reads the list in pages (`G
 - `PUT_CONFIGURATION` also names the list version (protocol version 16): a configuration with sounds is refused with `CHANGED` if the list has changed since, and nothing is written ([configurations](configurations.md#storing-and-uploading)).
 - `SAVE_SOUND` is the menu's Save, written before replying.
 - `SELECT_EFFECT` still selects the first valid sound on that chain, `SELECT_SOUND` selects an invalid sound as the footswitches do, and passes audio through. `SET_PARAMETER`, `SELECT_SOUND`, `PUT_SOUNDS` and `SAVE_SOUND` are refused with `BAD_STATE` while the sound menu is open.
-- `LOAD_PRESET`, `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET` reply `NOT_SUPPORTED`.
+- The preset messages (`LOAD_PRESET`, `GET_PRESET`, `PUT_PRESET`, `DELETE_PRESET` and `PRESET`) are retired from protocol version 17: the pedal answers them `UNKNOWN_TYPE`, as any type it does not handle, and the numbers stay reserved. From version 6 to 16 it replied `NOT_SUPPORTED`.
 
 The test page (`tools/link-test/index.html`) lists the sounds, backs them up to a JSON file and restores one, and its live panel selects and saves sounds and shows the edited flag and the open menu. A restore reads the pedal's list first, shows it, and sends its list version; `CHANGED` is reported as the list having changed since.
 

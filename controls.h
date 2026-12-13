@@ -70,10 +70,14 @@ constexpr int EncoderForButton(int buttonIndex) {
 }
 
 // ========== DISPLAY ROWS ==========
-// Parameter rows on the display: below the title and above the status line,
-// which is always shown. INFO reports this count; parameters on later rows
-// are hidden (Effect::AddParameter()) and a chain refuses one.
+// Parameter rows the display shows at a time: below the title and above the
+// status line, which is always shown. INFO reports this count.
 #define NUM_DISPLAY_ROWS 8
+// The rows an effect's parameters may use (protocol version 17): the display
+// scrolls through them, NUM_DISPLAY_ROWS at a time, following encoder 1.
+// INFO reports it as the row limit; a parameter at or past it is hidden
+// (Effect::AddParameter()) and a chain refuses a control there.
+#define NUM_PARAMETER_ROWS 32
 
 // ========== LED INDICES ==========
 #define LED_1_IDX       0

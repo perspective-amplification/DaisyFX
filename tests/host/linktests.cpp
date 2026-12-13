@@ -141,6 +141,7 @@ struct Fixture {
         info.displayRows  = 8;
         info.roleCount    = 5;
         for (uint8_t i = 0; i < 5; i++) info.roleKnobs[i] = i;
+        info.rowLimit     = 32;
         link.Init(&port, &port, info);
         link.SetBeforeBootloader([](void* ctx) { (*static_cast<int*>(ctx))++; }, &beforeCalls);
     }
@@ -264,7 +265,7 @@ void TestHelloInfoThenHeldLogs() {
     CHECK(p[6] == 7);
     CHECK(std::string(p.begin() + 7, p.begin() + 14) == "DaisyFX");
     CHECK(p[14] == 10);
-    CHECK(p.size() == 35);
+    CHECK(p.size() == 36);
     CHECK(std::string(p.begin() + 15, p.begin() + 25) == "0.1.0+test");
     // The panel, from protocol version 13: knobs, encoders, footswitches,
     // display rows
@@ -272,6 +273,8 @@ void TestHelloInfoThenHeldLogs() {
     // Version 14: the role count, then the knob for each macro role
     CHECK(p.size() >= 35 && p[29] == 5);
     if (p.size() >= 35) CHECK(p[30] == 0 && p[31] == 1 && p[32] == 2 && p[33] == 3 && p[34] == 4);
+    // Version 17: the row limit, last
+    CHECK(p.size() == 36 && p[35] == 32);
 
     CHECK(frames[1].type == static_cast<uint8_t>(MessageType::Log));
     CHECK(frames[1].seq == 0);
@@ -344,6 +347,27 @@ void TestErrors() {
         CHECK(frames[i].payload.size() == 2);
         CHECK(frames[i].payload[0] == static_cast<uint8_t>(expected[i].code));
         CHECK(frames[i].payload[1] == expected[i].type);
+    }
+}
+
+// Protocol version 17: the preset messages are retired. AppLink no longer
+// handles them, so they reach the link's default, UNKNOWN_TYPE, as a type
+// nothing handles does here
+void TestRetiredTypes() {
+    Fixture f;
+    f.Hello();
+    f.Pump();
+    f.port.TakeFrames();
+    const uint8_t retired[] = {0x23, 0x30, 0x31, 0x32, 0xA0};
+    uint8_t seq = 10;
+    for (uint8_t type : retired) f.Request(static_cast<MessageType>(type), seq++, {0});
+    f.Pump();
+    auto frames = f.port.TakeFrames();
+    CHECK(frames.size() == 5);
+    for (size_t i = 0; i < frames.size() && i < 5; i++) {
+        CHECK(frames[i].type == static_cast<uint8_t>(MessageType::Error));
+        CHECK(frames[i].payload.size() == 2 && frames[i].payload[0] == static_cast<uint8_t>(ErrorCode::UnknownType));
+        CHECK(frames[i].payload[1] == retired[i]);
     }
 }
 
@@ -542,7 +566,7 @@ void TestBackPressureSplitsAcrossStages() {
 void TestErrorCodes() {
     CHECK(static_cast<uint8_t>(ErrorCode::StorageFailed) == 7);
     CHECK(static_cast<uint8_t>(ErrorCode::Changed) == 8);  // Protocol version 15, PUT_CONFIGURATION from 16
-    CHECK(kProtocolVersion == 16);
+    CHECK(kProtocolVersion == 17);
 }
 
 void TestDroppedCount() {
@@ -595,6 +619,7 @@ int main() {
     TestHelloInfoThenHeldLogs();
     TestPing();
     TestErrors();
+    TestRetiredTypes();
     TestTooLong();
     TestLogLevel();
     TestLogFormatting();

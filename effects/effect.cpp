@@ -87,11 +87,11 @@ void Effect::AddParameter(uint8_t id, EffectParameter* param) {
                 }
             }
             // Assign the next sequential displayIndex; hidden once the rows
-            // above the status line are used up
+            // the display scrolls through are used up (protocol version 17)
             int next = maxDisplayIndex + 1;
-            param->SetDisplayIndex(next < NUM_DISPLAY_ROWS ? next : -1);
-        } else if (param->GetDisplayIndex() >= NUM_DISPLAY_ROWS) {
-            // The status line's row or past the display: not shown
+            param->SetDisplayIndex(next < NUM_PARAMETER_ROWS ? next : -1);
+        } else if (param->GetDisplayIndex() >= NUM_PARAMETER_ROWS) {
+            // Past the rows the display scrolls through: not shown
             logging::Warn("%s: %s has no display row", key_, param->GetName());
             param->SetDisplayIndex(-1);
         }

@@ -47,6 +47,9 @@ public:
     virtual uint8_t SelectedRow() const = 0;
     virtual bool EditingSelected() const = 0;
     virtual uint8_t KnobsWaiting() const = 0;
+    // The row at the top of the display's view, 0 with no current effect
+    // (protocol version 17)
+    virtual uint8_t FirstRow() const = 0;
 
     virtual void SelectSound(size_t index) = 0;
     virtual void SetBypass(bool bypassed) = 0;

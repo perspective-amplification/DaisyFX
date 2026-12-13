@@ -129,8 +129,8 @@ uint8_t MacroCode(MacroRole role);
 // from role 1, kNoIndex for none. Writes min(kMacroRoles, cap); returns it.
 size_t RoleKnobs(uint8_t* knobs, size_t cap);
 
-// STATE payload (protocol version 13: 7 bytes)
-constexpr size_t kStateSize = 7;
+// STATE payload (protocol version 13: 7 bytes; 17: 8, the first row)
+constexpr size_t kStateSize = 8;
 constexpr uint8_t kStateBypassed = 0x01;
 constexpr uint8_t kStateInvalid  = 0x02;  // An invalid sound: audio passes through
 constexpr uint8_t kStateMetronome = 0x04;
@@ -147,6 +147,7 @@ struct State {
     uint8_t soundCount  = 0;
     uint8_t selectedRow = kNoIndex; // The display row E1 has selected
     uint8_t pickup      = 0;        // Bit k: knob k waits to be picked up
+    uint8_t firstRow    = 0;        // The row at the top of the view (version 17)
 };
 
 // Writes kStateSize bytes. A subscribed app is sent STATE whenever these

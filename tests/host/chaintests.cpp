@@ -265,7 +265,10 @@ void TestRecordErrors() {
     CHECK(invalid([](Spec& s) { s.controls[0].binding = 3; }) == Error::BadControl);  // Button
     CHECK(invalid([](Spec& s) { s.controls[0].binding = 4; }) == Error::BadControl);  // Expression pedal: effects only
     // Rows above the status line only (protocol version 13), or auto or hidden
-    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = NUM_DISPLAY_ROWS; }) == Error::BadControl);
+    // Below the row limit, which the display scrolls through (protocol version 17)
+    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = NUM_PARAMETER_ROWS; }) == Error::BadControl);
+    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = NUM_DISPLAY_ROWS; }) == Error::None);
+    CHECK(invalid([](Spec& s) { s.controls[0].displayRow = NUM_PARAMETER_ROWS - 1; }) == Error::None);
     CHECK(invalid([](Spec& s) { s.controls[0].displayRow = 253; }) == Error::BadControl);
     CHECK(invalid([](Spec& s) { s.controls[0].displayRow = NUM_DISPLAY_ROWS - 1; }) == Error::None);
     CHECK(invalid([](Spec& s) { s.controls[0].displayRow = kRowAuto; }) == Error::None);
@@ -348,14 +351,20 @@ void TestChainBuild() {
     CHECK(timeParam->GetControlBinding() == ControlBinding::NONE && timeParam->GetIndex() == -1);
     CHECK(timeParam->GetStepSize() == 1.0f && !timeParam->IsReversed());
     {
-        // Auto rows run out above the status line: the rest are hidden
+        // Auto rows go past the rows shown at a time (protocol version 17),
+        // and run out at the row limit: the rest are hidden
         Spec many = Sample();
         for (uint8_t id = 10; id < 16; id++) many.controls.push_back(ValueControl(id, "More", 0.0f, 1.0f, 0.5f));
+        Control last = ValueControl(16, "Last", 0.0f, 1.0f, 0.5f);
+        last.displayRow = NUM_PARAMETER_ROWS - 1;
+        many.controls.push_back(last);
+        many.controls.push_back(ValueControl(17, "None left", 0.0f, 1.0f, 0.5f));
         ChainEffect m(many, Create);
         m.Init(48000.0f);
         CHECK(m.IsValid());
-        CHECK(m.FindParameterById(14)->GetDisplayIndex() == NUM_DISPLAY_ROWS - 1);  // Rows 0-2, then 3-7
-        CHECK(m.FindParameterById(15)->GetDisplayIndex() == -1);
+        CHECK(m.FindParameterById(15)->GetDisplayIndex() == NUM_DISPLAY_ROWS);  // Rows 0-2, then 3-8
+        CHECK(m.FindParameterById(16)->GetDisplayIndex() == NUM_PARAMETER_ROWS - 1);
+        CHECK(m.FindParameterById(17)->GetDisplayIndex() == -1);
     }
     {
         Spec reversed = Sample();

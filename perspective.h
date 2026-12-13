@@ -114,6 +114,12 @@ protected:
     void ToggleParameterEditMode();
     void AdjustSelectedParameter(int steps);
     void RefreshParameterDisplays();
+    // The display layer showing row, or -1 if it is outside the view or its
+    // layer is lent to the open sound menu (protocol version 17)
+    int LayerForRow(int row) const;
+    // Moves the view just far enough to show row; true if it moved
+    bool ScrollToRow(int row);
+    void ShowScrollBar();
     void ResetParameterSelection();
     // Finds the TimeParameter (if any) in currentEffect_ whose mode toggle is
     // exactly this parameter, so button presses only fire while that time
@@ -134,6 +140,7 @@ protected:
     size_t CurrentEffectIndex() const override { return currentEffectIndex_; }
     uint8_t SelectedRow() const override;
     bool EditingSelected() const override { return paramEditMode_; }
+    uint8_t FirstRow() const override { return currentEffect_ ? static_cast<uint8_t>(firstRow_) : 0; }
     uint8_t KnobsWaiting() const override;
     void SelectSound(size_t index) override;
     void SetBypass(bool bypassed) override;
@@ -198,6 +205,7 @@ protected:
     // Parameter select/edit state (PLAY mode)
     int selectedParamIndex_ = -1;   // Index into currentEffect_'s parameters_ vector, -1 = none
     bool paramEditMode_ = false;    // true while the selected parameter is being edited via Encoder 1
+    int firstRow_ = 0;              // The row at the top of the display's view (protocol version 17)
 
     // Soft take-over for each parameter on knobs 1-6; the expression pedal
     // always applies directly

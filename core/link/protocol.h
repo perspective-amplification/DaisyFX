@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 16;
+constexpr uint16_t kProtocolVersion = 17;
 
 // Decoded frame: type, seq, payload, crc16.
 constexpr size_t kFrameOverhead = 4;
@@ -46,13 +46,9 @@ enum class MessageType : uint8_t {
     SetParameter    = 0x20,
     SelectEffect    = 0x21,
     SetBypass       = 0x22,
-    LoadPreset      = 0x23,
     Subscribe       = 0x24,
     SelectSound     = 0x25,
     SetSetting      = 0x26,
-    GetPreset       = 0x30,
-    PutPreset       = 0x31,
-    DeletePreset    = 0x32,
     PutSounds       = 0x33,
     SaveSound       = 0x34,
     PutConfiguration = 0x35,
@@ -74,9 +70,13 @@ enum class MessageType : uint8_t {
     Costs             = 0x99,
     Settings          = 0x9A,
     TypeDescription   = 0x9B,
-    Preset            = 0xA0,
     Error = 0xFF,
 };
+
+// Retired (protocol version 17): 0x23 LOAD_PRESET, 0x30-0x32 GET_PRESET,
+// PUT_PRESET and DELETE_PRESET, and 0xA0 PRESET, the preset slots of
+// firmware before sounds. The pedal answers them UNKNOWN_TYPE, as any type
+// it does not handle; the numbers stay reserved and are never reused.
 
 enum class ErrorCode : uint8_t {
     BadFrame     = 1,

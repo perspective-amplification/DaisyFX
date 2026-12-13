@@ -31,6 +31,7 @@ DECLARE_LAYER(ParamLayer_6,220,32)
 DECLARE_LAYER(ParamLayer_7,220,32)
 DECLARE_LAYER(ParamLayer_8,220,32)
 DECLARE_LAYER(ParamLayer_9,220,32)
+DECLARE_LAYER(ScrollBar,3,256)
 DECLARE_LAYER(TunerOverlay,240,320)
 
 namespace {
@@ -77,6 +78,7 @@ void Hardware::InitLink()
     info.footswitches = NUM_SWITCHES;
     info.displayRows  = kDisplayParameterRows;
     info.roleCount    = static_cast<uint8_t>(describe::RoleKnobs(info.roleKnobs, link::DeviceInfo::kMaxRoles));
+    info.rowLimit     = NUM_PARAMETER_ROWS;
 
     g_link.Init(&g_usbPort, &g_usbPort, info);
     g_usbPort.Init(&g_link);
@@ -343,6 +345,11 @@ void Hardware::InitGFX2Display()
     pParam9->setFont(fontBody14);
     paramLayers.push_back(pParam9);
 
+    // The scroll bar: 3 pixels wide, right of the rows (which end at x 230),
+    // beside parameter rows 1-8 (protocol version 17)
+    scrollLayer_ = ADD_LAYER(ScrollBar, 234, 32, 2);
+    scrollLayer_->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
+
     tunerLayer_ = ADD_LAYER(TunerOverlay, 0, 0, 3);
     tunerLayer_->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
     
@@ -435,12 +442,25 @@ void Hardware::SetParameterDisplayEditing(int layerIndex, const char* paramName,
     __Display.flush();
 }
 
+void Hardware::SetScrollBar(bool shown, int top, int height)
+{
+    if (!scrollLayer_) return;
+    scrollLayer_->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
+    if (shown && height > 0) {
+        // A darker track the full height, the thumb in white over it
+        scrollLayer_->drawFillRect(0, 0, 3, kScrollTrackHeight, DadGFX::sColor(4, 56, 74, 255));
+        scrollLayer_->drawFillRect(0, top, 3, height, DadGFX::sColor(255, 255, 255, 255));
+    }
+    __Display.flush();
+}
+
 void Hardware::ClearDisplay()
 {
-    // Clear all parameter layers
+    // Clear all parameter layers, and the scroll bar
     for (auto* layer : paramLayers) {
         layer->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
     }
+    if (scrollLayer_) scrollLayer_->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
     __Display.flush();
 }
 

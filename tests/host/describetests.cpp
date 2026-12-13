@@ -16,6 +16,7 @@
 #include "controls.h"
 #include "core/describe/description.h"
 #include "core/link/protocol.h"
+#include "ui/rowview.h"
 #include "effects/compoundeffect.h"
 #include "parameters/enumparameter.h"
 #include "parameters/timeparameter.h"
@@ -568,21 +569,24 @@ void TestExpressionBinding() {
     CHECK(parsed.params[4].plain == "Sweep");
 }
 
-// An effect with more parameters than display rows: those past row 7 are
-// hidden, so the status line below them stays shown (protocol version 13)
+// An effect with more parameters than the display shows at a time: they
+// take rows past row 7, which the display scrolls to (protocol version 17;
+// before, they were hidden), up to the row limit
 class Crowded : public Effect {
 public:
-    Crowded() : Effect("crowded", "Crowded") {}
+    explicit Crowded(uint8_t autoCount = 10) : Effect("crowded", "Crowded"), autoCount_(autoCount) {}
     void Init(float sampleRate) override {
         sampleRate_ = sampleRate;
-        for (uint8_t i = 0; i < 10; i++) {
+        for (uint8_t i = 0; i < autoCount_; i++) {
             auto* p = new ValueParameter("P", 0.0f, 1.0f, 0.5f);
             if (i < 2) p->BindPotentiometer(KNOB_3_IDX);  // Two on K3
             AddParameter(i, p);
         }
-        AddParameter(20, new ValueParameter("Row 8", 0.0f, 1.0f, 0.5f, NUM_DISPLAY_ROWS));
-        AddParameter(21, new ValueParameter("Row 3", 0.0f, 1.0f, 0.5f, 3));
+        AddParameter(200, new ValueParameter("Past", 0.0f, 1.0f, 0.5f, NUM_PARAMETER_ROWS));
+        AddParameter(201, new ValueParameter("Row 3", 0.0f, 1.0f, 0.5f, 3));
     }
+private:
+    uint8_t autoCount_;
     void Process(const float* in, float* out, size_t size) override {
         std::memcpy(out, in, size * sizeof(float));
     }
@@ -592,17 +596,98 @@ public:
 void TestDisplayRows() {
     Crowded e;
     e.Init(48000.0f);
-    for (uint8_t i = 0; i < 8; i++) CHECK(e.FindParameterById(i)->GetDisplayIndex() == i);
-    CHECK(e.FindParameterById(8)->GetDisplayIndex() == -1);
-    CHECK(e.FindParameterById(9)->GetDisplayIndex() == -1);
-    CHECK(e.FindParameterById(20)->GetDisplayIndex() == -1);  // An explicit row 8 is hidden too
-    CHECK(e.FindParameterById(21)->GetDisplayIndex() == 3);
-    Paged all = DescribeAll(&e, link::kMaxPayload);
+    for (uint8_t i = 0; i < 10; i++) CHECK(e.FindParameterById(i)->GetDisplayIndex() == i);  // Rows 8 and 9 too
+    CHECK(e.FindParameterById(200)->GetDisplayIndex() == -1);  // An explicit row at the limit is hidden
+    CHECK(e.FindParameterById(201)->GetDisplayIndex() == 3);
+    // Auto rows run out at the row limit
+    Crowded full(NUM_PARAMETER_ROWS + 2);
+    full.Init(48000.0f);
+    CHECK(full.FindParameterById(NUM_PARAMETER_ROWS - 1)->GetDisplayIndex() == NUM_PARAMETER_ROWS - 1);
+    CHECK(full.FindParameterById(NUM_PARAMETER_ROWS)->GetDisplayIndex() == -1);
+    CHECK(full.FindParameterById(NUM_PARAMETER_ROWS + 1)->GetDisplayIndex() == -1);
+    // EFFECT_DESCRIPTION reports rows below the limit, 255 for hidden
+    Paged all = DescribeAll(&full, link::kMaxPayload);
     Reader r{all.records.data(), all.records.size()};
     Parsed parsed;
     ParseRecords(r, all.total, parsed);
     CHECK(parsed.ok);
-    for (const ParamRec& p : parsed.params) CHECK(p.display < NUM_DISPLAY_ROWS || p.display == describe::kNoIndex);
+    bool sawScrolled = false;
+    for (const ParamRec& p : parsed.params) {
+        CHECK(p.display < NUM_PARAMETER_ROWS || p.display == describe::kNoIndex);
+        sawScrolled = sawScrolled || (p.display >= NUM_DISPLAY_ROWS && p.display != describe::kNoIndex);
+    }
+    CHECK(sawScrolled);
+}
+
+// Rows in an order of their own, gaps, two on one row and one hidden
+class Sparse : public Effect {
+public:
+    Sparse() : Effect("sparse", "Sparse") {}
+    void Init(float sampleRate) override {
+        sampleRate_ = sampleRate;
+        AddParameter(0, new ValueParameter("Row 5", 0.0f, 1.0f, 0.5f, 5));    // Index 0
+        AddParameter(1, new ValueParameter("Row 0", 0.0f, 1.0f, 0.5f, 0));    // 1
+        AddParameter(2, new ValueParameter("Row 12", 0.0f, 1.0f, 0.5f, 12));  // 2
+        AddParameter(3, new ValueParameter("Hidden", 0.0f, 1.0f, 0.5f, -1));  // 3
+        AddParameter(4, new ValueParameter("Also 5", 0.0f, 1.0f, 0.5f, 5));   // 4
+        AddParameter(5, new ValueParameter("Row 31", 0.0f, 1.0f, 0.5f, NUM_PARAMETER_ROWS - 1));  // 5
+    }
+    void Process(const float* in, float* out, size_t size) override {
+        std::memcpy(out, in, size * sizeof(float));
+    }
+    void Update() override {}
+};
+
+// The display's view (protocol version 17): E1 in row order, the view
+// following it, the scroll bar
+void TestRowView() {
+    using namespace rowview;
+    Sparse e;
+    e.Init(48000.0f);
+    CHECK(RowOf(&e, 3) == -1 && RowOf(&e, 5) == NUM_PARAMETER_ROWS - 1);
+    // A new sound selects the lowest row
+    CHECK(FirstInRowOrder(&e) == 1);
+    CHECK(FirstInRowOrder(nullptr) == -1);
+    // Forward: row 0, 5 (index 0, then 4), 12, 31, wrapping to row 0
+    CHECK(AdjacentInRowOrder(&e, 1, 1) == 0);
+    CHECK(AdjacentInRowOrder(&e, 0, 1) == 4);
+    CHECK(AdjacentInRowOrder(&e, 4, 1) == 2);
+    CHECK(AdjacentInRowOrder(&e, 2, 1) == 5);
+    CHECK(AdjacentInRowOrder(&e, 5, 1) == 1);
+    // Back, wrapping to row 31
+    CHECK(AdjacentInRowOrder(&e, 1, -1) == 5);
+    CHECK(AdjacentInRowOrder(&e, 5, -1) == 2);
+    CHECK(AdjacentInRowOrder(&e, 4, -1) == 0);
+    CHECK(AdjacentInRowOrder(&e, 0, -1) == 1);
+    // From nothing selected, or a hidden one: the first, or the last going back
+    CHECK(AdjacentInRowOrder(&e, -1, 1) == 1 && AdjacentInRowOrder(&e, 3, 1) == 1);
+    CHECK(AdjacentInRowOrder(&e, -1, -1) == 5);
+    CHECK(RowsUsed(&e) == NUM_PARAMETER_ROWS && RowsUsed(nullptr) == 0);
+
+    // The view moves just far enough: the row at the top moving up, at the
+    // bottom moving down
+    CHECK(FirstRowToShow(0, 7, 8) == 0);
+    CHECK(FirstRowToShow(0, 12, 8) == 5);
+    CHECK(FirstRowToShow(5, 6, 8) == 5);
+    CHECK(FirstRowToShow(5, 0, 8) == 0);
+    CHECK(FirstRowToShow(5, 4, 8) == 4);
+    CHECK(FirstRowToShow(0, 31, 8) == 24);
+    CHECK(FirstRowToShow(24, 0, 8) == 0);  // Wrapping back to the top
+    CHECK(FirstRowToShow(3, -1, 8) == 3);
+
+    // The scroll bar: only with rows past the view
+    ScrollBar bar = ScrollBarFor(0, 8, 8, 256, 8);
+    CHECK(!bar.shown);
+    bar = ScrollBarFor(0, 8, 32, 256, 8);
+    CHECK(bar.shown && bar.top == 0 && bar.height == 64);
+    bar = ScrollBarFor(24, 8, 32, 256, 8);
+    CHECK(bar.shown && bar.top == 192 && bar.top + bar.height == 256);  // At the bottom
+    bar = ScrollBarFor(12, 8, 32, 256, 8);
+    CHECK(bar.top == 96);
+    bar = ScrollBarFor(0, 8, 10, 256, 8);
+    CHECK(bar.shown && bar.height == 204);
+    bar = ScrollBarFor(0, 8, 400, 256, 8);
+    CHECK(bar.height == 8);  // Never thinner than the minimum
 }
 
 // STATE (protocol version 13): the selected row, the editing flag and the
@@ -614,13 +699,14 @@ void TestState() {
     s.flags = describe::kStateBypassed | describe::kStateEditing;
     s.selectedRow = 2;
     s.pickup = 0x05;
+    s.firstRow = 9;
     uint8_t out[describe::kStateSize];
     describe::WriteState(s, out);
-    const uint8_t expected[] = {0, 3, 5, 0x21, 12, 2, 0x05};
-    CHECK(describe::kStateSize == 7 && std::memcmp(out, expected, sizeof(expected)) == 0);
+    const uint8_t expected[] = {0, 3, 5, 0x21, 12, 2, 0x05, 9};  // Version 17: the first row, last
+    CHECK(describe::kStateSize == 8 && std::memcmp(out, expected, sizeof(expected)) == 0);
     describe::State none;
     describe::WriteState(none, out);
-    CHECK(out[1] == describe::kNoIndex && out[5] == describe::kNoIndex && out[6] == 0);
+    CHECK(out[1] == describe::kNoIndex && out[5] == describe::kNoIndex && out[6] == 0 && out[7] == 0);
     // Version 15: flag bit 6, the sound menu is open (selected row 255 then)
     describe::State menu;
     menu.flags = describe::kStateMenu;
@@ -630,12 +716,13 @@ void TestState() {
     // Each new field alone changes the bytes
     uint8_t before[describe::kStateSize], after[describe::kStateSize];
     describe::WriteState(s, before);
-    for (int field = 0; field < 4; field++) {
+    for (int field = 0; field < 5; field++) {
         describe::State t = s;
         if (field == 0) t.selectedRow = 3;
         if (field == 1) t.flags &= static_cast<uint8_t>(~describe::kStateEditing);
         if (field == 2) t.pickup = 0x04;
         if (field == 3) t.flags |= describe::kStateMenu;  // The menu opening notifies
+        if (field == 4) t.firstRow = 10;                   // The view scrolling notifies
         describe::WriteState(t, after);
         CHECK(std::memcmp(before, after, describe::kStateSize) != 0);
     }
@@ -645,7 +732,8 @@ void TestState() {
     e.Init(48000.0f);
     CHECK(describe::SelectedRow(&e, 0) == 0);
     CHECK(describe::SelectedRow(&e, 7) == 7);
-    CHECK(describe::SelectedRow(&e, 8) == describe::kNoIndex);   // Hidden
+    CHECK(describe::SelectedRow(&e, 9) == 9);                    // Past the view: scrolled to
+    CHECK(describe::SelectedRow(&e, 10) == describe::kNoIndex);  // Hidden
     CHECK(describe::SelectedRow(&e, 11) == 3);
     CHECK(describe::SelectedRow(&e, -1) == describe::kNoIndex);
     CHECK(describe::SelectedRow(&e, 99) == describe::kNoIndex);
@@ -745,6 +833,7 @@ int main() {
     TestSettingsBindings();
     TestExpressionBinding();
     TestDisplayRows();
+    TestRowView();
     TestState();
     TestRoleKnobs();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

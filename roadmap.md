@@ -166,7 +166,7 @@ Every effect of every chain is built at startup, so the heap and external RAM mu
 
 Controls have two layers. The app can edit every parameter in a chain. The pedal exposes a chosen subset: knobs 1-5 keep the Mix, Depth, Rate, Feedback and Subdivision roles; knob 6 takes what matters most for the chain, and the encoders select and edit any parameter on the display (protocol version 13). The app proposes a mapping and the user can change it. Deeper edits are saved with the chain or sound.
 
-- [ ] Scroll the parameter rows, so an effect is not limited to the eight on the display, with the status line always visible. Planned for a future firmware version (the owner, December 2026); today a parameter past row 7 is hidden, and `INFO` reports the eight rows.
+- [x] Scroll the parameter rows, so an effect is not limited to the eight on the display, with the status line always visible (protocol version 17, planned 2026-12-13 with DaisyControl's phase 12, before v1.0.0; decided by the owner). Done in the firmware and test page ([protocol](docs/protocol.md#display-rows), [controls](docs/design/controls-and-parameters.md#scrolling-the-parameter-rows)); checked by host tests (row order, the view, the scroll bar's geometry, `INFO`, `STATE`, row limits in effects and chains) and both builds, not yet on a pedal: the drawing and the scroll bar's look need checking there. Planned: up to 32 rows (`INFO`'s row limit), the view following E1's selection with the first row in `STATE`, E1 in row order skipping empty rows, and a thin scroll bar at the right edge when rows lie past the view. With it the preset messages (`0x23`, `0x30`-`0x32`, `0xA0`) are retired: `UNKNOWN_TYPE`, numbers reserved.
 
 #### 8. Android tablets and offline use
 

@@ -209,17 +209,17 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 16;
+const PROTOCOL_VERSION = 17;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
   GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18, GET_SETTINGS: 0x19, DESCRIBE_TYPE: 0x1A,
-  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, LOAD_PRESET: 0x23, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25, SET_SETTING: 0x26,
-  GET_PRESET: 0x30, PUT_PRESET: 0x31, DELETE_PRESET: 0x32, PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35,
+  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25, SET_SETTING: 0x26,
+  PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
   STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A, TYPE_DESCRIPTION: 0x9B,
-  PRESET: 0xA0, ERROR: 0xFF,
+  ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
 const ERROR_NAMES = { 1: "BAD_FRAME", 2: "TOO_LONG", 3: "UNKNOWN_TYPE", 4: "BAD_PAYLOAD", 5: "NOT_SUPPORTED",
@@ -426,19 +426,23 @@ function showInfo(p) {
   const panel = after + 4 <= p.length
     ? { knobs: p[after], encoders: p[after + 1], footswitches: p[after + 2], rows: p[after + 3] } : null;
   // Version 14: the role count, then the knob for each macro role from role 1
-  let roleKnobs = null;
+  let roleKnobs = null, rowLimit = null;
   if (after + 5 <= p.length) {
     const count = p[after + 4];
     roleKnobs = Array.from(p.subarray(after + 5, Math.min(p.length, after + 5 + count)));
+    // Version 17: the row limit, the rows an effect's parameters may use;
+    // the display scrolls through them, display rows at a time
+    if (after + 5 + count < p.length) rowLimit = p[after + 5 + count];
   }
-  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3], panel, roleKnobs };
+  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3], panel, roleKnobs, rowLimit };
   const ROLE_NAMES = ["Mix", "Depth", "Rate", "Feedback", "Subdivision"];
   document.getElementById("roleKnobs").textContent = roleKnobs
     ? roleKnobs.map((k, i) => `${ROLE_NAMES[i] ?? `role ${i + 1}`} ${k === 0xFF ? "no knob" : `K${k + 1}`}`).join(", ") || "none"
     : "not reported (before protocol version 14)";
   document.getElementById("panel").textContent = panel
     ? `${panel.knobs} knobs (${labelRange("K", panel.knobs)}), ${panel.encoders} encoders with pushes (${labelRange("E", panel.encoders)}), ` +
-      `${panel.footswitches} footswitches (${labelRange("B", panel.footswitches)}), ${panel.rows} display rows`
+      `${panel.footswitches} footswitches (${labelRange("B", panel.footswitches)}), ${panel.rows} display rows` +
+      (rowLimit !== null ? ` shown at a time, scrolling through ${rowLimit}` : "")
     : "not reported (before protocol version 13)";
   refreshUpdate();
   document.getElementById("fw").textContent = `${name} ${fw}`;
@@ -697,7 +701,8 @@ document.getElementById("selftest").onclick = () => {
 
 // ---- Effects (protocol version 2) ----------------------------------------
 
-// Mode 0 is "effect" on firmware before sounds; mode 1 is only sent by it
+// Mode 0 is "effect" on firmware before sounds; mode 1 (preset mode) was
+// only sent by it
 const MODES = ["play", "preset", "tuner", "settings"];
 const KINDS = ["value", "enum", "time", "integer"];
 // A binding and control as the pedal labels them: binding 1 is a knob and 4
@@ -737,7 +742,9 @@ function parseState(payload) {
   // for pickup, a bit each
   const row = payload.length > 5 ? r.u8() : NONE;
   const pickup = payload.length > 6 ? r.u8() : 0;
-  return { mode, effect, slot, flags, count, row, pickup };
+  // Version 17: the row at the top of the display's view (it scrolls)
+  const firstRow = payload.length > 7 ? r.u8() : null;
+  return { mode, effect, slot, flags, count, row, pickup, firstRow };
 }
 
 // STATE's selection, edit flag (bit 5) and pickup, as people see them: rows
@@ -745,6 +752,7 @@ function parseState(payload) {
 function stateSelection(s) {
   const parts = [];
   if (s.row !== NONE) parts.push(`row ${s.row + 1} selected${s.flags & 0x20 ? ", E2 editing it" : ""}`);
+  if (s.firstRow) parts.push(`view from row ${s.firstRow + 1}`);
   const waiting = [];
   for (let k = 0; k < 8; k++) if (s.pickup & (1 << k)) waiting.push(`K${k + 1}`);
   if (waiting.length) parts.push(`waiting for pickup: ${waiting.join(" ")}`);

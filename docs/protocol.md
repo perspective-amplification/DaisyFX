@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **16**.
+Protocol version: **17**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -47,6 +47,8 @@ While not connected, the pedal keeps log messages in a fixed buffer. When the bu
 
 Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the pedal.
 
+Types `0x23`, `0x30`-`0x32` and `0xA0` are reserved ([retired messages](#retired-messages)).
+
 | Type | Name | Direction | Reply |
 | --- | --- | --- | --- |
 | `0x01` | `HELLO` | app → pedal | `INFO` |
@@ -67,13 +69,9 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
 | `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
-| `0x23` | `LOAD_PRESET` | app → pedal | `STATE` or `ERROR` |
 | `0x24` | `SUBSCRIBE` | app → pedal | `STATE` or `ERROR` |
 | `0x25` | `SELECT_SOUND` | app → pedal | `STATE` or `ERROR` |
 | `0x26` | `SET_SETTING` | app → pedal | `SETTINGS` or `ERROR` |
-| `0x30` | `GET_PRESET` | app → pedal | `PRESET` or `ERROR` |
-| `0x31` | `PUT_PRESET` | app → pedal | `ACK` or `ERROR` |
-| `0x32` | `DELETE_PRESET` | app → pedal | `ACK` or `ERROR` |
 | `0x33` | `PUT_SOUNDS` | app → pedal | `ACK` or `ERROR` |
 | `0x34` | `SAVE_SOUND` | app → pedal | `ACK` or `ERROR` |
 | `0x35` | `PUT_CONFIGURATION` | app → pedal | `ACK`, then restart; or `ERROR` |
@@ -93,7 +91,6 @@ Types `0x01`-`0x7F` are sent by the app; types `0x80`-`0xFF` are sent by the ped
 | `0x99` | `COSTS` | pedal → app | |
 | `0x9A` | `SETTINGS` | pedal → app | |
 | `0x9B` | `TYPE_DESCRIPTION` | pedal → app | |
-| `0xA0` | `PRESET` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
 ### `HELLO` (0x01)
@@ -119,9 +116,10 @@ The pedal always replies with `INFO`, whatever version the app gives, so the app
 | knobs | u8 | Knobs on the pedal (6), from version 13 |
 | encoders | u8 | Encoders, each with a push button (2) |
 | footswitches | u8 | Footswitches (4) |
-| display rows | u8 | Parameter rows on the display (8): below the title, above the status line, which is always shown |
+| display rows | u8 | Parameter rows the display shows at a time (8): below the title, above the status line, which is always shown |
 | role count | u8 | Macro roles that follow (5), from version 14 |
 | role knobs | u8 × role count | The knob for each macro role, from role 1 (mix) in order: mix, depth, rate, feedback, subdivision. 255 for a role with no knob |
+| row limit | u8 | The most rows an effect's parameters may use (32), from version 17. Rows from display rows on are shown by scrolling ([display rows](#display-rows)) |
 
 A role's knob is where the pedal's own effects put the parameter with that [macro role](#describe_effect-0x12-and-effect_description-0x92), and where an app suggests putting a chain's control with it; the pedal does nothing else with it. DaisyFX gives mix K1, depth K2, rate K3, feedback K4 and subdivision K5. An app reads at most role count entries and ignores roles it does not know.
 
@@ -138,7 +136,7 @@ What the fixed controls do while playing, for an app that shows them (from versi
 | B1 and B2 together | | Settings | Nothing |
 | B3 | Bypass | Expression pedal controls volume, where allowed | The same |
 | B4 | Tap tempo | Metronome | The same |
-| E1 | Turn: select a row (not while editing). Push: start or end editing the selected row | | Push: choose |
+| E1 | Turn: select the next or previous parameter in row order, wrapping (not while editing); the display scrolls to show it. Push: start or end editing the selected row | | Push: choose |
 | E2 | Turn: edit the selected row while editing. Push: the selected time parameter's mode toggle | | Turn: move through the items |
 
 
@@ -198,10 +196,15 @@ Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only.
 | sound index | u8 | The current sound's position in the list, from 0 |
 | flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid, bit 2 metronome on, bit 3 expression pedal controls volume, bit 4 the values differ from the saved sound (the pedal's title shows `*`), bit 5 E2 is editing the selected row (from version 13), bit 6 the sound menu is open (from version 15) |
 | sound count | u8 | Sounds in the list (protocol version 6) |
-| selected row | u8 | The display row E1 has selected, or 255 for none (no current effect, the tuner, settings or the sound menu) (protocol version 13) |
+| selected row | u8 | The display row E1 has selected, or 255 for none (no current effect, the tuner, settings or the sound menu) (protocol version 13). From version 17 any row below `INFO`'s row limit |
 | pickup | u8 | Bit *k* set: knob *k* (K*k*+1) is waiting to be picked up, so turning it changes nothing until it reaches its parameter's value. Knobs re-arm when a sound is selected, and one re-arms when the app sets a parameter on it. 0 for knobs with no parameter. Given in every mode: the tuner and settings keep the current effect's pickup (version 13) |
+| first row | u8 | The display row shown at the top of the parameter rows, from 0 (version 17; [display rows](#display-rows)). 0 when there is no current effect. The tuner and settings keep the current effect's |
 
 While the sound menu is open (flag bit 6), the mode is 0 and the pedal refuses `SET_PARAMETER`, `SELECT_EFFECT`, `SELECT_SOUND`, `SAVE_SOUND`, `PUT_SOUNDS` and `PUT_CONFIGURATION` with `BAD_STATE`, as each message's section says. `STATE` is sent when the menu opens or closes, as for any change to its fields.
+
+#### Display rows
+
+From version 17 an effect's parameters may use rows below `INFO`'s row limit (32), more than the display shows at a time (`INFO`'s display rows, 8). The display shows display rows of them, from the first row in `STATE`, and scrolls to follow E1: when E1 selects a row outside the view, the view moves just far enough to show it, so the selected row is the top row when moving up and the bottom row when moving down. A new sound or effect starts with the view at row 0. A row no parameter is on is left empty and E1 skips it; parameters on the same row are visited in the order the effect defines them. Wrapping from the last row to the first brings the view back to the top. When the effect has rows past the view, the pedal shows a thin scroll bar at the right edge of the parameter rows. `STATE` is sent when the first row changes, as for any change to its fields. Before version 17 there was no scrolling: a parameter past row 7 was hidden.
 
 The pedal steps through one list of [sounds](#sounds). Before version 6, mode 0 was effect mode, mode 1 preset mode, the third byte the selected preset slot and flag bit 1 an empty or invalid preset slot; the sound count was absent.
 
@@ -268,7 +271,7 @@ Parameter record (tag 2):
 | id | u8 | Parameter ID |
 | kind | u8 | 0 value, 1 enum, 2 time (milliseconds), 3 integer |
 | flags | u8 | Bit 0 derived, bit 1 primary for its macro role, bit 2 enum wraps, bit 3 reversed: E2 edits it the other way |
-| display row | u8 | Row on the pedal's display, from 0 and below `INFO`'s display rows, or 255 if hidden |
+| display row | u8 | Row on the pedal's display, from 0 and below `INFO`'s row limit, or 255 if hidden. Rows from `INFO`'s display rows on are shown by scrolling (version 17; before it, below the display rows) |
 | binding | u8 | 0 none, 1 knob, 4 the expression pedal. Settings only: 2 encoder, 3 an encoder's push |
 | control | u8 | Knob index (or, for a setting, encoder index), from 0, as in `INFO`; 0 for the expression pedal; 255 for none |
 | macro role | u8 | 0 none, 1 mix, 2 depth, 3 rate, 4 feedback, 5 subdivision |
@@ -424,7 +427,7 @@ Each control record starts with its length (u16, the bytes after it). An app rea
 | control | u8 | Knob index, below `INFO`'s knob count, or 255 with binding 0 |
 | knob curve | u8 | 0 linear, 1 log, 2 log A, 3 reverse log, 4 W, 5 squared, 6 cubed |
 | macro role | u8 | As in a parameter record |
-| display row | u8 | Below `INFO`'s display rows, 255 hidden, or 254 the next free row (hidden if none is free). The pedal refuses another row |
+| display row | u8 | Below `INFO`'s row limit (version 17; before it, the display rows), 255 hidden, or 254 the row after the highest one in use so far, in record order (hidden if that reaches the limit, even with lower rows free). The pedal refuses another row |
 | min, max, default, step, display scale | f32 each | Step as in a parameter record |
 | name | string | As shown on the pedal |
 | tempo-mode name | string | The name in tempo mode, or empty. Empty unless the kind is time |
@@ -501,14 +504,6 @@ Selects the first valid sound on that chain, unless the chain is already playing
 | bypassed | u8 (1 bypass, 0 effect on) |
 
 Allowed while playing, with or without the sound menu open. Uses the bypass type chosen in settings. Replies `STATE`.
-
-### `LOAD_PRESET` (0x23)
-
-| Field | Type |
-| --- | --- |
-| preset slot | u8 (from 0) |
-
-Replies `NOT_SUPPORTED` since sounds, which have no preset slots. Before sounds: in effect mode, enters preset mode at that slot, as holding footswitch 1 did; in preset mode, moves to that slot. Refused in the tuner, in settings and while the preset edit menu was open. An empty or invalid slot muted the effect. Replied `STATE`.
 
 ## Sounds
 
@@ -695,9 +690,9 @@ An entry of table 1, one for each chain the pedal built, in effect index order (
 
 To estimate a chain being edited, the app can add up the entries of the effect types it uses: chains add little of their own, but the figure is an estimate, and the pedal measures the chain when it builds it. Heap and external RAM are needed for every chain at once, as all are built at startup; CPU only for each chain alone.
 
-## Presets
+## Retired messages
 
-Messages `0x30`-`0x32` and `0xA0` (protocol version 4) read and wrote the 16 preset slots of firmware before sounds. Since version 6 the pedal replies `NOT_SUPPORTED` to `GET_PRESET`, `PUT_PRESET` and `DELETE_PRESET`, and never sends `PRESET`. The numbers stay reserved.
+Types `0x23` (`LOAD_PRESET`), `0x30`-`0x32` (`GET_PRESET`, `PUT_PRESET`, `DELETE_PRESET`) and `0xA0` (`PRESET`) read and wrote the 16 preset slots of firmware before sounds (protocol version 4). From version 6 the pedal replied `NOT_SUPPORTED` to them; from version 17 they are retired, the pedal answers them with `UNKNOWN_TYPE` as any type it does not handle, and the numbers stay reserved: no later version reuses them.
 
 ## Settings
 
@@ -786,5 +781,6 @@ The protocol version increases when a change would break an existing app or firm
 | 14 | `INFO` ends with the knob for each macro role, so an app takes the pairing from the pedal rather than from the firmware's conventions |
 | 15 | `PUT_SOUNDS` starts each page with the list version it replaces, and a list that has changed since gets the new error `CHANGED`. `PUT_SOUNDS` gets `CHANGED` or `BAD_PAYLOAD` and nothing is written. `STATE` flag bit 6: the sound menu is open. A sound whose values do not fit its chain at the same schema version, as a configuration can store, is invalid at startup. Clarified: a parallel block's settings' ranges and defaults |
 | 16 | `PUT_CONFIGURATION` starts each page with the sound list version its sounds replace, and a configuration with sounds gets `CHANGED` if the list has changed since; nothing is written. The list version starts at an unpredictable value at each startup |
+| 17 | Display rows scroll: `INFO` ends with the row limit (32), an effect's parameters and a chain's controls may use rows below it, `STATE` ends with the first row shown, and E1 moves in row order. The preset messages `0x23`, `0x30`-`0x32` and `0xA0` are retired: `UNKNOWN_TYPE`, numbers reserved |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
