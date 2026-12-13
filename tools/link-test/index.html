@@ -8,47 +8,80 @@
     python -m http.server 8000 --bind 127.0.0.1 --directory tools/link-test
   then open http://localhost:8000/
 -->
-<html lang="en">
+<html lang="en-GB" data-theme="auto">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DaisyFX link test</title>
+<!-- Perspective Amplification web app style (vendor/pa-style, from the standards
+     repository; see docs/third-party.md). The page follows the system's light or dark theme. -->
+<link rel="stylesheet" href="vendor/pa-style/pa-tokens.css">
+<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <style>
-  :root { color-scheme: light dark; --muted: #888; --border: #8884; --err: #d33; --warn: #c80; }
-  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 16px; max-width: 960px; }
-  h1 { font-size: 18px; margin: 0 0 12px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
-  button, select { font: inherit; padding: 4px 10px; }
-  #status { color: var(--muted); }
-  table { border-collapse: collapse; margin-bottom: 12px; }
+  /* Fonts, self-hosted (vendor/fonts, SIL Open Font License). */
+  @font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("vendor/fonts/inter/Inter-Regular.woff2") format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("vendor/fonts/inter/Inter-SemiBold.woff2") format("woff2"); }
+  @font-face { font-family: "Inter"; font-weight: 700; font-display: swap; src: url("vendor/fonts/inter/Inter-Bold.woff2") format("woff2"); }
+  @font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("vendor/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2") format("woff2"); }
+  @font-face { font-family: "JetBrains Mono"; font-weight: 700; font-display: swap; src: url("vendor/fonts/jetbrains-mono/JetBrainsMono-Bold.woff2") format("woff2"); }
+
+  /* Only the tokens' variables below: no colours or fonts of this page's own. */
+  :root { color-scheme: light dark; }
+  body { font-size: var(--pa-text-sm); }
+  .pa-appbar { min-height: var(--pa-header-h); }
+  .pa-appbar h1 { margin: 0; font-size: var(--pa-text-lg); }
+  main { max-width: 960px; margin: 0 auto; padding: var(--pa-6) var(--pa-4); }
+  .row { display: flex; gap: var(--pa-2); flex-wrap: wrap; align-items: center; margin-bottom: var(--pa-3); }
+  button { font: 600 var(--pa-text-sm)/1.2 var(--pa-font-ui); padding: 7px var(--pa-3); min-height: 36px;
+           border-radius: var(--pa-radius-control); border: 1px solid var(--pa-text); background: var(--pa-card);
+           color: var(--pa-text); cursor: pointer; }
+  button:hover:not([disabled]) { background: var(--pa-paper); }
+  button[disabled] { opacity: .45; cursor: not-allowed; }
+  select, input:not([type]), input[type=text], input[type=number] { font: inherit; padding: 5px var(--pa-2); min-height: 36px;
+           border: 1px solid var(--pa-text-muted); border-radius: var(--pa-radius-control);
+           background: var(--pa-card); color: var(--pa-text); }
+  #status { color: var(--pa-text-muted); }
+  table { border-collapse: collapse; margin-bottom: var(--pa-3); }
   td { padding: 2px 12px 2px 0; vertical-align: top; }
-  td:first-child { color: var(--muted); }
-  #log { border: 1px solid var(--border); height: 360px; overflow-y: auto; padding: 6px;
-         font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
-  .lvl-0 { color: var(--err); } .lvl-1 { color: var(--warn); } .lvl-3 { color: var(--muted); }
-  .sys { color: var(--muted); font-style: italic; }
-  fieldset { border: 1px solid var(--border); margin: 0 0 12px; padding: 8px 12px 0; }
-  legend { padding: 0 4px; }
+  td:first-child { color: var(--pa-text-muted); }
+  #log { border: var(--pa-border); border-radius: var(--pa-radius-control); background: var(--pa-card);
+         height: 360px; overflow-y: auto; padding: 6px;
+         font: 12px/1.4 var(--pa-font-mono); white-space: pre-wrap; }
+  /* Warnings get an amber edge, not amber text, which is too faint on a light page. */
+  .lvl-0, .err { color: var(--pa-error); }
+  .lvl-1, .warn { box-shadow: inset 3px 0 0 var(--pa-amber); padding-left: 6px; }
+  .lvl-3 { color: var(--pa-text-muted); }
+  .sys { color: var(--pa-text-muted); font-style: italic; }
+  /* Each group is a card, as the standard's pa-card. */
+  fieldset { background: var(--pa-card); border: var(--pa-border); border-top: var(--pa-card-accent);
+             border-radius: var(--pa-radius-card); margin: 0 0 var(--pa-4); padding: var(--pa-3) var(--pa-4) var(--pa-1); }
+  /* The heading sits inside the card rather than on its edge. */
+  legend { float: left; width: 100%; padding: 0; margin-bottom: var(--pa-3); font-weight: 700; font-size: var(--pa-text-md); }
+  legend + * { clear: both; }
   #fwChecks div { margin-bottom: 6px; }
-  .err { color: var(--err); } .warn { color: var(--warn); }
-  progress { width: 200px; }
-  #effectOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
+  progress { width: 200px; accent-color: var(--pa-amber); }
+  #effectOut { font: 12px/1.4 var(--pa-font-mono); white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
-  #liveMode { color: var(--muted); }
-  #limitsOut, #configOut, #soundOut { font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre; overflow-x: auto;
+  #liveMode { color: var(--pa-text-muted); }
+  #limitsOut, #configOut, #soundOut { font: 12px/1.4 var(--pa-font-mono); white-space: pre; overflow-x: auto;
                margin: 0 0 12px; }
   #editor { margin-bottom: 12px; }
   .node { font-weight: 600; margin: 10px 0 4px; }
   .prm { display: grid; grid-template-columns: 180px 280px auto; gap: 8px; align-items: center; margin-bottom: 2px; }
-  .prm.derived { color: var(--muted); }
+  .prm.derived { color: var(--pa-text-muted); }
   .prm input[type=range] { width: 100%; }
+  @media (max-width: 767px) { .prm { grid-template-columns: 1fr; } }
 </style>
 <script src="vendor/webdfu/dfu.js"></script>
 <script src="vendor/webdfu/dfuse.js"></script>
 <script src="dfu-update.js"></script>
 </head>
 <body>
-<h1>DaisyFX link test</h1>
+<header class="pa-appbar">
+  <img src="brand/mark-on-dark.svg" alt="" width="32" height="32">
+  <h1 class="pa-appname">DaisyFX link test</h1>
+</header>
+<main>
 
 <div class="row">
   <button id="connect">Connect</button>
@@ -165,6 +198,11 @@
 </fieldset>
 
 <div id="log"></div>
+</main>
+
+<footer class="pa-footer">
+  DaisyFX is free software, licensed under the <a href="https://github.com/perspective-amplification/DaisyFX/blob/main/LICENSE">GPL-3.0-or-later</a>. <a href="https://github.com/perspective-amplification/DaisyFX">Source on GitHub</a>.
+</footer>
 
 <script>
 "use strict";
