@@ -265,7 +265,7 @@ void TestHelloInfoThenHeldLogs() {
     CHECK(p[6] == 7);
     CHECK(std::string(p.begin() + 7, p.begin() + 14) == "DaisyFX");
     CHECK(p[14] == 10);
-    CHECK(p.size() == 36);
+    CHECK(p.size() == 38);
     CHECK(std::string(p.begin() + 15, p.begin() + 25) == "0.1.0+test");
     // The panel, from protocol version 13: knobs, encoders, footswitches,
     // display rows
@@ -273,8 +273,28 @@ void TestHelloInfoThenHeldLogs() {
     // Version 14: the role count, then the knob for each macro role
     CHECK(p.size() >= 35 && p[29] == 5);
     if (p.size() >= 35) CHECK(p[30] == 0 && p[31] == 1 && p[32] == 2 && p[33] == 3 && p[34] == 4);
-    // Version 17: the row limit, last
-    CHECK(p.size() == 36 && p[35] == 32);
+    // Version 17: the row limit
+    CHECK(p.size() >= 36 && p[35] == 32);
+    // DaisyFX v1.0.0: the oldest app version, last, with no protocol version
+    // change
+    CHECK(kProtocolVersion == 17 && kOldestAppVersion == 17);
+    CHECK(p.size() == 38 && (p[36] | (p[37] << 8)) == kOldestAppVersion);
+    // Decoded by length, as an app before the field reads it: each field is
+    // found from the strings and the role count, and every earlier field is
+    // where it was, whatever follows
+    if (p.size() == 38) {
+        size_t after = 7 + p[6];
+        after += 1 + p[after];
+        CHECK(after == 25);
+        size_t count = p[after + 4];
+        CHECK(after + 5 + count == 35 && p[after + 5 + count] == 32);
+        Bytes v17(p.begin(), p.begin() + 36);  // INFO as DaisyFX v0.10.0 sent it
+        // The field is read only when present: absent means 17
+        size_t at        = after + 6 + count;
+        uint16_t oldest17 = at + 2 <= v17.size() ? (v17[at] | (v17[at + 1] << 8)) : 17;
+        uint16_t oldest   = at + 2 <= p.size() ? (p[at] | (p[at + 1] << 8)) : 17;
+        CHECK(oldest17 == 17 && oldest == kOldestAppVersion);
+    }
 
     CHECK(frames[1].type == static_cast<uint8_t>(MessageType::Log));
     CHECK(frames[1].seq == 0);

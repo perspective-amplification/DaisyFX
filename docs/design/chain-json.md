@@ -157,6 +157,9 @@ The record is written in this order:
 | `name` | yes | text, 1-23 | | name (the pedal also accepts an empty name) |
 | `chains` | no | list, at most 48 | `[]` | chain count u8 and entries |
 | `sounds` | no | list, at most 64 | `[]` | sound count u8 and sounds |
+| `app` | no | object | | none: the app that wrote the file, for readers |
+
+`app` has `name` and `version`, both strings, such as `{"name": "DaisyControl", "version": "v1.0.0"}` (DaisyControl from its v1.0.0). Like `note`, it is ignored and never reaches the record; a reader does not check it beyond its being an object.
 
 The record starts with format u8 1, then name, chains and sounds. A configuration with no chains compiles, but the pedal refuses it.
 

@@ -39,8 +39,9 @@ Writes switch QSPI from MEMORY_MAPPED to INDIRECT_POLLING mode and back (`storag
 
 - Sounds identify their chain by type key, so changing a key orphans the sounds on it. The order of chains in the configuration can change freely.
 - Parameter identity is the ID given to `AddParameter()`. Order does not matter. A new parameter needs a new ID, and older sounds give it its default. Reusing or renumbering an ID silently reinterprets values.
-- Enum option ordering is persisted through the stored option index. Reordering options, or changing an existing parameter's meaning or range, needs a bump of that effect's schema version (`SetSchemaVersion()`), which makes its saved sounds invalid: they are kept and pass audio through.
-- A record format change needs a new format number for that record, and a change to the slot header a new slot format (`SlotStore::kFormat`), each with a migration or a deliberate reset.
+- Enum option ordering is persisted through the stored option index. Reordering options, or changing an existing parameter's meaning or range, needs a bump of that effect's schema version (`SetSchemaVersion()`), which makes its saved sounds invalid: they are kept and pass audio through. From DaisyFX v1.0.0 a released effect is changed by adding parameters with new IDs, or as a new effect type, instead; its schema version is bumped only together with a migration that converts the stored sounds on it.
+- A record format change needs a new format number for that record, and a change to the slot header a new slot format (`SlotStore::kFormat`), each with a migration or, before DaisyFX v1.0.0, a deliberate reset. From v1.0.0 a migration is required: an update keeps the stored sounds, configuration and settings ([firmware update](../firmware-update.md#stored-data)).
+- Going back to an older firmware is not promised to read what a newer one stored; nothing is erased, so going forward again finds it.
 - The current mode, expression volume state and current selection are not serialized.
 
 ## Global settings

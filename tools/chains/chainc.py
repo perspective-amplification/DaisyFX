@@ -392,7 +392,10 @@ def convert_config(path, factory):
     """Returns the configuration record for path. factory maps a factory
     chain's key to (record, schema)."""
     cfg = load(path)
-    check_keys(path, cfg, ("name", "chains", "sounds", "note"), "configuration")
+    check_keys(path, cfg, ("name", "chains", "sounds", "app", "note"), "configuration")
+    # The app that wrote the file (docs/design/chain-json.md): for readers only
+    if "app" in cfg and not isinstance(cfg["app"], dict):
+        fail(path, "app: an object")
     w = Writer()
     w.u8(CONFIG_FORMAT)
     w.s(text(path, cfg.get("name"), NAME_LEN, "name"))

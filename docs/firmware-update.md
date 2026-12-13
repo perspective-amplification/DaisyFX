@@ -79,7 +79,14 @@ Needs Chrome or Edge (WebUSB and Web Serial). On Windows, see the driver step be
 3. The page refuses a file without an identity record, for another platform or firmware, or too large for the 480 KB SRAM application limit. It warns if the pedal already runs that version.
 4. **Update pedal** sends `ENTER_BOOTLOADER`. The pedal restarts into the Daisy bootloader's update mode (USB `0483:df11`) and stays there.
 5. The first time, the browser asks you to select the pedal in update mode. After that the page finds it automatically.
-6. The page writes the file at `0x90040000`, erasing only the sectors it covers, then tells the bootloader to start it. This is the same as `make program-dfu`; presets are not touched.
+6. The page writes the file at `0x90040000`, erasing only the sectors it covers, then tells the bootloader to start it. This is the same as `make program-dfu`; the stored sounds, configuration and settings are not touched ([stored data](#stored-data)).
+
+### Stored data
+
+The storage area is never written by an update, so the stored sounds, configuration and settings stay where they are. What the new firmware makes of them:
+
+- From DaisyFX v1.0.0, updating to a newer release keeps them: a release reads every record format and effect schema of earlier releases from v1.0.0 on, or migrates it at startup ([storage compatibility rules](design/presets-and-storage.md#compatibility-rules)). Before v1.0.0 a release could change them, as its notes said.
+- Going back to an older release is not promised to read what a newer one stored. Back up the sounds and the configuration first; nothing is erased, so updating forward again finds them.
 
 ### Safety rules
 

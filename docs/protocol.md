@@ -99,7 +99,7 @@ Types `0x23`, `0x30`-`0x32` and `0xA0` are reserved ([retired messages](#retired
 | --- | --- |
 | app protocol version | u16 |
 
-The pedal always replies with `INFO`, whatever version the app gives, so the app can identify the firmware and tell the user to update one side. The layouts of `HELLO` and `INFO` will not change in later versions, except that `INFO` may gain fields at the end.
+The pedal always replies with `INFO`, whatever version the app gives, so the app can identify the firmware and tell the user to update one side. The layouts of `HELLO` and `INFO` will not change in later versions, except that `INFO` may gain fields at the end. The pedal does not refuse an app for its version: it answers its requests as any other's, and the app decides from `INFO`'s protocol version and oldest app version whether it can work with the pedal ([compatibility](#compatibility)).
 
 ### `INFO` (0x81)
 
@@ -120,6 +120,7 @@ The pedal always replies with `INFO`, whatever version the app gives, so the app
 | role count | u8 | Macro roles that follow (5), from version 14 |
 | role knobs | u8 × role count | The knob for each macro role, from role 1 (mix) in order: mix, depth, rate, feedback, subdivision. 255 for a role with no knob |
 | row limit | u8 | The most rows an effect's parameters may use (32), from version 17. Rows from display rows on are shown by scrolling ([display rows](#display-rows)) |
+| oldest app version | u16 | The oldest app protocol version this firmware works with (17), from DaisyFX v1.0.0. An app whose version is older must not use the pedal beyond what `HELLO` and `INFO` allow, and tells the user to update the app. Absent (DaisyFX v0.10.0): 17 |
 
 A role's knob is where the pedal's own effects put the parameter with that [macro role](#describe_effect-0x12-and-effect_description-0x92), and where an app suggests putting a chain's control with it; the pedal does nothing else with it. DaisyFX gives mix K1, depth K2, rate K3, feedback K4 and subdivision K5. An app reads at most role count entries and ignores roles it does not know.
 
@@ -757,11 +758,11 @@ Sets a setting and applies it at once; replies `SETTINGS` from start 0. The valu
 | 7 | `STORAGE_FAILED` | Writing to flash failed; nothing was changed (protocol version 4) |
 | 8 | `CHANGED` | What the request replaces has changed since the app read it; nothing was changed. Sent for `PUT_SOUNDS` (protocol version 15) and `PUT_CONFIGURATION` (protocol version 16) |
 
-Errors for frames the pedal could not read are sent only while connected, with sequence number 0.
+Errors for frames the pedal could not read are sent only while connected, with sequence number 0. An app treats a code it does not know as a failure of the request, as for any other code.
 
 ## Compatibility
 
-The protocol version increases when a change would break an existing app or firmware, or when it adds messages an app needs to know about. Adding fields at the end of a pedal → app message does not change the version.
+The protocol version increases when a change would break an existing app or firmware, or when it adds messages an app needs to know about. Adding fields at the end of a pedal → app message does not change the version. Before DaisyFX v1.0.0 a version could change any message; from v1.0.0 the rules below apply.
 
 | Version | Changes |
 | --- | --- |
@@ -784,3 +785,15 @@ The protocol version increases when a change would break an existing app or firm
 | 17 | Display rows scroll: `INFO` ends with the row limit (32), an effect's parameters and a chain's controls may use rows below it, `STATE` ends with the first row shown, and E1 moves in row order. The preset messages `0x23`, `0x30`-`0x32` and `0xA0` are retired: `UNKNOWN_TYPE`, numbers reserved |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
+
+### From DaisyFX v1.0.0
+
+DaisyFX v1.0.0 has protocol version 17. From it, compatibility runs one way: an app works with every firmware from v1.0.0 on, and a newer firmware works with older apps unless it says otherwise.
+
+- Every message and field of version 17 keeps its type number, layout and meaning in every later version. Retired and reserved type numbers (`0x23`, `0x30`-`0x32`, `0xA0`) are never reused.
+- A later version only adds: new message types; fields at the end of a pedal → app message (not `LOG` or `PONG`, whose text and data run to the end); fields at the end of an app → pedal message, which the pedal still accepts without them, with the meaning they had before; and new values of existing fields, such as error codes, bindings, macro roles, setting IDs, effect types and platforms.
+- An app ignores what it does not know: bytes after the fields it knows, message types it does not handle, and values it does not know (an unknown error code is a failure, an unknown binding is none, an unknown macro role is not shown, and a parameter or setting of a kind it does not know is shown but not edited; settings describe themselves, so one with an ID it does not know is shown as any other). It sends a message or a field only if the pedal's protocol version has it.
+- An app supports every protocol version from 17 to its own. With a newer firmware it uses the features it knows, unless `INFO`'s oldest app version is newer than its own version: then it tells the user to update the app, and offers only what needs `HELLO`, `INFO` and `ENTER_BOOTLOADER` (the firmware update).
+- A firmware raises its oldest app version only for a change that would break older apps, which these rules allow only as a last resort; the change is listed in the table above. An app older than version 17 is not supported by firmware from v1.0.0.
+- Firmware updates keep the stored sounds, configuration and settings, or migrate them ([firmware update](firmware-update.md#stored-data)).
+

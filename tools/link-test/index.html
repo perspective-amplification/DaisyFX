@@ -412,7 +412,7 @@ async function connect() {
   }
 }
 
-let pedalInfo = null;   // {name, version, platform, bootloader, panel} from INFO
+let pedalInfo = null;   // {name, version, platform, bootloader, panel, ...} from INFO
 
 // The panel's controls, numbered from 0 in the protocol and from 1 for people
 // (protocol version 13): knob 0 is K1, encoder 0 is E1, footswitch 0 is B1
@@ -426,15 +426,19 @@ function showInfo(p) {
   const panel = after + 4 <= p.length
     ? { knobs: p[after], encoders: p[after + 1], footswitches: p[after + 2], rows: p[after + 3] } : null;
   // Version 14: the role count, then the knob for each macro role from role 1
-  let roleKnobs = null, rowLimit = null;
+  let roleKnobs = null, rowLimit = null, oldestApp = null;
   if (after + 5 <= p.length) {
     const count = p[after + 4];
     roleKnobs = Array.from(p.subarray(after + 5, Math.min(p.length, after + 5 + count)));
     // Version 17: the row limit, the rows an effect's parameters may use;
     // the display scrolls through them, display rows at a time
     if (after + 5 + count < p.length) rowLimit = p[after + 5 + count];
+    // DaisyFX v1.0.0 (still version 17): the oldest app protocol version the
+    // firmware works with
+    const at = after + 6 + count;
+    if (at + 2 <= p.length) oldestApp = p[at] | (p[at + 1] << 8);
   }
-  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3], panel, roleKnobs, rowLimit };
+  pedalInfo = { name, version: fw, platform: p[2], bootloader: p[3], panel, roleKnobs, rowLimit, oldestApp };
   const ROLE_NAMES = ["Mix", "Depth", "Rate", "Feedback", "Subdivision"];
   document.getElementById("roleKnobs").textContent = roleKnobs
     ? roleKnobs.map((k, i) => `${ROLE_NAMES[i] ?? `role ${i + 1}`} ${k === 0xFF ? "no knob" : `K${k + 1}`}`).join(", ") || "none"
@@ -450,7 +454,8 @@ function showInfo(p) {
   document.getElementById("bootloader").textContent = BOOTLOADERS[p[3]] ?? `unknown (${p[3]})`;
   document.getElementById("protocol").textContent =
     `${version}, max payload ${p[4] | (p[5] << 8)} bytes` +
-    (version !== PROTOCOL_VERSION ? ` (this page speaks ${PROTOCOL_VERSION})` : "");
+    (version !== PROTOCOL_VERSION ? ` (this page speaks ${PROTOCOL_VERSION})` : "") +
+    `; ${oldestApp !== null ? `works with apps from protocol version ${oldestApp}` : "oldest app version not reported"}`;
   bootloaderAvailable = p[3] !== 0;
   document.getElementById("bootloaderBtn").disabled = !bootloaderAvailable;
 }

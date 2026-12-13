@@ -269,8 +269,9 @@ void Link::SendInfo(uint8_t seq) {
     payload[pos++] = static_cast<uint8_t>(info_.bootloader);
     PutU16(payload + pos, static_cast<uint16_t>(kMaxPayload));
     pos += 2;
-    // Kept free for the panel's counts and the role knobs
-    constexpr size_t kPanelBytes = 4 + 1 + DeviceInfo::kMaxRoles + 1;
+    // Kept free for the panel's counts, the role knobs, the row limit and the
+    // oldest app version
+    constexpr size_t kPanelBytes = 4 + 1 + DeviceInfo::kMaxRoles + 1 + 2;
     pos = PutString(payload, pos, sizeof(payload) - kPanelBytes, info_.name);
     pos = PutString(payload, pos, sizeof(payload) - kPanelBytes, info_.version);
     payload[pos++] = info_.knobs;
@@ -281,6 +282,8 @@ void Link::SendInfo(uint8_t seq) {
     payload[pos++] = static_cast<uint8_t>(roles);
     for (size_t i = 0; i < roles; i++) payload[pos++] = info_.roleKnobs[i];
     payload[pos++] = info_.rowLimit;  // Protocol version 17
+    PutU16(payload + pos, kOldestAppVersion);  // DaisyFX v1.0.0
+    pos += 2;
     Send(MessageType::Info, seq, payload, pos);
 }
 
