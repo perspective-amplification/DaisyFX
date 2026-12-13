@@ -495,6 +495,110 @@ void TestSoundTransfer() {
     for (Effect* e : effects) delete e;
 }
 
+// Protocol version 16: PUT_CONFIGURATION pages start with the sound list
+// version; the pedal keeps the last page's and compares it once the record
+// is complete and has passed its other checks, and only if the configuration
+// has sounds. AppLink::HandlePutConfiguration() replies CHANGED before
+// anything is written; that ordering needs checking on the pedal.
+void TestConfigurationUpload() {
+    using R = link::PagedUpload::Result;
+    std::vector<uint8_t> staging(65535);
+    link::PagedUpload upload(staging.data(), staging.size());
+    auto page = [](uint16_t version, const std::vector<uint8_t>& record, size_t start, size_t size) {
+        size_t count = record.size() - start < size ? record.size() - start : size;
+        uint16_t total = static_cast<uint16_t>(record.size());
+        std::vector<uint8_t> p = {static_cast<uint8_t>(version), static_cast<uint8_t>(version >> 8),
+                                  static_cast<uint8_t>(start), static_cast<uint8_t>(start >> 8),
+                                  static_cast<uint8_t>(total), static_cast<uint8_t>(total >> 8)};
+        p.insert(p.end(), record.begin() + static_cast<long>(start), record.begin() + static_cast<long>(start + count));
+        return p;
+    };
+    // Sends the record in 500-byte pages, each naming version; the result of the last
+    auto send = [&](const std::vector<uint8_t>& record, uint16_t version) {
+        R result = R::Bad;
+        for (size_t start = 0; start < record.size(); start += 500) {
+            std::vector<uint8_t> p = page(version, record, start, 500);
+            result = upload.AcceptKeepingVersion(p.data(), p.size());
+            if (result != (start + 500 >= record.size() ? R::Complete : R::More)) return R::Bad;
+        }
+        return result;
+    };
+
+    const std::vector<uint8_t> withSounds(kDefaultConfiguration, kDefaultConfiguration + sizeof(kDefaultConfiguration));
+    CHECK(withSounds.size() > 1000);  // Several pages
+    const uint16_t current = 0x5A17;
+
+    // The version the app read: the record arrives whole and is not refused
+    CHECK(send(withSounds, current) == R::Complete);
+    CHECK(upload.Size() == withSounds.size() && upload.PageVersion() == current);
+    CHECK(std::memcmp(upload.Data(), withSounds.data(), withSounds.size()) == 0);
+    config::Configuration c;
+    CHECK(config::Decode(upload.Data(), upload.Size(), c) == config::Error::None && !c.sounds.empty());
+    CHECK(!ConfigurationReplacesChangedList(c, upload.PageVersion(), current));
+
+    // A stale version: the pages are still collected (the check comes after
+    // the record's own), then the configuration with sounds is refused
+    upload.Reset();
+    CHECK(send(withSounds, static_cast<uint16_t>(current - 1)) == R::Complete);
+    CHECK(upload.PageVersion() == static_cast<uint16_t>(current - 1));
+    CHECK(ConfigurationReplacesChangedList(c, upload.PageVersion(), current));
+
+    // It is the last page's version that counts
+    upload.Reset();
+    {
+        std::vector<uint8_t> p0 = page(current, withSounds, 0, 500);
+        CHECK(upload.AcceptKeepingVersion(p0.data(), p0.size()) == R::More);
+        R result = R::More;
+        for (size_t start = 500; start < withSounds.size(); start += 500) {
+            std::vector<uint8_t> p = page(static_cast<uint16_t>(current + 1), withSounds, start, 500);
+            result = upload.AcceptKeepingVersion(p.data(), p.size());
+        }
+        CHECK(result == R::Complete && upload.PageVersion() == static_cast<uint16_t>(current + 1));
+        CHECK(ConfigurationReplacesChangedList(c, upload.PageVersion(), current));
+    }
+
+    // Without sounds the list is left alone, so its version is not compared,
+    // but it is still sent
+    config::Configuration noSounds = c;
+    noSounds.sounds.clear();
+    std::vector<uint8_t> bare(65535);
+    bare.resize(config::Encode(noSounds, bare.data(), bare.size()));
+    CHECK(!bare.empty());
+    upload.Reset();
+    CHECK(send(bare, static_cast<uint16_t>(current + 7)) == R::Complete);
+    config::Configuration decoded;
+    CHECK(config::Decode(upload.Data(), upload.Size(), decoded) == config::Error::None && decoded.sounds.empty());
+    CHECK(!ConfigurationReplacesChangedList(decoded, upload.PageVersion(), current));
+
+    // Shorter than version, start, total and one byte: BAD_PAYLOAD, and the
+    // record in progress is discarded
+    upload.Reset();
+    {
+        std::vector<uint8_t> p0 = page(current, withSounds, 0, 500);
+        CHECK(upload.AcceptKeepingVersion(p0.data(), p0.size()) == R::More);
+        const uint8_t shortPage[6] = {0x17, 0x5A, 0xF4, 0x01, 0, 0};
+        CHECK(upload.AcceptKeepingVersion(shortPage, sizeof(shortPage)) == R::Bad);
+        CHECK(upload.Size() == 0);
+        std::vector<uint8_t> p1 = page(current, withSounds, 500, 500);
+        CHECK(upload.AcceptKeepingVersion(p1.data(), p1.size()) == R::Bad);  // Nothing to continue
+    }
+    // A version 15 page (start, total, bytes) is read as having a version:
+    // its start and total are taken from the wrong bytes and it is refused
+    {
+        std::vector<uint8_t> old = {0, 0, static_cast<uint8_t>(withSounds.size()),
+                                    static_cast<uint8_t>(withSounds.size() >> 8)};
+        old.insert(old.end(), withSounds.begin(), withSounds.begin() + 500);
+        CHECK(upload.AcceptKeepingVersion(old.data(), old.size()) == R::Bad);
+    }
+
+    // The list version's start (Perspective::Init() gives it
+    // daisy::Random::GetValue(), which returns 0 on failure)
+    CHECK(SoundListVersionStart(0) == 1);
+    CHECK(SoundListVersionStart(0x12345678u) == 0x5678);
+    CHECK(SoundListVersionStart(5) == 5);
+    CHECK(SoundListVersionStart(0xFFFF0000u) == 0);  // Not 0 from the RNG: a version like any other
+}
+
 // A small configuration, encoded, for the decoder's checks
 std::vector<uint8_t> Encoded(const config::Configuration& c) {
     std::vector<uint8_t> buf(8192);
@@ -1441,6 +1545,7 @@ int main() {
     TestSoundHelpers();
     TestSoundCheck();
     TestSoundTransfer();
+    TestConfigurationUpload();
     TestInstanceLimits();
     TestConfigurationFits();
     TestWritePage();

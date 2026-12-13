@@ -85,6 +85,18 @@ size_t WriteSoundsPage(const uint8_t* record, size_t size, uint16_t version, uin
 // startup. Returns the position of the first that does not fit, or -1.
 int FindUnfitSound(const std::vector<config::Sound>& sounds, const std::vector<Effect*>& effects);
 
+// Whether an uploaded configuration would replace a sound list that changed
+// after the app read it (PUT_CONFIGURATION, protocol version 16): it has
+// sounds, and the list version its pages named is not the current one. A
+// configuration without sounds leaves the list alone, so is never refused.
+bool ConfigurationReplacesChangedList(const config::Configuration& configuration, uint16_t pageVersion,
+                                      uint16_t currentVersion);
+
+// The sound list version to start at (protocol version 16): the low 16 bits
+// of a random value, so a version read before a restart says nothing about
+// the list after it, or 1 if the random value is 0 (the RNG failed).
+uint16_t SoundListVersionStart(uint32_t random);
+
 } // namespace perspective
 
 #endif // PERSPECTIVE_SOUNDS_H

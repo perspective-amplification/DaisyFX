@@ -18,6 +18,7 @@
 #include "core/link/log.h"
 #include "core/link/pages.h"
 #include "core/describe/description.h"
+#include "per/rng.h"
 #include <cmath>
 #include <cstring>
 #include <malloc.h>
@@ -64,6 +65,10 @@ void Perspective::Init() {
 
     LoadEffects(); // Load effects before registering listeners so we can populate effect selection menu
 
+    // The list version starts somewhere new at each startup, so an app's
+    // version from before a restart cannot match (protocol version 16).
+    // System::Init starts the RNG; GetValue() can wait up to 100 ms
+    soundList_.StartVersionAt(SoundListVersionStart(daisy::Random::GetValue()));
     soundList_.Load(builder_.Configuration());
     LoadSettings();  // After the tuner and cab sim are built, before the first sound
     // The first sound, or the last one used if the settings say so and it

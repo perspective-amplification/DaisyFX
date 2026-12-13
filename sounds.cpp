@@ -201,3 +201,12 @@ int perspective::FindUnfitSound(const std::vector<config::Sound>& sounds, const 
     }
     return -1;
 }
+
+bool perspective::ConfigurationReplacesChangedList(const config::Configuration& configuration, uint16_t pageVersion,
+                                      uint16_t currentVersion) {
+    return !configuration.sounds.empty() && pageVersion != currentVersion;
+}
+
+uint16_t perspective::SoundListVersionStart(uint32_t random) {
+    return random == 0 ? 1 : static_cast<uint16_t>(random & 0xFFFF);
+}

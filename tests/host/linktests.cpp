@@ -541,8 +541,8 @@ void TestBackPressureSplitsAcrossStages() {
 // Error codes are the protocol's numbers (docs/protocol.md)
 void TestErrorCodes() {
     CHECK(static_cast<uint8_t>(ErrorCode::StorageFailed) == 7);
-    CHECK(static_cast<uint8_t>(ErrorCode::Changed) == 8);  // Protocol version 15
-    CHECK(kProtocolVersion == 15);
+    CHECK(static_cast<uint8_t>(ErrorCode::Changed) == 8);  // Protocol version 15, PUT_CONFIGURATION from 16
+    CHECK(kProtocolVersion == 16);
 }
 
 void TestDroppedCount() {

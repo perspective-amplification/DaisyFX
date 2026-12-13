@@ -72,24 +72,47 @@ public:
             Reset();
             return Result::Bad;
         }
-        uint16_t version = static_cast<uint16_t>(payload[0] | (payload[1] << 8));
-        if (version != current) {
+        if (ReadVersion(payload) != current) {
             Reset();
             return Result::Changed;
         }
-        return Accept(static_cast<uint16_t>(payload[2] | (payload[3] << 8)),
-                      static_cast<uint16_t>(payload[4] | (payload[5] << 8)), payload + 6, len - 6);
+        return AcceptAfterVersion(payload, len);
     }
+
+    // The same page layout, with the version not compared here but kept, as
+    // PageVersion(), for the caller to compare once the record is complete
+    // (PUT_CONFIGURATION, protocol version 16: only a configuration with
+    // sounds is compared). A page shorter than version, start, total and
+    // one byte is Bad.
+    Result AcceptKeepingVersion(const uint8_t* payload, size_t len) {
+        if (len < 7) {
+            Reset();
+            return Result::Bad;
+        }
+        pageVersion_ = ReadVersion(payload);
+        return AcceptAfterVersion(payload, len);
+    }
+    // The version on the last page AcceptKeepingVersion() took
+    uint16_t PageVersion() const { return pageVersion_; }
 
     void Reset() { total_ = received_ = 0; }
     const uint8_t* Data() const { return buffer_; }
     size_t Size() const { return received_; }
 
 private:
+    static uint16_t ReadVersion(const uint8_t* payload) {
+        return static_cast<uint16_t>(payload[0] | (payload[1] << 8));
+    }
+    Result AcceptAfterVersion(const uint8_t* payload, size_t len) {
+        return Accept(static_cast<uint16_t>(payload[2] | (payload[3] << 8)),
+                      static_cast<uint16_t>(payload[4] | (payload[5] << 8)), payload + 6, len - 6);
+    }
+
     uint8_t* buffer_;
     size_t capacity_;
     size_t total_ = 0;
     size_t received_ = 0;
+    uint16_t pageVersion_ = 0;
 };
 
 } // namespace link

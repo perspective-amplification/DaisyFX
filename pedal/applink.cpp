@@ -431,12 +431,9 @@ void AppLink::HandleGetConfiguration(link::Link& link, uint8_t seq, const uint8_
 
 void AppLink::HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
     constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::PutConfiguration);
-    if (len < 5) {
-        g_configUpload.Reset();
-        link.SendError(link::ErrorCode::BadPayload, type, seq);
-        return;
-    }
-    link::PagedUpload::Result result = g_configUpload.Accept(ReadU16(payload), ReadU16(payload + 2), payload + 4, len - 4);
+    // Each page names the sound list version its sounds replace, compared
+    // once the record is complete (protocol version 16)
+    link::PagedUpload::Result result = g_configUpload.AcceptKeepingVersion(payload, len);
     if (result == link::PagedUpload::Result::Bad) {
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
@@ -450,6 +447,7 @@ void AppLink::HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_
     static config::Configuration incoming;
     const uint8_t* record = g_configUpload.Data();
     size_t size = g_configUpload.Size();
+    uint16_t listVersion = g_configUpload.PageVersion();
     g_configUpload.Reset();
     config::Error error = config::Decode(record, size, incoming);
     char why[64];
@@ -465,6 +463,13 @@ void AppLink::HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_
     }
     if (!pedal_.Playing() || soundList_.MenuOpen() || restartPending_) {
         link.SendError(link::ErrorCode::BadState, type, seq);
+        return;
+    }
+    // Its sounds would replace a list changed since the app read it: nothing
+    // is written, the configuration included
+    if (ConfigurationReplacesChangedList(incoming, listVersion, soundList_.Version())) {
+        logging::Warn("Configuration %s: upload refused, the sound list changed since it was read", incoming.name);
+        link.SendError(link::ErrorCode::Changed, type, seq);
         return;
     }
 

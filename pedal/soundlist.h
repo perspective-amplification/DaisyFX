@@ -44,6 +44,9 @@ public:
     bool Edited() const { return edited_; }
     // Changes with the list, so a paged read can tell
     uint16_t Version() const { return version_; }
+    // Where the version starts, before Load(): a random value at each startup
+    // (protocol version 16; SoundListVersionStart())
+    void StartVersionAt(uint16_t start) { version_ = start; }
 
     // Loads the stored list, or makes one from the configuration's sounds
     // and stores it

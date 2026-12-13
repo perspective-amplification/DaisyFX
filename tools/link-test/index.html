@@ -209,7 +209,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 15;
+const PROTOCOL_VERSION = 16;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -1517,10 +1517,18 @@ $("settingsShow").onclick = async () => {
 // GET_CONFIGURATION reads the running configuration, with the pedal's
 // sounds, in pages. PUT_CONFIGURATION sends a record file, such as one
 // tools/chains/chainc.py --config writes; the pedal stores it and restarts.
+// Each page starts with the sound list version (protocol version 16): if the
+// configuration has sounds and the list changed since that version was read,
+// the pedal replies CHANGED and writes nothing.
 
 const configOut = document.getElementById("configOut");
 const CONFIG_SOURCES = ["built-in", "stored", "built-in (the stored one could not be built)",
                         "the one stored before (the newest could not be built)"];
+
+// The sound list's version, from the first page of GET_SOUNDS
+async function readSoundListVersion() {
+  return new PayloadReader((await request(T.GET_SOUNDS, Uint8Array.of(0, 0))).payload).u16();
+}
 
 async function readConfigRecord() {
   const parts = [];
@@ -1598,15 +1606,25 @@ $("configUpload").onchange = async (e) => {
     config = decodeConfiguration(record);
   } catch (err) { configOut.textContent = `${file.name}: ${err.message}`; return; }
 
-  const sounds = config.sounds.length ? ` and replace its sounds with the ${config.sounds.length} in it` : "";
+  // The list version is read just before the user confirms and sent on
+  // every page, so a save on the pedal while the question is open gets
+  // CHANGED (try it to test the check)
+  let listVersion;
+  try { listVersion = await readSoundListVersion(); }
+  catch (err) { configOut.textContent = `Upload failed: ${err.message}; the pedal keeps its configuration`; return; }
+  const sounds = config.sounds.length
+    ? ` and replace its sounds (list version ${listVersion}) with the ${config.sounds.length} in it` : "";
   if (!confirm(`Upload ${config.name} (${config.chains.length} chains) to the pedal${sounds}? ` +
                "The pedal restarts to build it.")) return;
   try {
-    await putRecord(T.PUT_CONFIGURATION, record);
+    await putRecord(T.PUT_CONFIGURATION, record, [listVersion & 0xFF, listVersion >> 8]);
     configOut.textContent = [...configLines(config, record.length), "",
       "Stored. The pedal restarts now: connect again, then Show configuration to see what it built."].join("\n");
   } catch (err) {
-    configOut.textContent = `Upload failed: ${err.message}; the pedal keeps its configuration (the log says why)`;
+    configOut.textContent = /^CHANGED/.test(err.message)
+      ? "Upload refused: the pedal's sounds changed after the list version was read (CHANGED); nothing was written, " +
+        "the configuration included. Upload again to read the new version."
+      : `Upload failed: ${err.message}; the pedal keeps its configuration (the log says why)`;
   }
 };
 
