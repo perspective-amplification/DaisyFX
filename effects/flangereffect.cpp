@@ -109,6 +109,7 @@ void FlangerEffect::Init(float sampleRate) {
     if (Lines* lines = g_pool.Claim()) {
         delayBufferL_ = lines->left;
         delayBufferR_ = lines->right;
+        retained_.Add(lines, sizeof(Lines));
     } else {
         logging::Error("Flanger: all %u are in use; this one passes audio through",
                        static_cast<unsigned>(kInstances));

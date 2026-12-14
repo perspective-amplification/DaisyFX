@@ -87,6 +87,14 @@ protected:
     // marked to use its own
     // Makes an effect current, passing audio through dry while it switches
     void SwitchToEffect(size_t index);
+    // A left effect's retained audio (effects/retainedaudio.h): marked stale
+    // when it is left, cleared a piece at a time from Exec() while it is not
+    // current, and the rest cleared when it is selected again
+    void LeaveEffect(Effect* effect);
+    void ClearStaleAudioNow(Effect* effect);
+    void ServiceStaleAudio();
+    static constexpr size_t kStaleAudioBytesPerPass = 16 * 1024;
+    bool staleAudioPending_ = false;
     // Redraws the title, the parameter rows, the menu row and the status
     void ShowSound();
     void OpenSoundMenu();

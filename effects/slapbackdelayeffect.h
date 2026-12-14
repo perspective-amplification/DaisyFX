@@ -4,6 +4,7 @@
 #define PERSPECTIVE_SLAPBACKDELAYEFFECT_H
 
 #include "effect.h"
+#include "retainedaudio.h"
 #include "daisysp.h"
 
 using namespace daisysp;
@@ -19,10 +20,15 @@ public:
     void Process(const float* in, float* out, size_t size) override;
     void ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) override;
     void Update() override;
+    // Retained audio (retainedaudio.h), cleared once the effect is left
+    void MarkAudioStale() override { retained_.MarkStale(); }
+    size_t StaleAudioBytes() const override { return retained_.StaleBytes(); }
+    size_t ClearStaleAudio(size_t budget) override { return retained_.Clear(budget); }
 
     struct Lines;  // Left and right delay lines, in external RAM
 
 private:
+    RetainedAudio retained_;  // The samples it keeps between selections
     enum ParamIndex {
         kParamMix = 0,
         kParamFeedback,

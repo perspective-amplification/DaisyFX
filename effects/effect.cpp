@@ -71,6 +71,17 @@ void Effect::OnSelected() {
 void Effect::OnDeselected() {
 }
 
+void Effect::MarkAudioStale() {
+}
+
+size_t Effect::StaleAudioBytes() const {
+    return 0;
+}
+
+size_t Effect::ClearStaleAudio(size_t) {
+    return 0;
+}
+
 void Effect::AddParameter(uint8_t id, EffectParameter* param) {
     if (param) {
         if (FindParameterById(id)) {

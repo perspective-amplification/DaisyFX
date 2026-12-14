@@ -67,6 +67,8 @@ bool DelayEffect::TryAllocateDelayLines() {
     delayL_->Init();
     delayR_->Init();
     delayBuffersAllocated_ = true;
+    AddDelayLine(retained_, *delayL_);
+    AddDelayLine(retained_, *delayR_);
     return true;
 }
 

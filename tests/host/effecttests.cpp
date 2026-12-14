@@ -3,7 +3,9 @@
 //
 // Host tests for effects whose buffers live in external RAM: each instance
 // has its own (effects/instancepool.h), claimed at Init() and kept, so two
-// instances never hear each other and selecting one sets nothing up.
+// instances never hear each other and selecting one sets nothing up. Once an
+// effect is left, what it kept is cleared a piece at a time, so selecting it
+// again plays nothing old (effects/retainedaudio.h).
 //
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
@@ -11,6 +13,7 @@
 //   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -21,6 +24,7 @@
 #include "effects/flangereffect.h"
 #include "effects/instancepool.h"
 #include "effects/moddelayeffect.h"
+#include "effects/retainedaudio.h"
 #include "effects/reverbeffect.h"
 #include "effects/slapbackdelayeffect.h"
 #include "effects/twelvestringeffect.h"
@@ -123,6 +127,10 @@ template <typename T>
 void CheckKeptOnSelection(const char* name, size_t feed = 2400, size_t listen = 24000) {
     auto a = Make<T>();
     Run(*a, Impulse(feed));
+    // While it is selected nothing is stale: the pedal's clearing passes it
+    // by, so the tails a sound change on the same chain keeps are kept
+    CHECK(a->StaleAudioBytes() == 0);
+    CHECK(a->ClearStaleAudio(SIZE_MAX) == 0);
     a->OnDeselected();
     a->OnSelected();
     float tail = Peak(Run(*a, Silence(listen)));
@@ -130,7 +138,89 @@ void CheckKeptOnSelection(const char* name, size_t feed = 2400, size_t listen = 
     CHECK(tail > 1e-4f);
 }
 
+// The pedal's foreground clearing, as Perspective does it (perspective.cpp)
+constexpr size_t kPassBytes = 16 * 1024;  // Perspective::kStaleAudioBytesPerPass
+
+void Leave(Effect& e) {
+    e.OnDeselected();
+    e.MarkAudioStale();
+}
+
+// Selecting it again: the rest is cleared, then OnSelected(). Returns the
+// bytes that were left to clear.
+size_t Select(Effect& e) {
+    size_t cleared = e.ClearStaleAudio(SIZE_MAX);
+    e.OnSelected();
+    return cleared;
+}
+
+// Left with a tail ringing, cleared in passes while other sounds play, then
+// selected again: it plays silence, not what it held. Then the same, selected
+// again after one pass: the rest is cleared in the switch.
+template <typename T>
+void CheckClearedAfterLeaving(const char* name, size_t feed = 2400, size_t listen = 24000) {
+    auto a = Make<T>();
+    Run(*a, Impulse(feed));
+    Leave(*a);
+    const size_t total = a->StaleAudioBytes();
+    CHECK(total > 0);
+    size_t passes = 0;
+    while (a->StaleAudioBytes() > 0 && passes < 1000) {
+        size_t cleared = a->ClearStaleAudio(kPassBytes);
+        CHECK(cleared > 0 && cleared <= kPassBytes);
+        ++passes;
+    }
+    CHECK(passes == (total + kPassBytes - 1) / kPassBytes);
+    CHECK(a->ClearStaleAudio(kPassBytes) == 0);
+    CHECK(Select(*a) == 0);
+    float stale = Peak(Run(*a, Silence(listen)));
+    if (stale != 0.0f) std::printf("  %s: plays %g after it was cleared\n", name, stale);
+    CHECK(stale == 0.0f);
+    // And it still works
+    CHECK(Peak(Run(*a, Impulse(feed))) > 0.0f);
+
+    auto b = Make<T>();
+    Run(*b, Impulse(feed));
+    Leave(*b);
+    b->ClearStaleAudio(kPassBytes);
+    CHECK(b->StaleAudioBytes() > 0 || total <= kPassBytes);
+    CHECK(Select(*b) == (total > kPassBytes ? total - kPassBytes : 0));
+    CHECK(b->StaleAudioBytes() == 0);
+    stale = Peak(Run(*b, Silence(listen)));
+    if (stale != 0.0f) std::printf("  %s: plays %g when selected again mid-clear\n", name, stale);
+    CHECK(stale == 0.0f);
+}
+
+void TestRetainedAudio() {
+    uint8_t a[100], b[50], c[10], d[10];
+    std::memset(a, 1, sizeof(a));
+    std::memset(b, 1, sizeof(b));
+    std::memset(c, 1, sizeof(c));
+    RetainedAudio r;
+    CHECK(r.StaleBytes() == 0 && r.Clear(1000) == 0);  // Nothing listed
+    r.MarkStale();
+    CHECK(r.StaleBytes() == 0);
+    CHECK(r.Add(a, sizeof(a)) && r.Add(b, sizeof(b)) && r.Add(c, sizeof(c)));
+    CHECK(!r.Add(d, sizeof(d)));  // kMaxRegions
+    CHECK(r.RegionCount() == 3 && r.TotalBytes() == 160);
+    CHECK(r.StaleBytes() == 0 && r.Clear(1000) == 0);  // Not stale: nothing cleared
+    CHECK(a[0] == 1);
+    r.MarkStale();
+    CHECK(r.StaleBytes() == 160);
+    CHECK(r.Clear(60) == 60);  // Part of the first region
+    CHECK(a[59] == 0 && a[60] == 1 && r.StaleBytes() == 100);
+    CHECK(r.Clear(60) == 60);  // Across the first and second
+    CHECK(a[99] == 0 && b[19] == 0 && b[20] == 1 && r.StaleBytes() == 40);
+    r.MarkStale();             // Left again: from the start
+    CHECK(r.StaleBytes() == 160);
+    std::memset(a, 1, sizeof(a));
+    CHECK(r.Clear(SIZE_MAX) == 160 && r.StaleBytes() == 0);
+    CHECK(a[0] == 0 && b[49] == 0 && c[9] == 0);
+    CHECK(r.Clear(SIZE_MAX) == 0);
+}
+
 void TestReverb() {
+    CheckClearedAfterLeaving<ReverbEffect>("reverb");
     CheckIndependent<ReverbEffect>("reverb");
     CheckKeptOnSelection<ReverbEffect>("reverb");
 
@@ -149,11 +239,13 @@ void TestReverb() {
 }
 
 void TestTwelveString() {
+    CheckClearedAfterLeaving<TwelveStringEffect>("12-string");
     CheckIndependent<TwelveStringEffect>("12-string");
     CheckKeptOnSelection<TwelveStringEffect>("12-string");
 }
 
 void TestSlapback() {
+    CheckClearedAfterLeaving<SlapbackDelayEffect>("slapback");
     CheckIndependent<SlapbackDelayEffect>("slapback");
     CheckKeptOnSelection<SlapbackDelayEffect>("slapback");
 
@@ -176,6 +268,8 @@ void TestChorusAndFlanger() {
     CheckKeptOnSelection<ChorusEffect>("chorus");
     CheckIndependent<FlangerEffect>("flanger");
     CheckKeptOnSelection<FlangerEffect>("flanger", kBlock, 2400);
+    CheckClearedAfterLeaving<ChorusEffect>("chorus");
+    CheckClearedAfterLeaving<FlangerEffect>("flanger", kBlock, 2400);
     // Their lines are in external RAM, not in the object on the heap
     size_t before = ExternalBytesClaimed();
     auto chorus = Make<ChorusEffect>();
@@ -199,9 +293,11 @@ void TestDelayPool() {
     CHECK(claimed - ExternalBytesClaimed() == MAX_DELAY_INSTANCES * 2 * sizeof(DelayLine<float, MAX_DELAY>));
     CheckIndependent<DelayEffect>("delay");
     CheckKeptOnSelection<DelayEffect>("delay");
+    CheckClearedAfterLeaving<DelayEffect>("delay");
 }
 
 void TestModDelay() {
+    CheckClearedAfterLeaving<ModDelayEffect>("mod delay");
     CheckIndependent<ModDelayEffect>("mod delay");
     CheckKeptOnSelection<ModDelayEffect>("mod delay");
 }
@@ -210,6 +306,7 @@ void TestModDelay() {
 
 int main() {
     TestPool();
+    TestRetainedAudio();
     TestReverb();
     TestTwelveString();
     TestSlapback();

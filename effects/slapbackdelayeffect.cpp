@@ -40,6 +40,8 @@ void SlapbackDelayEffect::Init(float sampleRate) {
     if (lines_) {
         lines_->left.Init();
         lines_->right.Init();
+        AddDelayLine(retained_, lines_->left);
+        AddDelayLine(retained_, lines_->right);
     } else {
         logging::Error("Slapback: all %u delay pairs are in use; this one passes audio through",
                        static_cast<unsigned>(kSlapbackInstances));

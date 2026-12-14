@@ -20,7 +20,7 @@ A sound saved from the pedal stores every parameter of its chain except internal
 
 Footswitch 1 steps to the next sound and footswitch 2 to the previous one, both wrapping. `SelectSound()`:
 
-- If the sound's chain differs from the current one, switches to it as effect switching always has (`OnSelected()`, audio passing through dry from the start of the switch until the values are applied).
+- If the sound's chain differs from the current one, switches to it as effect switching always has (`OnSelected()`, audio passing through dry from the start of the switch until the values are applied). The chain left has its delay lines and reverb cleared from the foreground, so coming back to it later plays none of what it held ([leaving an effect](audio-and-effects.md#leaving-an-effect)).
 - Sets every parameter to its default, then the sound's values (`ApplySound()`), and runs `Update()`. On the same chain the chain keeps playing, so delay and reverb tails carry over; the values are applied and `Update()` runs through `UpdateCurrentEffect()`, with audio held off.
 - Carries the tempo over: unless the sound has the use-tempo flag (`kSoundUseTempo`), the tempo playing before is applied with `SetTempo()`, as tap tempo does, reaching a chain's tempo control or its children's. The tempo is noted on leaving a sound with a tempo parameter and on each tap, so it survives passing through sounds with no tempo. Before any is known, a sound plays its own.
 - Re-arms knob pickup and clears the parameter selection.

@@ -42,6 +42,26 @@ struct TwelveStringChorusLines {
 static TwelveStringChorusLines DSY_SDRAM_BSS g_chorusStorage[kPitchShifterInstances];
 static InstancePool<TwelveStringChorusLines, kPitchShifterInstances> g_chorusPool(g_chorusStorage);
 
+namespace {
+
+// A PitchShifter's two delay lines, its first members (dependencies/DaisySP/
+// Source/Effects/pitchshifter.h: ShiftDelay d_[2], then the LFO and gains).
+// They are private, so the layout is assumed from the header and its size
+// checked; the rest of the shifter is left as it is.
+constexpr size_t kShiftDelaySize = 16384;
+using ShiftDelay = daisysp::DelayLine<float, kShiftDelaySize>;
+static_assert(sizeof(daisysp::PitchShifter) > 2 * sizeof(ShiftDelay)
+                  && sizeof(daisysp::PitchShifter) < 2 * sizeof(ShiftDelay) + 256,
+              "PitchShifter layout changed: update AddPitchShifterLines()");
+
+void AddPitchShifterLines(RetainedAudio& retained, daisysp::PitchShifter& shifter) {
+    ShiftDelay* lines = reinterpret_cast<ShiftDelay*>(&shifter);
+    AddDelayLine(retained, lines[0]);
+    AddDelayLine(retained, lines[1]);
+}
+
+} // namespace
+
 TwelveStringEffect::~TwelveStringEffect() {
     if (pitchShifter_) g_pitchShifterPool.Release(pitchShifter_);
     if (chorusBufferL_) g_chorusPool.Release(reinterpret_cast<TwelveStringChorusLines*>(chorusBufferL_));
@@ -60,6 +80,7 @@ void TwelveStringEffect::Init(float sampleRate) {
         pitchShifter_->SetDelSize(4800); // ~100ms at 48kHz, down from default 341ms
         pitchShifter_->SetTransposition(12.0f);
         pitchShifter_->SetFun(0.0f);
+        AddPitchShifterLines(retained_, *pitchShifter_);
     } else {
         logging::Error("12 String: all %u pitch shifters are in use; this one passes audio through",
                        static_cast<unsigned>(kPitchShifterInstances));
@@ -69,6 +90,7 @@ void TwelveStringEffect::Init(float sampleRate) {
     if (TwelveStringChorusLines* lines = g_chorusPool.Claim()) {
         chorusBufferL_ = lines->left;
         chorusBufferR_ = lines->right;
+        retained_.Add(lines, sizeof(TwelveStringChorusLines));
     } else {
         logging::Error("12 String: all %u chorus buffers are in use; this one passes audio through",
                        static_cast<unsigned>(kPitchShifterInstances));

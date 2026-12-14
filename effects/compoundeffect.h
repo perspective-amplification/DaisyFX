@@ -26,6 +26,9 @@ public:
     bool HasTempoMode() const override;
     void OnSelected() override;
     void OnDeselected() override;
+    void MarkAudioStale() override;
+    size_t StaleAudioBytes() const override;
+    size_t ClearStaleAudio(size_t budget) override;
     bool UsesExpressionPedal() const override;
     size_t GetChildCount() const override;
     Effect* GetChild(size_t index) const override;

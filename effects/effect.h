@@ -68,6 +68,20 @@ public:
     virtual void OnSelected();
     virtual void OnDeselected();
 
+    // Retained audio (retainedaudio.h): the delay lines and reverb tanks an
+    // effect keeps between selections. Perspective marks a left effect's
+    // retained audio stale, clears it from the foreground a piece at a time
+    // while the effect is not current, and clears the rest when it is selected
+    // again, so a left effect never plays out what it held. Sounds on the same
+    // chain keep their tails: the chain is not left. Compounds pass these to
+    // their children. None of them may run while the audio callback is
+    // processing the effect.
+    virtual void MarkAudioStale();
+    // Bytes still to clear; 0 when nothing is stale
+    virtual size_t StaleAudioBytes() const;
+    // Clears up to budget bytes; returns the bytes cleared
+    virtual size_t ClearStaleAudio(size_t budget);
+
     // Get effect name
     const char* GetName() const;
 

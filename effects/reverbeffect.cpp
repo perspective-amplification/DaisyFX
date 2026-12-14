@@ -21,6 +21,39 @@ static constexpr size_t kReverbInstances = 4;
 static daisysp::ReverbSc DSY_SDRAM_BSS g_reverbStorage[kReverbInstances];
 static InstancePool<daisysp::ReverbSc, kReverbInstances> g_reverbPool(g_reverbStorage);
 
+// A ReverbSc's members are private: its layout is mirrored here
+// (dependencies/DaisySP/DaisySP-LGPL/Source/Effects/reverbsc.h) and checked
+// against its size, to reach the tank (aux_, which the eight delay lines
+// share) and each line's filter state. Nothing else is touched.
+struct ReverbScMirror {
+    float feedback, lpfreq;
+    float iSampleRate, iPitchMod, iSkipInit;
+    float sampleRate;
+    float dampFact;
+    float prvLpfreq;
+    int   initDone;
+    daisysp::ReverbScDl delayLines[8];
+    float aux[DSY_REVERBSC_MAX_SIZE];
+};
+static_assert(sizeof(daisysp::ReverbSc) == sizeof(ReverbScMirror),
+              "ReverbSc layout changed: update reverbeffect.cpp");
+constexpr size_t kReverbTankBytes = sizeof(float) * DSY_REVERBSC_MAX_SIZE;
+
+static float* ReverbTank(daisysp::ReverbSc& reverb) {
+    return reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(&reverb) + offsetof(ReverbScMirror, aux));
+}
+
+struct ReverbLineSpan {
+    daisysp::ReverbScDl* lines;
+    daisysp::ReverbScDl* begin() const { return lines; }
+    daisysp::ReverbScDl* end() const { return lines + 8; }
+};
+
+static ReverbLineSpan ReverbLines(daisysp::ReverbSc& reverb) {
+    return {reinterpret_cast<daisysp::ReverbScDl*>(reinterpret_cast<uint8_t*>(&reverb)
+                                                    + offsetof(ReverbScMirror, delayLines))};
+}
+
 static float Clamp01(float value) {
     return std::max(0.0f, std::min(1.0f, value));
 }
@@ -45,6 +78,7 @@ void ReverbEffect::Init(float sampleRate) {
     reverb_ = g_reverbPool.Claim();
     if (reverb_) {
         reverb_->Init(sampleRate_);
+        retained_.Add(ReverbTank(*reverb_), kReverbTankBytes);
     } else {
         logging::Error("Reverb: all %u reverbs are in use; this one passes audio through",
                        static_cast<unsigned>(kReverbInstances));
@@ -63,6 +97,15 @@ void ReverbEffect::Init(float sampleRate) {
     AddParameter(2, new ValueParameter("Cutoff Hz", 200.0f, 12000.0f, 2800.0f));
 
     Update();
+}
+
+void ReverbEffect::MarkAudioStale() {
+    // Each line's one-sample filter state is signal too: cleared now, as the
+    // effect is not running
+    if (reverb_) {
+        for (daisysp::ReverbScDl& line : ReverbLines(*reverb_)) line.filter_state = 0.0f;
+    }
+    retained_.MarkStale();
 }
 
 void ReverbEffect::OnSelected() {

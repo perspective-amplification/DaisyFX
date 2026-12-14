@@ -21,6 +21,7 @@
 //   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -467,6 +468,96 @@ void TestRecords() {
     }
 }
 
+// Leaving a chain with its delays and reverb ringing, as Perspective does
+// (perspective.cpp): OnDeselected() and MarkAudioStale(), then 16 KB a pass
+// from the foreground; selecting it again clears whatever is left first.
+// Either way it plays nothing it held. Staying on the chain, as a sound
+// change on the same chain does, keeps the tail.
+constexpr size_t kPassBytes = 16 * 1024;  // Perspective::kStaleAudioBytesPerPass
+
+std::vector<float> RunStereo(Effect* e, const std::vector<float>& in) {
+    std::vector<float> outL(in.size(), 0.0f), outR(in.size(), 0.0f);
+    for (size_t pos = 0; pos + kBlock <= in.size(); pos += kBlock) {
+        e->SetKeyInput(in.data() + pos, kBlock);
+        e->ProcessStereo(in.data() + pos, in.data() + pos, outL.data() + pos, outR.data() + pos, kBlock);
+    }
+    for (size_t i = 0; i < outL.size(); ++i) outL[i] = std::fmax(std::fabs(outL[i]), std::fabs(outR[i]));
+    return outL;
+}
+
+void TestLeavingClears() {
+    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman"};
+    const std::vector<float> in = TestSignal(48000, 4);
+    const std::vector<float> silence(48000, 0.0f);
+    for (const char* key : keys) {
+        for (int mode = 0; mode < 3; ++mode) {  // Stay, cleared in passes, selected again mid-clear
+            ChainEffect* chain = MakeChain(key);
+            if (!chain) continue;
+            chain->Init(kSampleRate);
+            chain->OnSelected();
+            chain->Update();
+            RunStereo(chain, in);
+            size_t total = 0, passes = 0, inSwitch = 0;
+            std::vector<Effect*> kept;  // The effects that kept audio
+            if (mode > 0) {
+                chain->OnDeselected();
+                chain->MarkAudioStale();
+                total = chain->StaleAudioBytes();
+                std::vector<Effect*> stack{chain};
+                while (!stack.empty()) {
+                    Effect* e = stack.back();
+                    stack.pop_back();
+                    if (e->GetChildCount() == 0 && e->StaleAudioBytes() > 0) kept.push_back(e);
+                    for (size_t c = 0; c < e->GetChildCount(); ++c) stack.push_back(e->GetChild(c));
+                }
+                size_t limit = mode == 1 ? SIZE_MAX : 1;
+                while (chain->StaleAudioBytes() > 0 && passes < limit && passes < 100000) {
+                    chain->ClearStaleAudio(kPassBytes);
+                    ++passes;
+                }
+                inSwitch = chain->ClearStaleAudio(SIZE_MAX);
+                chain->OnSelected();
+                chain->Update();
+            } else {
+                CHECK(chain->StaleAudioBytes() == 0 && chain->ClearStaleAudio(SIZE_MAX) == 0);
+            }
+            // Each effect that kept audio plays exact silence, before anything
+            // else reaches it
+            for (Effect* leaf : kept) {
+                float stale = Peak(RunStereo(leaf, std::vector<float>(48000, 0.0f)));
+                if (stale != 0.0f) std::printf("  %s: %s plays %g\n", key, leaf->GetTypeKey(), stale);
+                CHECK(stale == 0.0f);
+            }
+            const std::vector<float> after = RunStereo(chain, silence);
+            const float tail = Peak(after);
+            if (mode == 0) {
+                std::printf("  %s: stays, tail %.3g\n", key, tail);
+                // Sandman has no delay or reverb: nothing to keep
+                if (std::strcmp(key, "sandman") != 0) CHECK(tail > 0.01f);
+            } else {
+                std::printf("  %s: %s, %zu KB, %zu passes, %zu KB in the switch, then %.3g\n", key,
+                            mode == 1 ? "cleared" : "selected again mid-clear", total / 1024, passes,
+                            inSwitch / 1024, tail);
+                CHECK(chain->StaleAudioBytes() == 0);
+                if (mode == 1) CHECK(inSwitch == 0 && passes == (total + kPassBytes - 1) / kPassBytes);
+                if (mode == 2 && total > kPassBytes) CHECK(inSwitch == total - kPassBytes);
+                if (std::strcmp(key, "sandman") == 0) {
+                    CHECK(total == 0);  // Nothing kept, nothing cleared
+                } else {
+                    CHECK(total > 0 && !kept.empty());
+                    // What is left is filter state ringing out for a few
+                    // milliseconds (the auto-wah's in fly and mysterious, which
+                    // fly's delay then echoes), which clearing does not touch:
+                    // no more than that. Without it, silence (parallel_delay,
+                    // streets).
+                    CHECK(tail < 0.03f);
+                }
+            }
+            delete chain;
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -476,6 +567,7 @@ int main() {
     TestMysterious();
     TestParallelDelay();
     TestStreets();
+    TestLeavingClears();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

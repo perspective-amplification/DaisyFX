@@ -125,6 +125,7 @@ void Perspective::Exec() {
         }
         if (mode_ == PerspectiveMode::SETTINGS) settings_.ServiceCalibration(System::GetNow());
         ServiceSettingsWrite();
+        ServiceStaleAudio();
 
         // Control link: runs in every mode, including the tuner.
         builder_.LogCosts();
@@ -667,10 +668,15 @@ void Perspective::SwitchToEffect(size_t index) {
 
     Effect* nextEffect = effects_[index];
 
-    if (currentEffect_) {
-        currentEffect_->OnDeselected();
+    if (currentEffect_ == nextEffect) {
+        currentEffect_->OnDeselected();  // Not left: it keeps what it holds
+    } else if (currentEffect_) {
+        LeaveEffect(currentEffect_);
     }
 
+    // Anything it still held from when it was last left, cleared now while
+    // the audio passes through dry
+    ClearStaleAudioNow(nextEffect);
     nextEffect->OnSelected();
     
     // Propagate global metronome state to new effect (propagates through compound effect hierarchy)
@@ -682,6 +688,35 @@ void Perspective::SwitchToEffect(size_t index) {
 
     currentEffectIndex_ = index;
     currentEffect_ = nextEffect;
+}
+
+void Perspective::LeaveEffect(Effect* effect) {
+    effect->OnDeselected();
+    effect->MarkAudioStale();
+    staleAudioPending_ = true;
+}
+
+void Perspective::ClearStaleAudioNow(Effect* effect) {
+    size_t cleared = effect->ClearStaleAudio(SIZE_MAX);
+    if (cleared > 0) {
+        logging::Debug("Timing: %s selected again before it was cleared: %lu KB cleared in the switch",
+                       effect->GetName(), static_cast<unsigned long>(cleared / 1024));
+    }
+}
+
+void Perspective::ServiceStaleAudio() {
+    if (!staleAudioPending_) return;
+    // Only effects that are not current: the audio callback processes the
+    // current one. A pass clears at most kStaleAudioBytesPerPass, so the
+    // controls and the link are not held up.
+    size_t budget = kStaleAudioBytesPerPass;
+    bool   pending = false;
+    for (Effect* effect : effects_) {
+        if (effect == currentEffect_) continue;
+        if (budget > 0) budget -= effect->ClearStaleAudio(budget);
+        if (effect->StaleAudioBytes() > 0) pending = true;
+    }
+    staleAudioPending_ = pending;
 }
 
 void Perspective::UpdateParameterDisplay(EffectParameter* param, size_t displayIndex) {
@@ -1052,7 +1087,7 @@ void Perspective::SelectSound(size_t index) {
     if (!SoundIsPlayable(sound, effects_)) {
         // No current effect: the audio passes through and the controls do nothing
         switchingEffect_ = true;
-        if (currentEffect_) currentEffect_->OnDeselected();
+        if (currentEffect_) LeaveEffect(currentEffect_);
         currentEffect_ = nullptr;
         switchingEffect_ = false;
         ResetParameterSelection();

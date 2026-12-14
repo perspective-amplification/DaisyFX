@@ -53,7 +53,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 
-Effects initialize before audio starts. Selection calls the previous effect's `OnDeselected()`, the next effect's `OnSelected()`, propagates metronome settings, calls `Update()` and publishes the current pointer/index. Knob pickup re-arms and parameter selection resets afterwards. Selection does not globally recreate effects or guarantee cleared DSP history; consult each implementation's lifecycle hooks.
+Effects initialize before audio starts. Selection calls the previous effect's `OnDeselected()` and marks its retained audio stale ([leaving an effect](#leaving-an-effect)), clears whatever of the next effect's is still stale, calls its `OnSelected()`, propagates metronome settings, calls `Update()` and publishes the current pointer/index. Knob pickup re-arms and parameter selection resets afterwards. Selection does not recreate effects or reset their filter and envelope state; consult each implementation's lifecycle hooks.
 
 Each effect class passes its type key and display name to the `Effect` constructor, and gives every parameter a stable ID in `AddParameter(id, param)`, unique within that effect. A compound effect and each of its children have their own ID spaces. `Effect::GetChildCount()`, `GetChild()` and `GetRoutingMode()` expose a compound's structure without a cast; the control protocol's effect description uses them.
 
@@ -69,7 +69,7 @@ Children added before compound initialization are initialized by `CompoundEffect
 
 ## Memory and deadlines
 
-Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never clears or sets up a buffer: `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter` and chorus buffers), slapback, mod delay, chorus and flanger (left/right delay lines) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
+Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never sets up a buffer, and clears one only if it is selected again before the foreground has finished clearing it ([leaving an effect](#leaving-an-effect)): `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter` and chorus buffers), slapback, mod delay, chorus and flanger (left/right delay lines) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
 
 | Pool | Instances | Each | Total |
 | --- | --- | --- | --- |
@@ -84,7 +84,16 @@ Large buffers live in static SDRAM pools. Each instance claims its own during `I
 
 The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 31.5 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
 
-Because nothing is cleared on selection, an effect selected again resumes from what its buffers held when it was left: the rest of a delay's repeats or a reverb's tail. Delays always behaved this way; the reverb and 12-string did not before December 2026, when they were cleared on each selection.
+### Leaving an effect
+
+Only the current effect runs, so an effect that is left keeps in its buffers what it was playing, and would play it out when selected again, however long ago that was. Until December 2026 it did: switching back to a delay sound could replay a burst of old guitar (heard on stereo with v1.0.0, 2026-12-14). Now an effect's retained audio is cleared once it is left (`effects/retainedaudio.h`):
+
+- **Leaving.** When `SwitchToEffect()` or an invalid sound leaves an effect, `Perspective::LeaveEffect()` calls `OnDeselected()` and then `MarkAudioStale()`, which compounds pass to their children. Each delay, mod delay, slapback, reverb, 12-string, chorus and flanger lists the sample arrays it keeps (`RetainedAudio`): the delay lines' samples, the reverb's tank, the pitch shifter's two lines and the chorus buffers, never the DSP objects' other members. The reverb's eight one-sample filter states and the chorus's and flanger's feedback state are zeroed at once.
+- **Clearing.** Each pass of `Exec()` clears up to 16 KB (`kStaleAudioBytesPerPass`) of the effects that are not current (`ServiceStaleAudio()`), so the controls and the link are not held up. A left delay is 768 KB, 47 passes; streets, the largest factory chain, 1.9 MB.
+- **Selecting again first.** If an effect is selected again before it is cleared, `SwitchToEffect()` clears the rest before `OnSelected()`, while the audio is passing through dry, which lengthens that switch's dry gap; a Debug log, `Timing: <effect> selected again before it was cleared: N KB cleared in the switch`, says how much, and the `sound switch … dry` line how long the switch took. Neither the time for a pass nor that dry gap has been measured.
+- **Staying.** A sound on the same chain does not leave it, so delay and reverb tails carry over as before ([sounds](sounds.md#switching)). Startup's cost measurement (`EffectBuilder`) selects and deselects each effect without marking it stale: its buffers hold only the silence it was timed with.
+
+What clearing does not touch is the other state of an effect left: filter and envelope state (the auto-wah's filters, the drive's and tone stack's), which ring out for a few milliseconds when it is selected again, as before. The host tests (`effecttests`, `factorychaintests`) check that each effect with retained audio plays exact silence after it is cleared, in passes or in the switch, and that a factory chain's remaining output is that ringing (about 0.02 at most, in mysterious, from the auto-wah) against tails of 0.04 to 1.5 when it is not left. Spillover or a crossfade between chains is a separate question ([roadmap](../../roadmap.md)).
 
 ### Measuring what each effect costs
 

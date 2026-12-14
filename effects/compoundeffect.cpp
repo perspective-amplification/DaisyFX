@@ -292,6 +292,29 @@ void CompoundEffect::OnDeselected() {
     }
 }
 
+void CompoundEffect::MarkAudioStale() {
+    for (Effect* effect : effects_) {
+        if (effect) effect->MarkAudioStale();
+    }
+}
+
+size_t CompoundEffect::StaleAudioBytes() const {
+    size_t bytes = 0;
+    for (const Effect* effect : effects_) {
+        if (effect) bytes += effect->StaleAudioBytes();
+    }
+    return bytes;
+}
+
+size_t CompoundEffect::ClearStaleAudio(size_t budget) {
+    size_t cleared = 0;
+    for (Effect* effect : effects_) {
+        if (cleared >= budget) break;
+        if (effect) cleared += effect->ClearStaleAudio(budget - cleared);
+    }
+    return cleared;
+}
+
 void CompoundEffect::AddEffect(Effect* effect) {
     if (effect) {
         effects_.push_back(effect);
