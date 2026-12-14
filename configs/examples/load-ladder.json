@@ -1,6 +1,6 @@
 {
   "name": "Load ladder",
-  "note": "For DaisyFX's measurement check, step 3: chains of primitive effects whose silent timings add up to about 55%, 66%, 73% and 77% of a block on the stereo build, one sound each, to compare the pedal's measured figure at start-up with the callback's longest run in play. No chain is meant to reach the 85% refusal: if one did, the pedal would not use the configuration at all (it keeps the one stored before), so a chain over it belongs in a configuration of its own. On stereo (2026-12-14) the pedal measured load_73 at 75% and 76%, and an earlier top chain of 81% (motor_wah, autowah_v2, autowah, twelve_string, wah) at 83% on v1.0.0 and then 85% on a later boot with a test build, which made it refuse the configuration; a fifth chain of 89% did the same. So the top chain is kept a few percent further from the limit. Uploading it replaces the configuration and the sounds: back both up first. Compile with python tools/chains/chainc.py --config configs/examples/load-ladder.json --out configs/examples/load-ladder.bin, or upload the JSON from DaisyControl.",
+  "note": "For DaisyFX's measurement check, step 3: chains of primitive effects whose silent timings add up to about 55%, 66%, 73% and 75% of a block on the stereo build, one sound each, to compare the pedal's measured figure at start-up with the callback's longest run in play. No chain is meant to reach the 85% refusal: if one did, the pedal would not use the configuration at all (it keeps the one stored before), so a chain over it belongs in a configuration of its own. On stereo (2026-12-14) the pedal measured load_73 at 75% and 76%, and an earlier top chain of 81% (motor_wah, autowah_v2, autowah, twelve_string, wah) at 83% on v1.0.0 and then 85% on a later boot with a test build, which made it refuse the configuration; a fifth chain of 89% did the same. So the top chain was kept a few percent further from the limit, as load_77 (load_73 with a delay and a wah); with the protocol version 18 build (v1.0.0-13) it measured 84% on two startups, and load_73 78%, about 2% above the earlier test build, so it was replaced by load_75 (load_73 with a tremolo). Uploading it replaces the configuration and the sounds: back both up first. Compile with python tools/chains/chainc.py --config configs/examples/load-ladder.json --out configs/examples/load-ladder.bin, or upload the JSON from DaisyControl.",
   "chains": [
     {
       "chain": {
@@ -140,10 +140,10 @@
     },
     {
       "chain": {
-        "key": "load_77",
-        "name": "Load 77",
+        "key": "load_75",
+        "name": "Load 75",
         "schema": 1,
-        "note": "Measurement check step 3: motor_wah 28% + autowah_v2 26% + autowah 14% + chorus 5% + delay 3% + wah 1% in series, from the stereo build's silent timings. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "note": "Measurement check step 3: motor_wah 28% + autowah_v2 26% + autowah 14% + chorus 5% + tremolo 2% in series, from the stereo build's silent timings. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
         "tree": {
           "series": [
             {
@@ -163,12 +163,8 @@
               "as": "chorus"
             },
             {
-              "effect": "delay",
-              "as": "delay"
-            },
-            {
-              "effect": "wah",
-              "as": "wah"
+              "effect": "tremolo",
+              "as": "tremolo"
             }
           ]
         },
@@ -206,7 +202,7 @@
       "chain": "load_73"
     },
     {
-      "chain": "load_77"
+      "chain": "load_75"
     }
   ]
 }
