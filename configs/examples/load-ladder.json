@@ -1,0 +1,208 @@
+{
+  "name": "Load ladder",
+  "note": "For DaisyFX's measurement check, step 3: chains of primitive effects whose silent timings add up to about 55%, 66%, 73% and 81% of a block on the stereo build, one sound each, to compare the pedal's measured figure at start-up with the callback's longest run in play. No chain is meant to reach the 85% refusal: if one did, the pedal would not use the configuration at all (it keeps the one stored before), so a chain over it belongs in a configuration of its own. On stereo with v1.0.0 (2026-12-14) the pedal measured load_73 at 75% and load_81 at 83%, and a fifth chain of 89% made it refuse the configuration. Uploading it replaces the configuration and the sounds: back both up first. Compile with python tools/chains/chainc.py --config configs/examples/load-ladder.json --out configs/examples/load-ladder.bin, or upload the JSON from DaisyControl.",
+  "chains": [
+    {
+      "chain": {
+        "key": "load_55",
+        "name": "Load 55",
+        "schema": 1,
+        "note": "Measurement check step 3: motor_wah 28% + autowah_v2 26% + wah 1% in series, from the stereo build's silent timings. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "effect": "motor_wah",
+              "as": "motor_wah"
+            },
+            {
+              "effect": "autowah_v2",
+              "as": "autowah_v2"
+            },
+            {
+              "effect": "wah",
+              "as": "wah"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "load_66",
+        "name": "Load 66",
+        "schema": 1,
+        "note": "Measurement check step 3: motor_wah 28% + autowah_v2 26% + twelve_string 12% in series, from the stereo build's silent timings. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "effect": "motor_wah",
+              "as": "motor_wah"
+            },
+            {
+              "effect": "autowah_v2",
+              "as": "autowah_v2"
+            },
+            {
+              "effect": "twelve_string",
+              "as": "twelve_string"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "load_73",
+        "name": "Load 73",
+        "schema": 1,
+        "note": "Measurement check step 3: motor_wah 28% + autowah_v2 26% + autowah 14% + chorus 5% in series, from the stereo build's silent timings. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "effect": "motor_wah",
+              "as": "motor_wah"
+            },
+            {
+              "effect": "autowah_v2",
+              "as": "autowah_v2"
+            },
+            {
+              "effect": "autowah",
+              "as": "autowah"
+            },
+            {
+              "effect": "chorus",
+              "as": "chorus"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "load_81",
+        "name": "Load 81",
+        "schema": 1,
+        "note": "Measurement check step 3: motor_wah 28% + autowah_v2 26% + autowah 14% + twelve_string 12% + wah 1% in series, from the stereo build's silent timings. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "effect": "motor_wah",
+              "as": "motor_wah"
+            },
+            {
+              "effect": "autowah_v2",
+              "as": "autowah_v2"
+            },
+            {
+              "effect": "autowah",
+              "as": "autowah"
+            },
+            {
+              "effect": "twelve_string",
+              "as": "twelve_string"
+            },
+            {
+              "effect": "wah",
+              "as": "wah"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "sounds": [
+    {
+      "chain": "load_55"
+    },
+    {
+      "chain": "load_66"
+    },
+    {
+      "chain": "load_73"
+    },
+    {
+      "chain": "load_81"
+    }
+  ]
+}
