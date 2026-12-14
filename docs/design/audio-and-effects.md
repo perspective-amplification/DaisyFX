@@ -92,7 +92,7 @@ As the effect list is built, `PopulateEffects()` records the heap and external R
 
 Logs written before the app connects are lost, so the results wait: when the log level is Debug, the pedal logs a `Cost:` summary of the heap (in use, free of the 256 KB in RAM_D2, and what the effects took) and one line per effect, then again each time Debug is set. Nothing stops the heap growing past the end of RAM_D2, so `PopulateEffects()` builds no more effects, and logs an error, once less than 32 KB of heap is free (`kHeapReserveBytes`).
 
-Measured on stereo hardware (December 2026), with today's effect list: 84 KB of heap in use, 171 KB free; the effects take 54 KB of it and 7.8 MB of external RAM. Before the chorus, flanger and 12-string buffers moved to external RAM, 244 KB was in use and 11 KB free. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
+Measured on stereo hardware (December 2026), with today's effect list (the amp build is still to be measured, with the [measurement check](../measurement-check.md)): 84 KB of heap in use, 171 KB free; the effects take 54 KB of it and 7.8 MB of external RAM. Before the chorus, flanger and 12-string buffers moved to external RAM, 244 KB was in use and 11 KB free. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
 
 | Effect | Heap | External RAM | Time |
 | --- | --- | --- | --- |

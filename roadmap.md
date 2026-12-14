@@ -155,7 +155,7 @@ A pedal holds one configuration: its chains, and an ordered list of sounds. A so
 
 ##### Capacity limits
 
-Every effect of every chain is built at startup, so the heap and external RAM must hold the whole configuration at once; CPU is per chain, since only the selected chain runs. The pedal reports a cost table and its limits; the app totals them and warns before upload. The firmware checks again when building.
+Every effect of every chain is built at startup, so the heap and external RAM must hold the whole configuration at once; CPU is per chain, since only the selected chain runs. The pedal reports a cost table and its limits; the app totals them and warns before upload. The firmware checks again when building. The open items below are measured on both builds by the owner with the [measurement check](docs/measurement-check.md) (written 2026-12-14).
 
 - [x] Maximum instances per effect type, reported to the app (`GET_COSTS`). Today each instance has its own buffers: up to 32 delays, 4 reverbs, 4 12-strings, 4 slapbacks and 2 mod delays.
 - [ ] External RAM and heap bytes per instance, tracked separately. Check heap headroom (the linker script suggests 256 KB; each chorus holds about 64 KB). Logged as `Cost:` lines at Debug, and measured on stereo hardware ([audio and effects](docs/design/audio-and-effects.md)): the heap is nearly full, 244 of 256 KB, with 66 KB in the chorus, 33 KB in the 12-string and 17 KB in the flanger. Their buffers have moved to external RAM, freeing 160 KB (171 KB now free), and no more effects are built once less than 32 KB of heap is free.
