@@ -32,7 +32,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 1 | `ModDelayEffect` | `mod_delay` |
 | 2 | `SlapbackDelayEffect` | `slapback` |
 | 3 | `ReverbEffect` | `reverb` |
-| 4 | `ChainEffect` (factory chain `chains/parallel_delay.json`) | `parallel_delay` |
+| 4 | `ChainEffect` (standard chain `chains/parallel_delay.json`) | `parallel_delay` |
 | 5 | `ChorusEffect` | `chorus` |
 | 6 | `FlangerEffect` | `flanger` |
 | 7 | `PhaserEffect` | `phaser` |
@@ -46,10 +46,10 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 15 | `CompressorEffect` | `compressor` |
 | 16 | `NoiseGateEffect` | `noise_gate` |
 | 17 | `ToneStackEffect` | `tone_stack` |
-| 18 | `ChainEffect` (factory chain `chains/streets.json`) | `streets` |
-| 19 | `ChainEffect` (factory chain `chains/fly.json`) | `fly` |
-| 20 | `ChainEffect` (factory chain `chains/mysterious.json`) | `mysterious` |
-| 21 | `ChainEffect` (factory chain `chains/sandman.json`) | `sandman` |
+| 18 | `ChainEffect` (standard chain `chains/streets.json`) | `streets` |
+| 19 | `ChainEffect` (standard chain `chains/fly.json`) | `fly` |
+| 20 | `ChainEffect` (standard chain `chains/mysterious.json`) | `mysterious` |
+| 21 | `ChainEffect` (standard chain `chains/sandman.json`) | `sandman` |
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 
@@ -89,11 +89,11 @@ The delay pool holds a whole configuration's delays; the other counts are provis
 Only the current effect runs, so an effect that is left keeps in its buffers what it was playing, and would play it out when selected again, however long ago that was. Until December 2026 it did: switching back to a delay sound could replay a burst of old guitar (heard on stereo with v1.0.0, 2026-12-14). Now an effect's retained audio is cleared once it is left (`effects/retainedaudio.h`):
 
 - **Leaving.** When `SwitchToEffect()` or an invalid sound leaves an effect, `Perspective::LeaveEffect()` calls `OnDeselected()` and then `MarkAudioStale()`, which compounds pass to their children. Each delay, mod delay, slapback, reverb, 12-string, chorus and flanger lists the sample arrays it keeps (`RetainedAudio`): the delay lines' samples, the reverb's tank, the pitch shifter's two lines and the chorus buffers, never the DSP objects' other members. The reverb's eight one-sample filter states and the chorus's and flanger's feedback state are zeroed at once.
-- **Clearing.** Each pass of `Exec()` clears up to 16 KB (`kStaleAudioBytesPerPass`) of the effects that are not current (`ServiceStaleAudio()`), so the controls and the link are not held up. A left delay is 768 KB, 47 passes; streets, the largest factory chain, 1.9 MB.
+- **Clearing.** Each pass of `Exec()` clears up to 16 KB (`kStaleAudioBytesPerPass`) of the effects that are not current (`ServiceStaleAudio()`), so the controls and the link are not held up. A left delay is 768 KB, 47 passes; streets, the largest standard chain, 1.9 MB.
 - **Selecting again first.** If an effect is selected again before it is cleared, `SwitchToEffect()` clears the rest before `OnSelected()`, while the audio is passing through dry, which lengthens that switch's dry gap; a Debug log, `Timing: <effect> selected again before it was cleared: N KB cleared in the switch`, says how much, and the `sound switch … dry` line how long the switch took. Neither the time for a pass nor that dry gap has been measured.
 - **Staying.** A sound on the same chain does not leave it, so delay and reverb tails carry over as before ([sounds](sounds.md#switching)). Startup's cost measurement (`EffectBuilder`) selects and deselects each effect without marking it stale: its buffers hold only the silence it was timed with.
 
-What clearing does not touch is the other state of an effect left: filter and envelope state (the auto-wah's filters, the drive's and tone stack's), which ring out for a few milliseconds when it is selected again, as before. The host tests (`effecttests`, `factorychaintests`) check that each effect with retained audio plays exact silence after it is cleared, in passes or in the switch, and that a factory chain's remaining output is that ringing (about 0.02 at most, in mysterious, from the auto-wah) against tails of 0.04 to 1.5 when it is not left. Spillover or a crossfade between chains is a separate question ([roadmap](../../roadmap.md)).
+What clearing does not touch is the other state of an effect left: filter and envelope state (the auto-wah's filters, the drive's and tone stack's), which ring out for a few milliseconds when it is selected again, as before. The host tests (`effecttests`, `factorychaintests`) check that each effect with retained audio plays exact silence after it is cleared, in passes or in the switch, and that a standard chain's remaining output is that ringing (about 0.02 at most, in mysterious, from the auto-wah) against tails of 0.04 to 1.5 when it is not left. Spillover or a crossfade between chains is a separate question ([roadmap](../../roadmap.md)).
 
 ### Measuring what each effect costs
 

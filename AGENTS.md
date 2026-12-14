@@ -7,7 +7,7 @@ This repository contains the working C++ firmware for a flexible Daisy Seed guit
 - Read the relevant implementation before editing. Header comments include historical descriptions; executable code takes precedence.
 - Keep changes focused; do not refactor DSP algorithms or change sounds incidentally. Explain audible changes and compatibility consequences.
 - Do not edit the `dependencies/` submodules or generated `build-*` outputs for routine application work. Add new application `.cpp` files to the explicit `CPP_SOURCES` list in `Makefile`.
-- Factory chains (Sandman, Fly, Mysterious, Parallel Delay, Streets) are JSON in `chains/`, and the built-in configuration, which lists the effects the pedal builds, is `configs/default.json`. `effects/defaultconfiguration.h` is generated from them, with a copy of each factory chain it names: do not edit it; run `python tools/chains/chainc.py` after changing a chain or the configuration, and commit it. The firmware has no header of chains: it builds every chain from its configuration's record. A new effect is listed in `configs/default.json` and `CreatePrimitiveEffect()`. See [chains.md](docs/design/chains.md) and [configurations.md](docs/design/configurations.md).
+- The standard chains (Sandman, Fly, Mysterious, Parallel Delay, Streets) are JSON in `chains/`, one to a file, and the built-in configuration, which lists the effects the pedal builds, is `configs/default.json`, with every chain written out in full (no chain is named only by key). `effects/defaultconfiguration.h` is generated from it: do not edit it. After changing a standard chain, change its file and its copy in `configs/default.json` alike (`chainc.py` fails if they differ), run `python tools/chains/chainc.py`, and commit the header. The firmware has no header of chains: it builds every chain from its configuration's record. A new effect is listed in `configs/default.json` and `CreatePrimitiveEffect()`. See [chains.md](docs/design/chains.md) and [configurations.md](docs/design/configurations.md).
 - Use the existing `perspective` namespace, file naming and nearby formatting. C++20 is enabled; RTTI and exceptions are disabled. Do not introduce `dynamic_cast` or exceptions.
 - Keep design documents aligned with changes to routing, controls, effect lifecycle or persistence. Future ideas belong in `roadmap.md`; do not describe them as implemented.
 
@@ -51,7 +51,7 @@ For code changes, build both variants when shared code changes, and report exact
 | Events, knobs, switches, encoders | `ui/` |
 | Effect contracts, registration, composition | `effects/effect.*`, `effects/effectfactory.h`, `effects/primitivefactory.*`, `effects/compoundeffect.*` |
 | Configurations: record, built-in default, upload, limits | `core/config/`, `configs/default.json`, `pedal/effectbuilder.*`, `ConfigurationFits()` in `effects/primitivefactory.*`, `configlimits.h/.cpp` |
-| Chains: record, blocks, factory chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `chains/`, `tools/chains/chainc.py` |
+| Chains: record, blocks, standard chains | `core/chain/`, `effects/chaineffect.*`, `effects/blockeffect.*`, `chains/`, `tools/chains/chainc.py` |
 | Parameter semantics | `parameters/` |
 | Sounds: applying, checking, capturing | `sounds.h/.cpp` |
 | Sound list and sound menu | `pedal/soundlist.h/.cpp`, `Perspective::SelectSound()` |

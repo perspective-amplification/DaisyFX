@@ -1,6 +1,6 @@
 # Chain and configuration JSON
 
-Chains and configurations are written as JSON: the factory chains in `chains/`, the built-in configuration in `configs/default.json`, the examples in `configs/examples/`, and DaisyControl's files. `tools/chains/chainc.py` compiles them into the binary records the pedal reads: the [chain record](../protocol.md#chain-record) and the configuration record ([configurations](configurations.md#record)). This document is the reference for that compilation. Another tool, such as DaisyControl, that reads and writes this JSON must produce the same record bytes as `chainc.py` for the same file.
+Chains and configurations are written as JSON: the standard chains in `chains/`, one chain to a file, the built-in configuration in `configs/default.json`, the examples in `configs/examples/`, and DaisyControl's files. `tools/chains/chainc.py` compiles them into the binary records the pedal reads: the [chain record](../protocol.md#chain-record) and the configuration record ([configurations](configurations.md#record)). This document is the reference for that compilation. Another tool, such as DaisyControl, that reads and writes this JSON must produce the same record bytes as `chainc.py` for the same file.
 
 ```sh
 python tools/chains/chainc.py                                # writes effects/defaultconfiguration.h
@@ -170,10 +170,9 @@ Each entry has exactly one of these fields:
 | Entry | Record |
 | --- | --- |
 | `{"effect": key}` | kind u8 0, key. A single primitive effect, built without a chain around it |
-| `{"chain": key}` | kind u8 1, key, u16 length, the chain record of the factory chain `chains/<key>.json` |
 | `{"chain": {...}}` | kind u8 1, the chain's key, u16 length, its chain record. The chain is written out as in [A chain](#a-chain) |
 
-Keys are unique within a configuration. The order is the pedal's effect list order. DaisyControl's files write each chain out, so a file stands alone. `configs/default.json` refers to the factory chains by key.
+Keys are unique within a configuration. The order is the pedal's effect list order. Every chain is written out in full, so a configuration file stands alone: there are no chains the pedal or a tool knows by key. The standard chains in `chains/` are files of [a chain](#a-chain), to be added to any configuration like a chain of the user's own; `configs/default.json` has each written out, and `chainc.py` checks they match their files. (Until 2026-12-14 an entry could be `{"chain": key}`, naming a file in `chains/`; `chainc.py` now refuses it and says to write the chain out. No DaisyControl file used it.)
 
 ### Sounds
 
@@ -207,5 +206,5 @@ Neither `chainc.py` nor `PUT_CONFIGURATION` checks whether a value's parameter e
 | JSON fields, names and references within the file | yes | |
 | Record structure, counts, strings, tree, control ranges and references | yes | `chain::Decode()`, `config::Decode()` |
 | Effect keys exist; pool limits | | `ConfigurationFits()`, on upload and at startup |
-| Fixed values, mappings and starting values name real parameters; starting values in range | host tests for the factory chains | `ChainEffect` when built: an invalid chain passes audio through and shows the fault |
+| Fixed values, mappings and starting values name real parameters; starting values in range | host tests for the standard chains | `ChainEffect` when built: an invalid chain passes audio through and shows the fault |
 | Heap and CPU | | at startup ([configurations](configurations.md#startup)) |

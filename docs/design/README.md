@@ -8,7 +8,7 @@ Implementation baseline reviewed on 9 November 2026. These documents describe th
 | [Audio and effects](audio-and-effects.md) | Routing, lifecycle, composition and real-time constraints |
 | [Controls and parameters](controls-and-parameters.md) | Input processing, parameter model and modes |
 | [Storage](presets-and-storage.md) | Flash layout, the slot store, compatibility and failure modes |
-| [Effect chains](chains.md) | Phase 6: chains, factory chains and protocol version 5 (`GET_CHAIN`) |
+| [Effect chains](chains.md) | Phase 6: chains, the standard chains and protocol version 5 (`GET_CHAIN`) |
 | [Chain and configuration JSON](chain-json.md) | The JSON form of chains and configurations and the record bytes `chainc.py` writes from it |
 | [Configurations](configurations.md) | Phase 7: the configuration record, the built-in default, building the effect list from it, storing, uploading and downloading it (protocol version 7) and reporting limits and costs (protocol version 8) |
 | [Sounds](sounds.md) | Phase 7: the sound list the footswitches step through, its menu, storage and protocol version 6 |

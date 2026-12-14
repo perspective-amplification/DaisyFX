@@ -2,17 +2,22 @@
 # Copyright (c) 2026 Oliver Gardiner
 """Converts the built-in configuration configs/default.json into a
 configuration record (docs/design/configurations.md) in
-effects/defaultconfiguration.h, with the factory chains it names from
-chains/*.json converted into chain records (docs/design/chains.md) and
-copied into it. The firmware builds every chain from its configuration's
-record, so the chains have no header of their own.
+effects/defaultconfiguration.h. Every chain is written out in full in its
+configuration and converted into a chain record (docs/design/chains.md)
+inside it; the firmware builds every chain from its configuration's record,
+so the chains have no header of their own.
+
+The standard chains are also kept one to a file in chains/*.json, so they
+can be added to any configuration like a chain of the user's own. This
+script checks each, and checks that a chain of the built-in configuration
+with the same key as one of them is the same chain.
 
     python tools/chains/chainc.py          # write the header
     python tools/chains/chainc.py --check  # fail if the header is out of date
     python tools/chains/chainc.py --config my.json --out my.bin
         # compile another configuration into a record file, to upload with
-        # PUT_CONFIGURATION (tools/link-test); factory chains by key as in
-        # configs/default.json
+        # PUT_CONFIGURATION (tools/link-test), or upload the JSON itself
+        # from DaisyControl
 
 The record layout here must match core/chain/chain.cpp; the host tests
 (tests/host/chaintests.cpp) decode every record, encode it again and
@@ -388,9 +393,9 @@ def convert(path, chain=None):
     return key, bytes(w.b), schema
 
 
-def convert_config(path, factory):
-    """Returns the configuration record for path. factory maps a factory
-    chain's key to (record, schema)."""
+def convert_config(path, chain_records=None):
+    """Returns the configuration record for path. If chain_records is given,
+    each chain's (key, record) is appended to it."""
     cfg = load(path)
     check_keys(path, cfg, ("name", "chains", "sounds", "app", "note"), "configuration")
     # The app that wrote the file (docs/design/chain-json.md): for readers only
@@ -416,12 +421,12 @@ def convert_config(path, factory):
             key = text(path, entry["effect"], KEY_LEN, f"{where}.effect", key=True)
             record, schema = None, None
         elif isinstance(entry["chain"], str):
-            key = text(path, entry["chain"], KEY_LEN, f"{where}.chain", key=True)
-            if key not in factory:
-                fail(path, f"{where}: no factory chain {key} (chains/{key}.json)")
-            record, schema = factory[key]
+            fail(path, f"{where}: chain {entry['chain']} is named only by its key; write the chain out in full "
+                       f"(for a standard chain, the contents of chains/{entry['chain']}.json)")
         else:
             key, record, schema = convert(path, entry["chain"])
+            if chain_records is not None:
+                chain_records.append((key, record))
         if key in schemas:
             fail(path, f"{where}: a second chain with key {key}")
         schemas[key] = schema
@@ -505,15 +510,20 @@ def main():
         parser.error("--config and --out go together")
     try:
         records = [convert(p) for p in sorted(CHAINS.glob("*.json"))]
-        factory = {k: (d, s) for k, d, s in records}
         if args.config is not None:
-            record = convert_config(args.config, factory)
+            record = convert_config(args.config)
             if len(record) > 0xFFFF:
                 raise ChainError(f"{args.config}: {len(record)} bytes, more than a configuration holds (65535)")
             args.out.write_bytes(record)
             print(f"{args.out}: {len(record)} bytes")
             return 0
-        config = convert_config(CONFIG, factory)
+        built_in = []
+        config = convert_config(CONFIG, built_in)
+        standard = {k: d for k, d, _ in records}
+        for key, record in built_in:
+            if key in standard and standard[key] != record:
+                raise ChainError(f"{CONFIG}: chain {key} differs from chains/{key}.json; "
+                                 "the built-in configuration's standard chains must match their files")
     except ChainError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

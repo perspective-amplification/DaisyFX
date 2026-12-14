@@ -1,12 +1,80 @@
 {
   "name": "Default",
-  "note": "The built-in configuration, used when no valid one is stored: the single effects and the factory chains in the order the pedal has always listed them, each with one sound at its defaults. DaisyControl offers it as a starting point. A chain entry is an effect by type key, a factory chain by key (chains/<key>.json), or a chain written out in full, as DaisyControl's files have them.",
+  "note": "The built-in configuration, used when no valid one is stored: the single effects and the standard chains in the order the pedal has always listed them, each with one sound at its defaults. DaisyControl offers it as a starting point. A chain entry is an effect by type key or a chain written out in full, as in DaisyControl's files; the standard chains are also in chains/, one to a file, and chainc.py checks these copies match them.",
   "chains": [
     {"effect": "delay"},
     {"effect": "mod_delay"},
     {"effect": "slapback"},
     {"effect": "reverb"},
-    {"chain": "parallel_delay"},
+    {"chain": {
+      "key": "parallel_delay",
+      "name": "Parallel Delay",
+      "note": "Two delays in parallel, each wet only, summed with the dry signal. Each delay has its own mix, feedback, note, time and tempo mode. In time mode a delay's time is Time x its note; in tempo mode it follows Time as the beat, with the note applied by the delay.",
+      "tree": {"parallel": [
+        {"effect": "delay", "as": "d1"},
+        {"effect": "delay", "as": "d2"}
+      ]},
+      "fixed": [
+        {"node": "root", "id": 176, "value": 1, "note": "Delay 1 wet only"},
+        {"node": "root", "id": 177, "value": 1, "note": "Delay 2 wet only"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Mix", "min": 0, "max": 1, "default": 0.5, "scale": 100,
+         "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+         "map": [{"to": "d1", "id": 0, "note": "Mix"}]},
+        {"id": 1, "name": "K4 Feedback", "min": 0, "max": 0.95, "default": 0.5, "scale": 100,
+         "knob": {"index": 3, "curve": "lin"}, "macro": "feedback",
+         "map": [{"to": "d1", "id": 1, "note": "Feedback"}]},
+        {"id": 2, "name": "K5 Subdivision 1", "kind": "enum", "default": 3,
+         "options": [{"display": "_", "label": "1/16"}, {"display": "^", "label": "1/8"}, {"display": "^ `", "label": "1/8 dotted"}, {"display": "]", "label": "1/4"}, {"display": "] _", "label": "5/16"}, {"display": "] `", "label": "1/4 dotted"}, {"display": "] ` `", "label": "1/4 double-dotted"}, {"display": "\\", "label": "1/2"}],
+         "knob": {"index": 4, "curve": "lin"}, "macro": "subdivision",
+         "map": [{"to": "d1", "id": 2, "note": "Note"}]},
+        {"id": 3, "name": "Mix 2", "min": 0, "max": 1, "default": 0.5, "scale": 100,
+         "macro": "mix", "primary": false,
+         "map": [{"to": "d2", "id": 0, "note": "Mix"}]},
+        {"id": 4, "name": "Feedback 2", "min": 0, "max": 0.95, "default": 0.5, "scale": 100,
+         "macro": "feedback", "primary": false,
+         "map": [{"to": "d2", "id": 1, "note": "Feedback"}]},
+        {"id": 5, "name": "K6 Subdivision 2", "kind": "enum", "default": 3,
+         "options": [{"display": "_", "label": "1/16"}, {"display": "^", "label": "1/8"}, {"display": "^ `", "label": "1/8 dotted"}, {"display": "]", "label": "1/4"}, {"display": "] _", "label": "5/16"}, {"display": "] `", "label": "1/4 dotted"}, {"display": "] ` `", "label": "1/4 double-dotted"}, {"display": "\\", "label": "1/2"}],
+         "knob": {"index": 5, "curve": "lin"}, "macro": "subdivision", "primary": false,
+         "map": [{"to": "d2", "id": 2, "note": "Note"}]},
+        {"id": 6, "name": "Time 1", "kind": "time", "min": 250, "max": 2000, "default": 500,
+         "step": 1, "tempoName": "Tempo 1", "modeToggle": 8,
+         "map": [
+           {"to": "d1", "id": 3, "scale": 0.25, "when": {"control": 2, "option": 0}, "note": "Time mode: x 1/16"},
+           {"to": "d1", "id": 3, "scale": 0.5, "when": {"control": 2, "option": 1}, "note": "Time mode: x 1/8"},
+           {"to": "d1", "id": 3, "scale": 0.75, "when": {"control": 2, "option": 2}, "note": "Time mode: x 1/8 dotted"},
+           {"to": "d1", "id": 3, "scale": 1.0, "when": {"control": 2, "option": 3}, "note": "Time mode: x 1/4"},
+           {"to": "d1", "id": 3, "scale": 1.25, "when": {"control": 2, "option": 4}, "note": "Time mode: x 5/16"},
+           {"to": "d1", "id": 3, "scale": 1.5, "when": {"control": 2, "option": 5}, "note": "Time mode: x 1/4 dotted"},
+           {"to": "d1", "id": 3, "scale": 1.75, "when": {"control": 2, "option": 6}, "note": "Time mode: x 1/4 double-dotted"},
+           {"to": "d1", "id": 3, "scale": 2.0, "when": {"control": 2, "option": 7}, "note": "Time mode: x 1/2"},
+           {"to": "d1", "id": 3, "when": {"control": 8, "option": 1}, "note": "Tempo mode: the beat, unused by the delay; after the notes, so it wins"},
+           {"to": "d1", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
+         ]},
+        {"id": 7, "name": "Time 2", "kind": "time", "min": 250, "max": 2000, "default": 500,
+         "step": 1, "tempoName": "Tempo 2", "modeToggle": 9,
+         "map": [
+           {"to": "d2", "id": 3, "scale": 0.25, "when": {"control": 5, "option": 0}, "note": "Time mode: x 1/16"},
+           {"to": "d2", "id": 3, "scale": 0.5, "when": {"control": 5, "option": 1}, "note": "Time mode: x 1/8"},
+           {"to": "d2", "id": 3, "scale": 0.75, "when": {"control": 5, "option": 2}, "note": "Time mode: x 1/8 dotted"},
+           {"to": "d2", "id": 3, "scale": 1.0, "when": {"control": 5, "option": 3}, "note": "Time mode: x 1/4"},
+           {"to": "d2", "id": 3, "scale": 1.25, "when": {"control": 5, "option": 4}, "note": "Time mode: x 5/16"},
+           {"to": "d2", "id": 3, "scale": 1.5, "when": {"control": 5, "option": 5}, "note": "Time mode: x 1/4 dotted"},
+           {"to": "d2", "id": 3, "scale": 1.75, "when": {"control": 5, "option": 6}, "note": "Time mode: x 1/4 double-dotted"},
+           {"to": "d2", "id": 3, "scale": 2.0, "when": {"control": 5, "option": 7}, "note": "Time mode: x 1/2"},
+           {"to": "d2", "id": 3, "when": {"control": 9, "option": 1}, "note": "Tempo mode: the beat, unused by the delay; after the notes, so it wins"},
+           {"to": "d2", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
+         ]},
+        {"id": 8, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 0,
+         "row": "hidden",
+         "map": [{"to": "d1", "id": 4, "note": "Mode"}]},
+        {"id": 9, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 0,
+         "row": "hidden",
+         "map": [{"to": "d2", "id": 4, "note": "Mode"}]}
+      ]
+    }},
     {"effect": "chorus"},
     {"effect": "flanger"},
     {"effect": "phaser"},
@@ -20,10 +88,220 @@
     {"effect": "compressor"},
     {"effect": "noise_gate"},
     {"effect": "tone_stack"},
-    {"chain": "streets"},
-    {"chain": "fly"},
-    {"chain": "mysterious"},
-    {"chain": "sandman"}
+    {"chain": {
+      "key": "streets",
+      "name": "Streets",
+      "note": "Two delays in parallel, then a 50 ms slapback. Delay 1 is the main echo: in tempo mode the beat x K5's note (a dotted eighth by default), in time mode Time alone. Delay 2 is always a quarter note x Perc, slightly off the beat for the percussive flam, so it stays in step when the tempo changes. Tap tempo sets the Tempo control, which both delays follow.",
+      "tempo": 9,
+      "tree": {"series": [
+        {"parallel": [
+          {"effect": "delay", "as": "d1"},
+          {"effect": "delay", "as": "d2"}
+        ], "as": "split"},
+        {"effect": "slapback", "as": "slap"}
+      ]},
+      "fixed": [
+        {"node": "split", "id": 176, "value": 1, "note": "Delay 1 wet only"},
+        {"node": "split", "id": 177, "value": 1, "note": "Delay 2 wet only"},
+        {"node": "d2", "id": 2, "value": 3, "note": "Note: a quarter"},
+        {"node": "d2", "id": 4, "value": 1, "note": "Mode: tempo, always"},
+        {"node": "slap", "id": 1, "value": 0.25, "note": "Feedback"},
+        {"node": "slap", "id": 2, "value": 50, "note": "Time ms"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Mix", "min": 0, "max": 1, "default": 0.5, "row": 0, "scale": 100,
+         "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+         "map": [{"to": "d1", "id": 0, "note": "Mix"}]},
+        {"id": 1, "name": "K4 Feedback", "min": 0, "max": 0.95, "default": 0.5, "row": 1, "scale": 100,
+         "knob": {"index": 3, "curve": "lin"}, "macro": "feedback",
+         "map": [{"to": "d1", "id": 1, "note": "Feedback"}]},
+        {"id": 2, "name": "K5 Subdivision 1", "kind": "enum", "default": 2, "row": 2,
+         "options": [{"display": "_", "label": "1/16"}, {"display": "^", "label": "1/8"}, {"display": "^ `", "label": "1/8 dotted"}, {"display": "]", "label": "1/4"}, {"display": "] _", "label": "5/16"}, {"display": "] `", "label": "1/4 dotted"}, {"display": "] ` `", "label": "1/4 double-dotted"}, {"display": "\\", "label": "1/2"}],
+         "knob": {"index": 4, "curve": "lin"}, "macro": "subdivision",
+         "map": [{"to": "d1", "id": 2, "note": "Note, in tempo mode"}]},
+        {"id": 3, "name": "Mix 2", "min": 0, "max": 1, "default": 0.35, "row": 4, "scale": 100,
+         "macro": "mix", "primary": false,
+         "map": [{"to": "d2", "id": 0, "note": "Mix"}]},
+        {"id": 4, "name": "Feedback 2", "min": 0, "max": 0.95, "default": 0.5, "row": 5, "scale": 100,
+         "macro": "feedback", "primary": false,
+         "map": [{"to": "d2", "id": 1, "note": "Feedback"}]},
+        {"id": 5, "name": "K6 Slap Mix", "min": 0, "max": 0.75, "default": 0.5, "row": 6, "scale": 100,
+         "knob": {"index": 5, "curve": "lin"}, "macro": "mix", "primary": false,
+         "map": [{"to": "slap", "id": 0, "note": "Mix"}]},
+        {"id": 6, "name": "Time", "kind": "time", "min": 250, "max": 2000, "default": 500, "row": 3,
+         "step": 1, "reversed": true,
+         "tempoName": "Tempo", "modeToggle": 8, "tempoLink": 9,
+         "note": "Delay 1's time in time mode; in tempo mode the row shows and edits Tempo",
+         "map": [{"to": "d1", "id": 3, "note": "Time ms"}]},
+        {"id": 7, "name": "Perc", "min": 0.5, "max": 2, "default": 1.06675, "row": 7,
+         "step": 0.01,
+         "note": "Delay 2 as a multiple of the beat: 510 ms at 125.5 BPM by default",
+         "map": [{"to": "d2", "id": 5, "note": "Ratio"}]},
+        {"id": 8, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 1,
+         "row": "hidden",
+         "map": [{"to": "d1", "id": 4, "note": "Mode"}]},
+        {"id": 9, "name": "Tempo BPM", "min": 30, "max": 300, "default": 125.5, "row": "hidden",
+         "note": "The chain's tempo: tap tempo writes it",
+         "map": [{"to": "d1", "id": 6, "note": "Tempo"}, {"to": "d2", "id": 6, "note": "Tempo"}]}
+      ]
+    }},
+    {"chain": {
+      "key": "fly",
+      "name": "Fly",
+      "note": "Autowah V2 into a tempo-synced 3/16 delay. Wah shaped for the Fly pulse, leaving gain staging to an external drive before the loop.",
+      "tree": {"series": [
+        {"effect": "autowah_v2", "as": "wah"},
+        {"effect": "delay", "as": "delay"}
+      ]},
+      "fixed": [
+        {"node": "wah", "id": 1, "value": 0.90, "note": "Resonance"},
+        {"node": "wah", "id": 3, "value": 0.07, "note": "Attack"},
+        {"node": "wah", "id": 4, "value": 0.05, "note": "Release"},
+        {"node": "wah", "id": 6, "value": 0.0, "note": "Voice"},
+        {"node": "wah", "id": 7, "value": 1.0, "note": "Down boost"},
+        {"node": "delay", "id": 2, "value": 2.0, "note": "Note: 3/16"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Wah Mix", "min": 0, "max": 1, "default": 0.88,
+         "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+         "map": [{"to": "wah", "id": 0, "note": "Mix"}]},
+        {"id": 1, "name": "Sweep Hz", "min": 250, "max": 1600, "default": 680,
+         "map": [{"to": "wah", "id": 2, "note": "Frequency, clamped to the wah's 400-2000 Hz"}]},
+        {"id": 2, "name": "Sens", "min": 300, "max": 2200, "default": 1200,
+         "map": [{"to": "wah", "id": 5, "note": "Sensitivity"}]},
+        {"id": 3, "name": "Echo Mix", "min": 0, "max": 0.8, "default": 0.58,
+         "macro": "mix", "primary": false,
+         "note": "Keeps repeats audible even near the bottom of the knob",
+         "map": [{"to": "delay", "id": 0, "scale": 0.52, "offset": 0.28, "note": "Mix"}]},
+        {"id": 4, "name": "Echo Fdbk", "min": 0, "max": 0.65, "default": 0.26,
+         "map": [{"to": "delay", "id": 1, "scale": 0.42, "offset": 0.16, "note": "Feedback"}]},
+        {"id": 5, "name": "Time", "kind": "time", "min": 10, "max": 2000, "default": 556,
+         "step": 1, "reversed": true,
+         "tempoName": "Tempo", "modeToggle": 6,
+         "note": "A beat in ms (556 ms is about 108 BPM), shown as BPM in tempo mode",
+         "map": [
+           {"to": "delay", "id": 3, "when": {"control": 6, "option": 1}, "note": "Time, unused by the delay in tempo mode"},
+           {"to": "delay", "id": 3, "scale": 0.75, "when": {"control": 6, "option": 0}, "note": "Time mode: 3/16 of the beat"},
+           {"to": "delay", "id": 6, "kind": "reciprocal", "scale": 60000, "note": "Tempo BPM"}
+         ]},
+        {"id": 6, "name": "Tempo Mode", "kind": "enum", "options": ["Time", "Tempo"], "default": 1,
+         "row": "hidden",
+         "map": [{"to": "delay", "id": 4, "note": "Mode"}]}
+      ]
+    }},
+    {"chain": {
+      "key": "mysterious",
+      "name": "Mysterious",
+      "note": "Compressor, twelve string, autowah V2, flanger, delay and reverb in series. Echo sets the delay's mix and the reverb's mix; Space sets the delay's feedback and the reverb's size and darkness.",
+      "tree": {"series": [
+        {"effect": "compressor", "as": "comp"},
+        {"effect": "twelve_string", "as": "twelve"},
+        {"effect": "autowah_v2", "as": "wah"},
+        {"effect": "flanger", "as": "flanger"},
+        {"effect": "delay", "as": "delay"},
+        {"effect": "reverb", "as": "reverb"}
+      ]},
+      "fixed": [
+        {"node": "comp", "id": 0, "value": -18.0, "note": "Threshold dB: light front-end compression"},
+        {"node": "comp", "id": 1, "value": 2.0, "note": "Ratio 2:1"},
+        {"node": "comp", "id": 2, "value": 5.0, "note": "Attack ms"},
+        {"node": "comp", "id": 3, "value": 80.0, "note": "Release ms"},
+        {"node": "comp", "id": 4, "value": 2.0, "note": "Makeup dB"},
+        {"node": "comp", "id": 5, "value": 1.0, "note": "Mix"},
+        {"node": "twelve", "id": 0, "value": 1.0, "note": "Octave"},
+        {"node": "twelve", "id": 1, "value": 0.4, "note": "Detune"},
+        {"node": "twelve", "id": 2, "value": 0.4, "note": "Rate Hz"},
+        {"node": "twelve", "id": 3, "value": 0.4, "note": "Chorus mix"},
+        {"node": "twelve", "id": 4, "value": 1.0, "note": "Level"},
+        {"node": "wah", "id": 1, "value": 0.82, "note": "Resonance"},
+        {"node": "wah", "id": 2, "value": 1200.0, "note": "Frequency"},
+        {"node": "wah", "id": 3, "value": 0.09, "note": "Attack"},
+        {"node": "wah", "id": 4, "value": 0.14, "note": "Release"},
+        {"node": "wah", "id": 6, "value": 0.0, "note": "Voice: C Log"},
+        {"node": "flanger", "id": 5, "value": 0.0, "note": "Wave"},
+        {"node": "delay", "id": 2, "value": 3.0, "note": "Note: 4/16, unused in time mode"},
+        {"node": "delay", "id": 4, "value": 0.0, "note": "Mode: time, never tempo"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Wah Mix", "min": 0, "max": 1, "default": 0.62, "row": 0, "scale": 100,
+         "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+         "map": [{"to": "wah", "id": 0, "note": "Mix"}]},
+        {"id": 1, "name": "Sweep", "min": 300, "max": 2600, "default": 1100, "row": 1,
+         "map": [{"to": "wah", "id": 5, "scale": -1, "note": "Sensitivity, negative"}]},
+        {"id": 2, "name": "Flange", "min": 0, "max": 1, "default": 0.20, "row": 2, "scale": 100,
+         "map": [
+           {"to": "flanger", "id": 0, "scale": 0.18, "offset": 0.06, "note": "Mix"},
+           {"to": "flanger", "id": 1, "scale": 0.32, "offset": 0.10, "note": "Depth"},
+           {"to": "flanger", "id": 3, "scale": 0.08, "offset": 0.01, "note": "Feedback"},
+           {"to": "flanger", "id": 4, "scale": 1.4, "offset": 1.2, "note": "Manual ms"}
+         ]},
+        {"id": 3, "name": "Motion", "min": 0.05, "max": 0.8, "default": 0.14, "row": 3,
+         "map": [{"to": "flanger", "id": 2, "note": "Rate"}]},
+        {"id": 4, "name": "Echo", "min": 0, "max": 0.65, "default": 0.22, "row": 4, "scale": 100,
+         "map": [
+           {"to": "delay", "id": 0, "note": "Mix"},
+           {"to": "reverb", "id": 0, "scale": 0.24, "offset": 0.08, "note": "Mix"}
+         ]},
+        {"id": 5, "name": "K6 Space", "min": 0, "max": 0.75, "default": 0.34, "row": 5, "scale": 100,
+         "knob": {"index": 5, "curve": "lin"},
+         "map": [
+           {"to": "delay", "id": 1, "scale": 0.70, "offset": 0.10, "note": "Feedback"},
+           {"to": "reverb", "id": 1, "scale": 0.22, "offset": 0.70, "note": "Feedback (size)"},
+           {"to": "reverb", "id": 2, "scale": -1500, "offset": 3400, "note": "Cutoff Hz: darker as it grows"}
+         ]},
+        {"id": 6, "name": "Time", "kind": "time", "min": 80, "max": 450, "default": 230, "row": 6,
+         "step": 1, "tempoName": "Tempo",
+         "map": [{"to": "delay", "id": 3, "note": "Time ms"}]},
+        {"id": 7, "name": "Down+", "kind": "enum", "options": ["Off", "Subtle", "Strong", "Max"], "default": 2, "row": 7,
+         "map": [{"to": "wah", "id": 7, "note": "Down boost"}]}
+      ]
+    }},
+    {"chain": {
+      "key": "sandman",
+      "schema": 2,
+      "name": "Sandman",
+      "note": "Cascaded asymmetric drive, tone stack, then a gate keyed from the pedal input. A high-gain rhythm voice: the children are held at tuned values and a few macros are exposed. The gate is last: ahead of the cascade the drive would re-amplify whatever it attenuates. No cab stage: the pedal feeds a real amp and cab.",
+      "envelope": "drive",
+      "tree": {"series": [
+        {"effect": "drive", "as": "drive"},
+        {"effect": "tone_stack", "as": "tone"},
+        {"effect": "noise_gate", "as": "gate"}
+      ]},
+      "fixed": [
+        {"node": "gate", "id": 1, "value": 7.0, "note": "Hysteresis dB"},
+        {"node": "gate", "id": 2, "value": 0.8, "note": "Attack ms: fast open"},
+        {"node": "gate", "id": 3, "value": 30.0, "note": "Hold ms: no chatter on a sustained note"},
+        {"node": "gate", "id": 4, "value": 60.0, "note": "Release ms: a palm mute stops dead"},
+        {"node": "drive", "id": 2, "value": 0.5, "note": "Asym"},
+        {"node": "drive", "id": 4, "value": 600.0, "note": "Scoop Hz: low, hollowing the mids without thinning the lows"},
+        {"node": "drive", "id": 5, "value": -8.0, "note": "Level dB"},
+        {"node": "tone", "id": 0, "value": 3.0, "note": "Bass dB: a little low-end lift"},
+        {"node": "tone", "id": 1, "value": -5.0, "note": "Mid dB: a narrower dip above the drive's scoop"},
+        {"node": "tone", "id": 2, "value": 900.0, "note": "Mid Hz"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Level", "min": -18, "max": 6, "default": -3,
+         "knob": {"index": 0, "curve": "lin"}, "macro": "mix",
+         "note": "Output trim, on the tone stack as the last tone stage",
+         "map": [{"to": "tone", "id": 4, "note": "Level"}]},
+        {"id": 1, "name": "K2 Gain", "min": 12, "max": 48, "default": 34,
+         "knob": {"index": 1, "curve": "lin"}, "macro": "depth",
+         "note": "Total pre-gain into the cascade",
+         "map": [{"to": "drive", "id": 0, "note": "Gain"}]},
+        {"id": 2, "name": "Gate", "min": -80, "max": -10, "default": -20,
+         "note": "Gate threshold: the muted chugs live or die on this one. The drive's gain is so high that around -20 is needed to kill the noise; schema 2 raised the maximum from -20 and the default from -50",
+         "map": [{"to": "gate", "id": 0, "note": "Threshold"}]},
+        {"id": 3, "name": "Scoop", "min": 0, "max": 18, "default": 10,
+         "note": "Mid dip ahead of each clipping stage",
+         "map": [{"to": "drive", "id": 3, "note": "Scoop"}]},
+        {"id": 4, "name": "Treble", "min": -15, "max": 15, "default": 3.5,
+         "note": "Tone stack high shelf",
+         "map": [{"to": "tone", "id": 3, "note": "Treble"}]},
+        {"id": 5, "name": "Stages", "kind": "enum", "options": ["2", "3", "4"], "default": 1,
+         "note": "3 for the album grind, 2 if it feels too compressed",
+         "map": [{"to": "drive", "id": 1, "note": "Stages"}]}
+      ]
+    }}
   ],
   "sounds": [
     {"chain": "delay"},
