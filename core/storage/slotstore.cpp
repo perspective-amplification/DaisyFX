@@ -73,7 +73,7 @@ int SlotStore::Newest(size_t slot, Copy copies[2]) {
     return -1;
 }
 
-SlotStore::Status SlotStore::Load(size_t slot, uint8_t* out, size_t& len) {
+SlotStore::Status SlotStore::Load(size_t slot, uint8_t* out, size_t& len, uint32_t* sequence) {
     len = 0;
     if (slot >= slotCount_) return Status::Missing;
     Copy copies[2];
@@ -84,10 +84,11 @@ SlotStore::Status SlotStore::Load(size_t slot, uint8_t* out, size_t& len) {
         return Status::Missing;
     }
     len = copies[newest].length;
+    if (sequence) *sequence = copies[newest].sequence;
     return Status::Present;
 }
 
-SlotStore::Status SlotStore::LoadPrevious(size_t slot, uint8_t* out, size_t& len) {
+SlotStore::Status SlotStore::LoadPrevious(size_t slot, uint8_t* out, size_t& len, uint32_t* sequence) {
     len = 0;
     if (slot >= slotCount_) return Status::Missing;
     Copy copies[2];
@@ -100,19 +101,20 @@ SlotStore::Status SlotStore::LoadPrevious(size_t slot, uint8_t* out, size_t& len
         return Status::Missing;
     }
     len = copies[previous].length;
+    if (sequence) *sequence = copies[previous].sequence;
     return Status::Present;
 }
 
-bool SlotStore::Save(size_t slot, const uint8_t* payload, size_t len) {
+bool SlotStore::Save(size_t slot, const uint8_t* payload, size_t len, uint32_t* sequence) {
     if (len == 0 || len > MaxPayload()) return false;
-    return Write(slot, 0, payload, len);
+    return Write(slot, 0, payload, len, sequence);
 }
 
 bool SlotStore::Delete(size_t slot) {
     return Write(slot, kFlagDeleted, nullptr, 0);
 }
 
-bool SlotStore::Write(size_t slot, uint8_t flags, const uint8_t* payload, size_t len) {
+bool SlotStore::Write(size_t slot, uint8_t flags, const uint8_t* payload, size_t len, uint32_t* writtenSequence) {
     if (slot >= slotCount_) return false;
     Copy copies[2];
     int newest = Newest(slot, copies);
@@ -155,6 +157,7 @@ bool SlotStore::Write(size_t slot, uint8_t flags, const uint8_t* payload, size_t
             done += n;
         }
     }
+    if (writtenSequence) *writtenSequence = sequence;
     return true;
 }
 

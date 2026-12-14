@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **17**.
+Protocol version: **18**.
 
 The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
 
@@ -626,7 +626,7 @@ If the configuration has sounds, the last page's list version is then compared w
 
 Otherwise it writes the record to flash, in the copy not in use, so the running configuration stays stored as the previous one. If the configuration has sounds, they replace the pedal's stored sound list; one without sounds leaves the list as it is. This upload is the only time a configuration's sounds replace a stored list. Their values are not checked against their chains, which are not built until the restart: a sound whose values do not fit its chain is kept and is invalid at startup (from version 15; see [`SOUNDS`](#get_sounds-0x15-and-sounds-0x96)). At startup a stored sound list is always used, and a configuration's sounds start the list only when none is stored or it cannot be read ([sounds](design/sounds.md#startup)). A failed write of the configuration gets `STORAGE_FAILED` and changes nothing; a failed write of its sounds is logged and the previous sounds stay. The pedal then replies `ACK` (allow 5 seconds), passes audio through dry, and about half a second later restarts to build it. The serial port disappears and comes back: send `HELLO` again.
 
-Heap and CPU can only be measured by building. At startup, if the stored configuration cannot be built in full (a chain left out for heap or CPU), the pedal uses the copy stored before it, or else the built-in configuration, and reports it in `CONFIGURATION`'s source. Nothing stored is erased. A chain that is built but whose record cannot be set up (an unknown parameter, say) does not count: it is listed, passes audio through and shows the fault.
+Heap and CPU can only be measured by building. At startup, if the stored configuration cannot be built in full (a chain left out for heap or CPU), the pedal uses the copy stored before it, or else the built-in configuration, and reports it in `CONFIGURATION`'s source. For CPU, a chain is left out at `LIMITS`' refuse level on the first startup after the upload, the restart that follows it, and at its keep level on every later one (protocol version 18; [limits](#get_limits-0x17-and-limits-0x98)). The pedal tells the first from a marker it leaves before that restart, which survives a reset but not a power cycle: if the power is cut between storing and restarting, the first startup applies keep. Nothing stored is erased. A chain that is built but whose record cannot be set up (an unknown parameter, say) does not count: it is listed, passes audio through and shows the fault.
 
 ## Limits
 
@@ -649,8 +649,9 @@ Messages `0x17`, `0x18`, `0x98` and `0x99` (protocol version 8) say what a confi
 | max nodes | u8 | In a chain record (32) |
 | max mappings | u8 | In a chain record (64) |
 | max configuration bytes | u16 | The longest configuration record the pedal stores |
+| keep | u16 | Per mille: on a startup other than the first after an upload, a chain at or over this is left out (920; protocol version 18) |
 
-The warn and refuse levels apply to each built chain's own measurement at startup, as `COSTS` table 1 reports it, and take the larger of its two figures: a chain is warned of when `max(default, max)` is at or over warn, and left out when it is at or over refuse. In practice that is usually the cost at maximum. Adding up the figures of a chain's effect types (`COSTS` table 0) gives only the app's estimate. A single effect is measured in the same way as a chain.
+The warn, refuse and keep levels apply to each built chain's own measurement at startup, as `COSTS` table 1 reports it, and take the larger of its two figures: a chain is warned of when `max(default, max)` is at or over warn. It is left out when that is at or over refuse on the first startup after `PUT_CONFIGURATION` stored the configuration, and when it is at or over keep on any other startup (protocol version 18; before, refuse applied at every startup). A chain's measurement varies by a point or two between startups, so a configuration once accepted is kept unless a chain has grown well past refuse; a chain between refuse and keep on a later startup is kept, with a warning in the log. The built-in configuration is never uploaded, so keep applies to it. In practice that is usually the cost at maximum. Adding up the figures of a chain's effect types (`COSTS` table 0) gives only the app's estimate. A single effect is measured in the same way as a chain.
 
 ### `GET_COSTS` (0x18) and `COSTS` (0x99)
 
@@ -783,6 +784,7 @@ The protocol version increases when a change would break an existing app or firm
 | 15 | `PUT_SOUNDS` starts each page with the list version it replaces, and a list that has changed since gets the new error `CHANGED`. `PUT_SOUNDS` gets `CHANGED` or `BAD_PAYLOAD` and nothing is written. `STATE` flag bit 6: the sound menu is open. A sound whose values do not fit its chain at the same schema version, as a configuration can store, is invalid at startup. Clarified: a parallel block's settings' ranges and defaults |
 | 16 | `PUT_CONFIGURATION` starts each page with the sound list version its sounds replace, and a configuration with sounds gets `CHANGED` if the list has changed since; nothing is written. The list version starts at an unpredictable value at each startup |
 | 17 | Display rows scroll: `INFO` ends with the row limit (32), an effect's parameters and a chain's controls may use rows below it, `STATE` ends with the first row shown, and E1 moves in row order. The preset messages `0x23`, `0x30`-`0x32` and `0xA0` are retired: `UNKNOWN_TYPE`, numbers reserved |
+| 18 | A configuration the pedal has accepted is kept: the refuse level applies only to the first build after `PUT_CONFIGURATION`, and every other startup leaves out a chain only at the new keep level, which `LIMITS` ends with (920). Before, a chain whose measurement varied between startups could make a stored configuration unusable on a later one |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
 

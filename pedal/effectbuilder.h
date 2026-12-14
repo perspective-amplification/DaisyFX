@@ -73,7 +73,10 @@ private:
     // builds it. Strict: refuses one that does not fit (ConfigurationFits())
     // and, if any chain is left out for heap or CPU, deletes what it built;
     // false either way. Otherwise builds what it can.
-    bool BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict);
+    // firstAfterUpload: leave a chain out at the refuse level rather than
+    // keep (protocol version 18)
+    bool BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict,
+                            bool firstAfterUpload);
     // Deletes every effect, releasing its buffers
     void ClearEffects();
     // Builds one of each primitive in turn, before the configuration,
@@ -84,8 +87,10 @@ private:
     // values, then with every parameter at its maximum, leaving its values
     // as they were
     void MeasureCost(Effect* effect, EffectCost& cost);
-    // Drops an effect that would take too much of a block; warns of one near it
-    void ApplyCpuLimits();
+    // Drops an effect that would take too much of a block, at the refuse
+    // level on the first startup after an upload and at keep on any other;
+    // warns of one near it
+    void ApplyCpuLimits(bool firstAfterUpload);
     // Logs sounds the built effects cannot apply
     void CheckSounds();
 

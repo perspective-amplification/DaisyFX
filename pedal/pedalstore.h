@@ -66,11 +66,14 @@ public:
     void SetDryFlag(bool* flag) { dryFlag_ = flag; }
 
     // The configuration record, the newest copy or the one before it, into
-    // out (at least kMaxConfigBytes)
-    LoadResult LoadConfiguration(uint8_t* out, size_t& len);
-    LoadResult LoadPreviousConfiguration(uint8_t* out, size_t& len);
-    // Stores a record in the copy not in use, so the one before stays
-    bool SaveConfiguration(const uint8_t* record, size_t len, bool dry);
+    // out (at least kMaxConfigBytes). sequence, if given, is set to the
+    // copy's sequence number, which names it (protocol version 18: the
+    // upload marker, core/config/uploadmarker.h)
+    LoadResult LoadConfiguration(uint8_t* out, size_t& len, uint32_t* sequence = nullptr);
+    LoadResult LoadPreviousConfiguration(uint8_t* out, size_t& len, uint32_t* sequence = nullptr);
+    // Stores a record in the copy not in use, so the one before stays.
+    // sequence, if given, is set to the new copy's sequence number
+    bool SaveConfiguration(const uint8_t* record, size_t len, bool dry, uint32_t* sequence = nullptr);
     // The longest record a copy holds
     size_t MaxConfigurationBytes() const { return configStore_.MaxPayload(); }
 

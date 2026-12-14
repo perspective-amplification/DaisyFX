@@ -16,6 +16,8 @@
 #include "globalsettings.h"
 #include "parameters/enumparameter.h"
 #include "parameters/valueparameter.h"
+#include "configlimits.h"
+#include "core/config/uploadmarker.h"
 #include "pedal/pedalstore.h"
 
 using namespace perspective;
@@ -167,6 +169,67 @@ void TestConfiguration() {
     CHECK(store.LoadConfiguration(out, len) == PedalStore::LoadResult::Loaded && len == second.size());
 }
 
+// Protocol version 18: which level a startup leaves a chain out at. An
+// upload stores a copy and leaves a marker naming it by sequence number;
+// the next startup takes the marker and uses refuse only for that copy
+void TestUploadMarker() {
+    using config::FirstBuildAfterUpload;
+    uint32_t ram[config::kUploadMarkerWords] = {};
+    uint32_t marked = 0;
+
+    // Nothing there, or what memory holds at power-up: no marker
+    CHECK(!config::TakeUploadMarker(ram, marked));
+    ram[0] = config::kUploadMarkerMagic;
+    ram[1] = 7;
+    ram[2] = 7;  // Not the complement
+    CHECK(!config::TakeUploadMarker(ram, marked));
+    CHECK(ram[0] == 0 && ram[1] == 0 && ram[2] == 0);  // Cleared all the same
+
+    WatchedFlash flash;
+    PedalStore store(flash);
+    static uint8_t out[PedalStore::kMaxConfigBytes];
+    size_t len = 0;
+    std::vector<uint8_t> a(300, 1), b(400, 2), c(500, 3);
+    uint32_t seqA = 0, seqB = 0, seqC = 0, loaded = 0;
+    CHECK(store.SaveConfiguration(a.data(), a.size(), false, &seqA));
+    CHECK(store.SaveConfiguration(b.data(), b.size(), false, &seqB));
+    CHECK(seqA != 0 && seqB == seqA + 1);
+    CHECK(store.LoadConfiguration(out, len, &loaded) == PedalStore::LoadResult::Loaded && loaded == seqB);
+    CHECK(store.LoadPreviousConfiguration(out, len, &loaded) == PedalStore::LoadResult::Loaded && loaded == seqA);
+
+    // An upload: stored, then the marker left before the restart
+    CHECK(store.SaveConfiguration(c.data(), c.size(), false, &seqC));
+    CHECK(seqC == seqB + 1);
+    config::LeaveUploadMarker(ram, seqC);
+    // The first startup: the marker names the newest copy, so refuse
+    const bool present = config::TakeUploadMarker(ram, marked);
+    CHECK(present && marked == seqC);
+    CHECK(store.LoadConfiguration(out, len, &loaded) == PedalStore::LoadResult::Loaded && loaded == seqC);
+    CHECK(FirstBuildAfterUpload(present, marked, loaded));
+    CHECK(limits::LeaveOutPerMille(FirstBuildAfterUpload(present, marked, loaded)) == limits::kRefusePerMille);
+    // If that copy is refused, the fallback to the copy before keeps
+    CHECK(store.LoadPreviousConfiguration(out, len, &loaded) == PedalStore::LoadResult::Loaded && loaded == seqB);
+    CHECK(!FirstBuildAfterUpload(present, marked, loaded));
+    // The built-in configuration is never the first after an upload (Build()
+    // passes false), and keeps
+    CHECK(limits::LeaveOutPerMille(false) == limits::kKeepPerMille);
+
+    // The next startup (a restart, a power cycle, a firmware update): the
+    // marker was taken, so keep
+    bool again = config::TakeUploadMarker(ram, marked);
+    CHECK(!again);
+    CHECK(store.LoadConfiguration(out, len, &loaded) == PedalStore::LoadResult::Loaded && loaded == seqC);
+    CHECK(!FirstBuildAfterUpload(again, marked, loaded));
+
+    // A marker naming another copy (one left before a power cut that lost
+    // the write, say): keep
+    config::LeaveUploadMarker(ram, seqC + 5);
+    const bool stale = config::TakeUploadMarker(ram, marked);
+    CHECK(stale && marked == seqC + 5);
+    CHECK(!FirstBuildAfterUpload(stale, marked, seqC));
+    CHECK(!FirstBuildAfterUpload(stale, marked, seqB));
+}
+
 void TestSounds() {
     WatchedFlash flash;
     PedalStore store(flash);
@@ -274,6 +337,7 @@ void TestDryFlag() {
 int main() {
     TestLayout();
     TestConfiguration();
+    TestUploadMarker();
     TestSounds();
     TestSettings();
     TestDryFlag();

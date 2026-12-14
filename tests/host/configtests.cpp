@@ -741,11 +741,30 @@ void TestLimits() {
     l.maxChains = 48;
     l.maxConfigBytes = 65516;
     uint8_t buf[508];
-    CHECK(limits::WriteLimits(l, buf, sizeof(buf)) == 21);
+    CHECK(limits::WriteLimits(l, buf, sizeof(buf)) == 23);
     CHECK(U16At(buf) == 1000 && U16At(buf + 2) == 700 && U16At(buf + 4) == 850);
     CHECK(U16At(buf + 6) == 0x5678 && U16At(buf + 8) == 0x1234);
     CHECK(buf[14] == 48 && U16At(buf + 19) == 65516);
-    CHECK(limits::WriteLimits(l, buf, 20) == 0);
+    // Protocol version 18: keep, last; every earlier field where it was
+    CHECK(U16At(buf + 21) == 920 && limits::kKeepPerMille == 920);
+    CHECK(limits::WriteLimits(l, buf, 22) == 0);
+
+    // The CPU levels (protocol version 18): refuse on the first startup
+    // after an upload, keep on any other; warn alike on both
+    using limits::CpuCheck;
+    CHECK(limits::LeaveOutPerMille(true) == 850 && limits::LeaveOutPerMille(false) == 920);
+    for (bool first : {true, false}) {
+        CHECK(limits::CheckChainCpu(0, first) == CpuCheck::Ok);
+        CHECK(limits::CheckChainCpu(699, first) == CpuCheck::Ok);
+        CHECK(limits::CheckChainCpu(700, first) == CpuCheck::Warn);
+        CHECK(limits::CheckChainCpu(849, first) == CpuCheck::Warn);
+        CHECK(limits::CheckChainCpu(920, first) == CpuCheck::LeftOut);
+        CHECK(limits::CheckChainCpu(limits::kUnknown - 1, first) == CpuCheck::LeftOut);
+    }
+    CHECK(limits::CheckChainCpu(850, true) == CpuCheck::LeftOut);
+    CHECK(limits::CheckChainCpu(919, true) == CpuCheck::LeftOut);
+    CHECK(limits::CheckChainCpu(850, false) == CpuCheck::KeptOverRefuse);  // Kept, with a warning
+    CHECK(limits::CheckChainCpu(919, false) == CpuCheck::KeptOverRefuse);
 
     CHECK(limits::PerMille(500, 1000.0f) == 500);
     CHECK(limits::PerMille(1, 3.0f) == 333);

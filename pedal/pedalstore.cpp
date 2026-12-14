@@ -37,19 +37,19 @@ PedalStore::PedalStore(storage::Flash& flash)
       configStore_(flash, kConfigOffset, 1, kConfigSectors),
       settingsStore_(flash, kSettingsOffset, 1, 1) {}
 
-PedalStore::LoadResult PedalStore::LoadConfiguration(uint8_t* out, size_t& len) {
+PedalStore::LoadResult PedalStore::LoadConfiguration(uint8_t* out, size_t& len, uint32_t* sequence) {
     len = 0;
-    return FromStatus(configStore_.Load(0, out, len));
+    return FromStatus(configStore_.Load(0, out, len, sequence));
 }
 
-PedalStore::LoadResult PedalStore::LoadPreviousConfiguration(uint8_t* out, size_t& len) {
+PedalStore::LoadResult PedalStore::LoadPreviousConfiguration(uint8_t* out, size_t& len, uint32_t* sequence) {
     len = 0;
-    return FromStatus(configStore_.LoadPrevious(0, out, len));
+    return FromStatus(configStore_.LoadPrevious(0, out, len, sequence));
 }
 
-bool PedalStore::SaveConfiguration(const uint8_t* record, size_t len, bool dry) {
+bool PedalStore::SaveConfiguration(const uint8_t* record, size_t len, bool dry, uint32_t* sequence) {
     DryWrite write(dryFlag_, dry);
-    return configStore_.Save(0, record, len);
+    return configStore_.Save(0, record, len, sequence);
 }
 
 PedalStore::LoadResult PedalStore::LoadSounds(std::vector<config::Sound>& sounds, config::Error& error) {

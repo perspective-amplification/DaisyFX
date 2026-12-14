@@ -70,6 +70,7 @@ size_t WriteLimits(const Limits& l, uint8_t* buf, size_t cap) {
     w.U8(l.maxNodes);
     w.U8(l.maxMappings);
     w.U16(l.maxConfigBytes);
+    w.U16(l.keepPerMille);  // Protocol version 18
     return w.ok ? w.pos : 0;
 }
 

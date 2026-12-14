@@ -7,12 +7,14 @@
 #include "../configlimits.h"
 #include "../hardware.h"
 #include "../sounds.h"
+#include "../core/config/uploadmarker.h"
 #include "../core/link/log.h"
 #include "../effects/defaultconfiguration.h"
 #include "../effects/effect.h"
 #include "../effects/effectfactory.h"
 #include "../effects/primitivefactory.h"
 #include "pedalstore.h"
+#include "uploadmarkerram.h"
 
 namespace perspective {
 
@@ -46,12 +48,24 @@ void EffectBuilder::Build(uint32_t ticksPerUs) {
     // The stored configuration, then the copy before it, then the built-in
     // one: a stored configuration that cannot be built in full is not used
     MeasurePrimitiveCosts();
+    // The first startup after an upload leaves out a chain at the refuse
+    // level, any other at keep (protocol version 18): the marker, taken now
+    // so no later startup sees it, names the copy the upload wrote
+    uint32_t markedSequence = 0;
+    const bool marked = config::TakeUploadMarker(UploadMarkerWords(), markedSequence);
+    if (marked) {
+        logging::Info("Configuration: first startup after an upload (copy %lu)",
+                      static_cast<unsigned long>(markedSequence));
+    }
     size_t len = 0;
-    if (store_.LoadConfiguration(g_configRecord, len) == PedalStore::LoadResult::Loaded) {
-        if (BuildConfiguration(g_configRecord, len, "stored", true)) {
+    uint32_t sequence = 0;
+    if (store_.LoadConfiguration(g_configRecord, len, &sequence) == PedalStore::LoadResult::Loaded) {
+        if (BuildConfiguration(g_configRecord, len, "stored", true,
+                               config::FirstBuildAfterUpload(marked, markedSequence, sequence))) {
             source_ = Source::Stored;
-        } else if (store_.LoadPreviousConfiguration(g_configRecord, len) == PedalStore::LoadResult::Loaded
-                   && BuildConfiguration(g_configRecord, len, "previous", true)) {
+        } else if (store_.LoadPreviousConfiguration(g_configRecord, len, &sequence) == PedalStore::LoadResult::Loaded
+                   && BuildConfiguration(g_configRecord, len, "previous", true,
+                                         config::FirstBuildAfterUpload(marked, markedSequence, sequence))) {
             source_ = Source::PreviousAfterRefusal;
             logging::Warn("Configuration: using the one stored before");
         } else {
@@ -61,7 +75,7 @@ void EffectBuilder::Build(uint32_t ticksPerUs) {
     }
     if (source_ == Source::BuiltIn || source_ == Source::BuiltInAfterRefusal) {
         // The host tests decode and build it, so a failure means a broken build
-        BuildConfiguration(kDefaultConfiguration, sizeof(kDefaultConfiguration), "built-in", false);
+        BuildConfiguration(kDefaultConfiguration, sizeof(kDefaultConfiguration), "built-in", false, false);
     }
     primitiveUses_.assign(PrimitiveCount(), 0);
     {
@@ -80,7 +94,8 @@ float EffectBuilder::BlockTicks() const {
     return sampleRate > 0.0f ? 48.0f / sampleRate * 1e6f * static_cast<float>(ticksPerUs_) : 0.0f;
 }
 
-bool EffectBuilder::BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict) {
+bool EffectBuilder::BuildConfiguration(const uint8_t* record, size_t size, const char* what, bool strict,
+                                      bool firstAfterUpload) {
     config::Error error = config::Decode(record, size, configuration_);
     if (error != config::Error::None) {
         logging::Error("Configuration: the %s one does not decode (%s)", what, config::ErrorName(error));
@@ -94,7 +109,7 @@ bool EffectBuilder::BuildConfiguration(const uint8_t* record, size_t size, const
     }
     PopulateEffects(&effects_, hardware_.AudioSampleRate(), configuration_, &effectCosts_, HeapFreeBytes);
     for (size_t i = 0; i < effects_.size() && i < effectCosts_.size(); ++i) MeasureCost(effects_[i], effectCosts_[i]);
-    ApplyCpuLimits();
+    ApplyCpuLimits(firstAfterUpload);
     if (strict && effects_.size() != configuration_.chains.size()) {
         logging::Error("Configuration %s (%s): %u of %u chains could be built; not used", configuration_.name, what,
                        static_cast<unsigned>(effects_.size()), static_cast<unsigned>(configuration_.chains.size()));
@@ -196,28 +211,38 @@ void EffectBuilder::MeasureCost(Effect* effect, EffectCost& cost) {
     }
 }
 
-void EffectBuilder::ApplyCpuLimits() {
-    // Starting thresholds (limits::kWarnPerMille, kRefusePerMille), to be
-    // tuned on hardware (roadmap phase 7): only the selected chain runs, so
-    // each is checked alone against a block
+void EffectBuilder::ApplyCpuLimits(bool firstAfterUpload) {
+    // Starting thresholds (limits::kWarnPerMille, kRefusePerMille,
+    // kKeepPerMille), to be tuned on hardware (roadmap phase 7): only the
+    // selected chain runs, so each is checked alone against a block. Refuse
+    // applies on the first startup after an upload, keep on any other
+    // (protocol version 18)
     float blockTicks = BlockTicks();
     if (blockTicks <= 0.0f) return;
+    const unsigned leaveOutPercent = limits::LeaveOutPerMille(firstAfterUpload) / 10u;
 
     for (size_t i = 0; i < effects_.size() && i < effectCosts_.size();) {
         const EffectCost& cost = effectCosts_[i];
         uint32_t worst = cost.defaultTicks > cost.maxTicks ? cost.defaultTicks : cost.maxTicks;
         uint16_t perMille = limits::PerMille(worst, blockTicks);
         unsigned percent = perMille / 10;
-        if (perMille >= limits::kRefusePerMille) {
-            logging::Error("Chain %s: takes %u%% of a block, over %u%%; left out",
-                           effects_[i]->GetTypeKey(), percent, limits::kRefusePerMille / 10u);
-            delete effects_[i];
-            effects_.erase(effects_.begin() + static_cast<long>(i));
-            effectCosts_.erase(effectCosts_.begin() + static_cast<long>(i));
-            continue;
-        }
-        if (perMille >= limits::kWarnPerMille) {
-            logging::Warn("Chain %s: takes %u%% of a block", effects_[i]->GetTypeKey(), percent);
+        switch (limits::CheckChainCpu(perMille, firstAfterUpload)) {
+            case limits::CpuCheck::LeftOut:
+                logging::Error("Chain %s: takes %u%% of a block, at or over %u%%; left out",
+                               effects_[i]->GetTypeKey(), percent, leaveOutPercent);
+                delete effects_[i];
+                effects_.erase(effects_.begin() + static_cast<long>(i));
+                effectCosts_.erase(effectCosts_.begin() + static_cast<long>(i));
+                continue;
+            case limits::CpuCheck::KeptOverRefuse:
+                logging::Warn("Chain %s: takes %u%% of a block, over the %u%% it was checked against when uploaded; kept",
+                              effects_[i]->GetTypeKey(), percent, limits::kRefusePerMille / 10u);
+                break;
+            case limits::CpuCheck::Warn:
+                logging::Warn("Chain %s: takes %u%% of a block", effects_[i]->GetTypeKey(), percent);
+                break;
+            case limits::CpuCheck::Ok:
+                break;
         }
         ++i;
     }

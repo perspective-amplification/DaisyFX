@@ -9,6 +9,7 @@
 #include "../hardware.h"
 #include "../sounds.h"
 #include "../core/chain/chain.h"
+#include "../core/config/uploadmarker.h"
 #include "../core/link/log.h"
 #include "../core/link/pages.h"
 #include "../effects/effect.h"
@@ -20,6 +21,7 @@
 #include "pedalsettings.h"
 #include "pedalstore.h"
 #include "soundlist.h"
+#include "uploadmarkerram.h"
 
 namespace perspective {
 
@@ -471,12 +473,17 @@ void AppLink::HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_
     // restart, and is the one to fall back to if this cannot be built
     // Audio passes through dry from here until the restart
     pedal_.HoldDry(true);
-    if (!store_.SaveConfiguration(record, size, false)) {
+    uint32_t sequence = 0;
+    if (!store_.SaveConfiguration(record, size, false, &sequence)) {
         pedal_.HoldDry(false);
         logging::Error("Configuration %s: storing it failed", incoming.name);
         link.SendError(link::ErrorCode::StorageFailed, type, seq);
         return;
     }
+    // The startup after the restart is the first for this copy: it leaves a
+    // chain out at the refuse level (protocol version 18). Kept through the
+    // reset, not a power cycle (pedal/uploadmarkerram.h)
+    config::LeaveUploadMarker(UploadMarkerWords(), sequence);
     // Its sounds, if it has any, replace the pedal's
     if (!incoming.sounds.empty()) {
         if (!store_.SaveSounds(incoming.sounds, false)) {

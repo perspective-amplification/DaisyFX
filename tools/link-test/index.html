@@ -209,7 +209,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 17;
+const PROTOCOL_VERSION = 18;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -1382,9 +1382,13 @@ const UNKNOWN = 0xFFFF, NO_LIMIT = 0xFF;
 
 function readLimits(payload) {
   const r = new PayloadReader(payload);
-  return { blockUs: r.u16(), warn: r.u16(), refuse: r.u16(), heapFree: r.u32(), heapReserve: r.u32(),
-           maxChains: r.u8(), maxSounds: r.u8(), maxValues: r.u8(), maxNodes: r.u8(), maxMappings: r.u8(),
-           maxConfigBytes: r.u16() };
+  const l = { blockUs: r.u16(), warn: r.u16(), refuse: r.u16(), heapFree: r.u32(), heapReserve: r.u32(),
+              maxChains: r.u8(), maxSounds: r.u8(), maxValues: r.u8(), maxNodes: r.u8(), maxMappings: r.u8(),
+              maxConfigBytes: r.u16() };
+  // Version 18: the keep level, the one a startup other than the first after
+  // an upload leaves a chain out at; absent before, when refuse applied to all
+  l.keep = r.pos + 2 <= payload.length ? r.u16() : null;
+  return l;
 }
 
 // Pages through one cost table: 0 effect types, 1 chains
@@ -1415,7 +1419,10 @@ $("limitsShow").onclick = async () => {
     const l = readLimits((await request(T.GET_LIMITS)).payload);
     const types = await readCosts(0), chains = await readCosts(1), effects = await listEffects();
     const lines = [
-      `Block ${l.blockUs} µs; warn at ${l.warn / 10}%, left out at ${l.refuse / 10}%`,
+      `Block ${l.blockUs} µs; warn at ${l.warn / 10}%, ` +
+        (l.keep !== null
+          ? `left out at ${l.refuse / 10}% on the first startup after an upload, at ${l.keep / 10}% on any other`
+          : `left out at ${l.refuse / 10}%`),
       `Heap ${(l.heapFree / 1024).toFixed(1)} KB free, ${(l.heapReserve / 1024).toFixed(0)} KB kept in reserve`,
       `At most ${l.maxChains} chains, ${l.maxSounds} sounds, ${l.maxValues} values a sound, ` +
         `${l.maxNodes} nodes and ${l.maxMappings} mappings a chain, ${l.maxConfigBytes} bytes`,

@@ -14,11 +14,17 @@
 namespace perspective {
 namespace limits {
 
-// CPU, in per mille of a block: a chain at or over the warning is logged,
-// one at or over the refusal is left out (EffectBuilder::ApplyCpuLimits()).
-// Starting values, to be tuned on hardware.
+// CPU, in per mille of a block: a chain at or over the warning is logged.
+// On the first startup after PUT_CONFIGURATION stored the configuration, one
+// at or over the refusal is left out; on any other startup only one at or
+// over keep (protocol version 18), and one between the two is kept with a
+// warning (EffectBuilder::ApplyCpuLimits(), CheckChainCpu()). A chain's
+// measurement varies by a point or two between startups: keep stops that
+// making a configuration once accepted unusable. Starting values, to be
+// tuned on hardware.
 constexpr uint16_t kWarnPerMille = 700;
 constexpr uint16_t kRefusePerMille = 850;
+constexpr uint16_t kKeepPerMille = 920;
 // A cost not measured
 constexpr uint16_t kUnknown = 0xFFFF;
 // An effect type with no buffer pool: as many as the heap allows
@@ -36,10 +42,33 @@ struct Limits {
     uint8_t maxNodes = 0;
     uint8_t maxMappings = 0;
     uint16_t maxConfigBytes = 0;
+    uint16_t keepPerMille = kKeepPerMille;  // Protocol version 18
 };
 
 // A LIMITS reply. 0 if cap is too small.
 size_t WriteLimits(const Limits& limits, uint8_t* buf, size_t cap);
+
+// What the CPU limits make of a built chain at startup
+enum class CpuCheck : uint8_t {
+    Ok,
+    Warn,            // At or over warn
+    KeptOverRefuse,  // At or over refuse, under keep, on a startup that keeps
+    LeftOut,         // At or over the level that applies
+};
+
+// The level a chain is left out at: refuse on the first startup after an
+// upload, keep on any other
+constexpr uint16_t LeaveOutPerMille(bool firstAfterUpload) {
+    return firstAfterUpload ? kRefusePerMille : kKeepPerMille;
+}
+
+// perMille is the larger of the chain's two figures (COSTS table 1)
+constexpr CpuCheck CheckChainCpu(uint16_t perMille, bool firstAfterUpload) {
+    if (perMille >= LeaveOutPerMille(firstAfterUpload)) return CpuCheck::LeftOut;
+    if (perMille >= kRefusePerMille) return CpuCheck::KeptOverRefuse;
+    if (perMille >= kWarnPerMille) return CpuCheck::Warn;
+    return CpuCheck::Ok;
+}
 
 enum class Table : uint8_t { EffectTypes = 0, Chains = 1 };
 

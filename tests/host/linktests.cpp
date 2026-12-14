@@ -276,8 +276,8 @@ void TestHelloInfoThenHeldLogs() {
     // Version 17: the row limit
     CHECK(p.size() >= 36 && p[35] == 32);
     // DaisyFX v1.0.0: the oldest app version, last, with no protocol version
-    // change
-    CHECK(kProtocolVersion == 17 && kOldestAppVersion == 17);
+    // change; still 17 at version 18, which breaks no older app
+    CHECK(kProtocolVersion == 18 && kOldestAppVersion == 17);
     CHECK(p.size() == 38 && (p[36] | (p[37] << 8)) == kOldestAppVersion);
     // Decoded by length, as an app before the field reads it: each field is
     // found from the strings and the role count, and every earlier field is
@@ -586,7 +586,7 @@ void TestBackPressureSplitsAcrossStages() {
 void TestErrorCodes() {
     CHECK(static_cast<uint8_t>(ErrorCode::StorageFailed) == 7);
     CHECK(static_cast<uint8_t>(ErrorCode::Changed) == 8);  // Protocol version 15, PUT_CONFIGURATION from 16
-    CHECK(kProtocolVersion == 17);
+    CHECK(kProtocolVersion == 18);  // Protocol version 18: the keep level in LIMITS
 }
 
 void TestDroppedCount() {
