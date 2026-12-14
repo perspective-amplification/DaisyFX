@@ -92,7 +92,7 @@ As the effect list is built, `PopulateEffects()` records the heap and external R
 
 Logs written before the app connects are lost, so the results wait: when the log level is Debug, the pedal logs a `Cost:` summary of the heap (in use, free of the 256 KB in RAM_D2, and what the effects took) and one line per effect, then again each time Debug is set. Nothing stops the heap growing past the end of RAM_D2, so `PopulateEffects()` builds no more effects, and logs an error, once less than 32 KB of heap is free (`kHeapReserveBytes`).
 
-Measured on stereo hardware (December 2026), with today's effect list (the amp build is still to be measured, with the [measurement check](../measurement-check.md)): 84 KB of heap in use, 171 KB free; the effects take 54 KB of it and 7.8 MB of external RAM. Before the chorus, flanger and 12-string buffers moved to external RAM, 244 KB was in use and 11 KB free. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
+Measured on stereo hardware with DaisyFX v1.0.0 and the built-in configuration (2026-12-14, [measurement check](../measurement-check.md) step 1): 97 KB of heap in use, 158 KB free; the effects take 55 KB of it and 7.8 MB (7944 KB) of external RAM. An earlier stereo measurement (December 2026, before v1.0.0) gave 84 KB in use and 171 KB free with 54 KB in the effects, so the 13 KB more in use is outside the effects; the times below are within 1% of it. The amp build is still to be measured. Before the chorus, flanger and 12-string buffers moved to external RAM, 244 KB was in use and 11 KB free. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
 
 | Effect | Heap | External RAM | Time |
 | --- | --- | --- | --- |
@@ -100,7 +100,7 @@ Measured on stereo hardware (December 2026), with today's effect list (the amp b
 | mod_delay | 2.3 KB | 750 KB | 4-5% |
 | slapback | 0.4 KB | 375 KB | 3% |
 | reverb | 0.4 KB | 386 KB | 11% |
-| parallel_delay | 9.1 KB | 1.5 MB | 8% |
+| parallel_delay | 9.1 KB | 1.5 MB | 7% |
 | chorus | 0.8 KB | 64 KB | 5% |
 | flanger | 0.8 KB | 16 KB | 5% |
 | phaser | 1.0 KB | - | 18-31% |
@@ -109,15 +109,17 @@ Measured on stereo hardware (December 2026), with today's effect list (the amp b
 | autowah_v2 | 1.1 KB | - | 26% |
 | motor_wah | 0.9 KB | - | 28% |
 | wah | 0.8 KB | - | 1% |
-| twelve_string | 0.7 KB | 160 KB | 11% |
+| twelve_string | 0.7 KB | 160 KB | 12% |
 | drive | 1.5 KB | - | 13-16% |
 | compressor | 0.7 KB | - | 1% |
 | noise_gate | 0.6 KB | - | 1% |
 | tone_stack | 0.8 KB | - | 1% |
 | streets | 9.7 KB | 1.8 MB | 11% |
 | fly | 6.0 KB | 750 KB | 29% |
-| mysterious | 8.7 KB | 1.3 MB | 59-60% |
+| mysterious | 8.7 KB | 1.3 MB | 61% |
 | sandman | 5.5 KB | - | 16-19% |
+
+In play, on stereo with v1.0.0 (2026-12-14, measurement check step 2), the audio callback's longest run on a guitar signal was a little above the silent timing: reverb 138 us, 12-string 129 us, drive 144 us, mod delay 56 us, slapback 41 us, tone stack 17 us. The callback includes work beyond the effect (the tone stack's 17 us against its 12 us). The heaviest: Mysterious 674 us (67% of the block, against 61% silent), fly 318 us, motor wah 299 us, autowah v2 287 us, phaser 196 us (at moderate settings; its silent maximum is 318 us), sandman 168 us, streets 133 us. Play added up to about 10% to the silent timing, Mysterious the most (63 us); `Update()` took 0 to 8 us. A sound switch passed audio through dry for at most 34 us. Since the pedal checks a chain against its silent timing, a chain just under the 85% refusal could reach about 93% in play: inside the block, with little room. The heaviest chain in play (measurement check step 3) is still to be measured.
 
 The heap, not external RAM or CPU, was what limited a configuration: the chorus, flanger and 12-string held their delay buffers on the heap. Moving them to external RAM pools freed 160 KB of heap and costs 7-10 us of processing each.
 
