@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Oliver Gardiner
 //
-// Host tests for the factory chains (chains/*.json, as the built-in
+// Host tests for the factory chains (the standard chains from DaisyChains, as the built-in
 // configuration effects/defaultconfiguration.h carries them):
 // every record decodes and encodes back to the same bytes and fits the
 // protocol; every chain builds from the real primitives and makes sound
@@ -423,7 +423,7 @@ void TestMysterious() {
 }
 
 void TestRecords() {
-    CHECK(FactoryChains().size() == 5);  // Every chain in chains/ is in the built-in configuration
+    CHECK(FactoryChains().size() == 5);  // The five standard chains of the built-in configuration
     for (const Record& r : FactoryChains()) {
         chain::Spec spec;
         chain::Error e = chain::Decode(r.data, r.size, spec);

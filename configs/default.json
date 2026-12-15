@@ -1,6 +1,6 @@
 {
   "name": "Default",
-  "note": "The built-in configuration, used when no valid one is stored: the single effects and the standard chains in the order the pedal has always listed them, each with one sound at its defaults. DaisyControl offers it as a starting point. A chain entry is an effect by type key or a chain written out in full, as in DaisyControl's files; the standard chains are also in chains/, one to a file, and chainc.py checks these copies match them.",
+  "note": "The built-in configuration, used when no valid one is stored: the single effects and the standard chains in the order the pedal has always listed them, each with one sound at its defaults. DaisyControl offers it as a starting point. A chain entry is an effect by type key or a chain written out in full, as in DaisyControl's files; the standard chains come from the DaisyChains library (https://github.com/perspective-amplification/DaisyChains), with their authors' credits, and chainc.py checks these copies match it.",
   "chains": [
     {"effect": "delay"},
     {"effect": "mod_delay"},
@@ -9,6 +9,10 @@
     {"chain": {
       "key": "parallel_delay",
       "name": "Parallel Delay",
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 1,
+      "requires": "1.0.0",
       "note": "Two delays in parallel, each wet only, summed with the dry signal. Each delay has its own mix, feedback, note, time and tempo mode. In time mode a delay's time is Time x its note; in tempo mode it follows Time as the beat, with the note applied by the delay.",
       "tree": {"parallel": [
         {"effect": "delay", "as": "d1"},
@@ -91,6 +95,10 @@
     {"chain": {
       "key": "streets",
       "name": "Streets",
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 1,
+      "requires": "1.0.0",
       "note": "Two delays in parallel, then a 50 ms slapback. Delay 1 is the main echo: in tempo mode the beat x K5's note (a dotted eighth by default), in time mode Time alone. Delay 2 is always a quarter note x Perc, slightly off the beat for the percussive flam, so it stays in step when the tempo changes. Tap tempo sets the Tempo control, which both delays follow.",
       "tempo": 9,
       "tree": {"series": [
@@ -148,6 +156,10 @@
     {"chain": {
       "key": "fly",
       "name": "Fly",
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 1,
+      "requires": "1.0.0",
       "note": "Autowah V2 into a tempo-synced 3/16 delay. Wah shaped for the Fly pulse, leaving gain staging to an external drive before the loop.",
       "tree": {"series": [
         {"effect": "autowah_v2", "as": "wah"},
@@ -192,6 +204,10 @@
     {"chain": {
       "key": "mysterious",
       "name": "Mysterious",
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 1,
+      "requires": "1.0.0",
       "note": "Compressor, twelve string, autowah V2, flanger, delay and reverb in series. Echo sets the delay's mix and the reverb's mix; Space sets the delay's feedback and the reverb's size and darkness.",
       "tree": {"series": [
         {"effect": "compressor", "as": "comp"},
@@ -260,6 +276,10 @@
       "key": "sandman",
       "schema": 2,
       "name": "Sandman",
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 1,
+      "requires": "1.0.0",
       "note": "Cascaded asymmetric drive, tone stack, then a gate keyed from the pedal input. A high-gain rhythm voice: the children are held at tuned values and a few macros are exposed. The gate is last: ahead of the cascade the drive would re-amplify whatever it attenuates. No cab stage: the pedal feeds a real amp and cab.",
       "envelope": "drive",
       "tree": {"series": [

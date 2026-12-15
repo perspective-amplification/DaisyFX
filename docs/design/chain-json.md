@@ -1,10 +1,11 @@
 # Chain and configuration JSON
 
-Chains and configurations are written as JSON: the standard chains in `chains/`, one chain to a file, the built-in configuration in `configs/default.json`, the examples in `configs/examples/`, and DaisyControl's files. `tools/chains/chainc.py` compiles them into the binary records the pedal reads: the [chain record](../protocol.md#chain-record) and the configuration record ([configurations](configurations.md#record)). This document is the reference for that compilation. Another tool, such as DaisyControl, that reads and writes this JSON must produce the same record bytes as `chainc.py` for the same file.
+Chains and configurations are written as JSON: the standard chains in the chain library [DaisyChains](https://github.com/perspective-amplification/DaisyChains), one chain to a file, the built-in configuration in `configs/default.json`, the examples in `configs/examples/`, and DaisyControl's files. `tools/chains/chainc.py` compiles them into the binary records the pedal reads: the [chain record](../protocol.md#chain-record) and the configuration record ([configurations](configurations.md#record)). This document is the reference for that compilation. Another tool, such as DaisyControl, that reads and writes this JSON must produce the same record bytes as `chainc.py` for the same file.
 
 ```sh
 python tools/chains/chainc.py                                # writes effects/defaultconfiguration.h
 python tools/chains/chainc.py --check                        # fails if that header is out of date
+python tools/chains/chainc.py --chains ../DaisyChains/chains # the DaisyChains checkout to compare the standard chains with (this is the default)
 python tools/chains/chainc.py --config my.json --out my.bin  # a configuration record, to upload
 python tools/chains/chainc.py --chain a.json b.json         # checks chain files from anywhere, such as a library
 ```
@@ -23,7 +24,7 @@ The pedal checks the record again when it decodes or builds it (`core/chain/chai
 
 ## A chain
 
-One chain is a JSON object. In `chains/` each file holds one chain and is named for its key (`sandman.json`). A configuration can also write a chain out inline (below).
+One chain is a JSON object. In a chain library's `chains/` each file holds one chain and is named for its key (`sandman.json`). A configuration can also write a chain out inline (below).
 
 | Field | Required | Type | Default | Record |
 | --- | --- | --- | --- | --- |
@@ -188,7 +189,7 @@ Each entry has exactly one of these fields:
 | `{"effect": key}` | kind u8 0, key. A single primitive effect, built without a chain around it |
 | `{"chain": {...}}` | kind u8 1, the chain's key, u16 length, its chain record. The chain is written out as in [A chain](#a-chain) |
 
-Keys are unique within a configuration. The order is the pedal's effect list order. Every chain is written out in full, so a configuration file stands alone: there are no chains the pedal or a tool knows by key. The standard chains in `chains/` are files of [a chain](#a-chain), to be added to any configuration like a chain of the user's own; `configs/default.json` has each written out, and `chainc.py` checks they match their files. (Until 2026-12-14 an entry could be `{"chain": key}`, naming a file in `chains/`; `chainc.py` now refuses it and says to write the chain out. No DaisyControl file used it.)
+Keys are unique within a configuration. The order is the pedal's effect list order. Every chain is written out in full, so a configuration file stands alone: there are no chains the pedal or a tool knows by key. The standard chains in DaisyChains are files of [a chain](#a-chain), to be added to any configuration like a chain of the user's own; `configs/default.json` has each written out with its credits, and `chainc.py` checks they match DaisyChains' files (record, author and licence) when a DaisyChains checkout is at hand, and says so when it is not. (Until 2026-12-14 an entry could be `{"chain": key}`, naming a file in this repository's `chains/`, which moved to DaisyChains on 2026-12-15; `chainc.py` now refuses it and says to write the chain out. No DaisyControl file used it.)
 
 ### Sounds
 

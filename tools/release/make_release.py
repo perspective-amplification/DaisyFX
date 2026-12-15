@@ -73,6 +73,38 @@ def version_key(version):
     return tuple(int(part) for part in match.groups()) if match else (-1, -1, -1)
 
 
+DEFAULT_CONFIGURATION = REPO / "configs" / "default.json"
+CHAIN_LIBRARY_URL = "https://github.com/perspective-amplification/DaisyChains"
+LICENCE_URLS = {"CC-BY-4.0": "https://creativecommons.org/licenses/by/4.0/"}
+
+
+def chain_credits():
+    """Lines crediting each chain of the built-in configuration, from the
+    author and licence it carries (docs/design/chain-json.md, Credits and
+    versions). A chain without them stops the release."""
+    config = json.loads(DEFAULT_CONFIGURATION.read_text(encoding="utf-8"))
+    lines, licences = [], set()
+    for entry in config.get("chains", []):
+        chain = entry.get("chain")
+        if not isinstance(chain, dict):
+            continue
+        author, licence = chain.get("author"), chain.get("licence")
+        if not author or not licence:
+            fail(f"configs/default.json: chain {chain.get('key')} has no author or licence to credit")
+        lines.append(f"  {chain['name']}, by {author} ({licence})")
+        licences.add(licence)
+    if not lines:
+        return []
+    out = ["=" * 78, "Effect chains in the built-in configuration", "(configs/default.json)", "=" * 78, "",
+           "These chains are from the DaisyChains library, and are shared by their",
+           "authors under the licence each names:", f"{CHAIN_LIBRARY_URL}", ""]
+    out += lines + [""]
+    for licence in sorted(licences):
+        url = LICENCE_URLS.get(licence, f"https://spdx.org/licenses/{licence}.html")
+        out.append(f"{licence}: {url}")
+    return out + [""]
+
+
 def write_notice(path, version, source_url):
     lines = [
         f"{FIRMWARE_NAME} firmware {version}",
@@ -81,9 +113,11 @@ def write_notice(path, version, source_url):
         "License version 3 or (at your option) any later version.",
         f"Complete corresponding source code: {source_url}",
         "",
-        "The firmware includes the third-party components below. Their licences follow.",
+        "The firmware includes the effect chains and third-party components below.",
+        "Their credits and licences follow.",
         "",
     ]
+    lines += chain_credits()
     for title, rel in NOTICES:
         licence = REPO / rel
         if not licence.is_file():

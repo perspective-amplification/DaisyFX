@@ -7,13 +7,17 @@ configuration and converted into a chain record (docs/design/chains.md)
 inside it; the firmware builds every chain from its configuration's record,
 so the chains have no header of their own.
 
-The standard chains are also kept one to a file in chains/*.json, so they
-can be added to any configuration like a chain of the user's own. This
-script checks each, and checks that a chain of the built-in configuration
-with the same key as one of them is the same chain.
+The standard chains come from the chain library DaisyChains
+(https://github.com/perspective-amplification/DaisyChains), one to a file,
+where they are changed. Given a DaisyChains checkout (by default
+../DaisyChains beside this repository, or --chains), this script checks
+that every chain of the built-in configuration is the chain of the same key
+there, with the same author and licence. Without one it still writes and
+checks the header, and says the chains were not compared.
 
     python tools/chains/chainc.py          # write the header
     python tools/chains/chainc.py --check  # fail if the header is out of date
+    python tools/chains/chainc.py --chains PATH/chains   # another DaisyChains checkout
     python tools/chains/chainc.py --config my.json --out my.bin
         # compile another configuration into a record file, to upload with
         # PUT_CONFIGURATION (tools/link-test), or upload the JSON itself
@@ -41,7 +45,7 @@ import struct
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CHAINS = ROOT / "chains"
+LIBRARY_CHAINS = ROOT.parent / "DaisyChains" / "chains"
 CONFIG = ROOT / "configs" / "default.json"
 CONFIG_HEADER = ROOT / "effects" / "defaultconfiguration.h"
 CONFIG_FORMAT, MAX_CHAINS, MAX_SOUNDS, MAX_VALUES = 1, 48, 64, 64
@@ -427,7 +431,7 @@ def convert(path, chain=None):
 
 def convert_config(path, chain_records=None):
     """Returns the configuration record for path. If chain_records is given,
-    each chain's (key, record) is appended to it."""
+    each chain's (key, record, JSON) is appended to it."""
     cfg = load(path)
     check_keys(path, cfg, ("name", "chains", "sounds", "app", "note"), "configuration")
     # The app that wrote the file (docs/design/chain-json.md): for readers only
@@ -454,11 +458,11 @@ def convert_config(path, chain_records=None):
             record, schema = None, None
         elif isinstance(entry["chain"], str):
             fail(path, f"{where}: chain {entry['chain']} is named only by its key; write the chain out in full "
-                       f"(for a standard chain, the contents of chains/{entry['chain']}.json)")
+                       f"(for a standard chain, the contents of DaisyChains' chains/{entry['chain']}.json)")
         else:
             key, record, schema = convert(path, entry["chain"])
             if chain_records is not None:
-                chain_records.append((key, record))
+                chain_records.append((key, record, entry["chain"]))
         if key in schemas:
             fail(path, f"{where}: a second chain with key {key}")
         schemas[key] = schema
@@ -532,6 +536,30 @@ def render_config(data):
     return "\n".join(out)
 
 
+def compare_with_library(folder, built_in):
+    """Checks each chain of the built-in configuration against the chain of
+    the same key in DaisyChains' chains folder: the same record, author and
+    licence. Returns what was compared, for the summary line."""
+    if not folder.is_dir():
+        return (f"its {len(built_in)} chain(s) NOT compared with DaisyChains: no checkout at {folder} "
+                "(clone it beside DaisyFX, or give --chains)")
+    for key, record, chain in built_in:
+        path = folder / f"{key}.json"
+        if not path.is_file():
+            raise ChainError(f"{CONFIG.name}: chain {key} is not in DaisyChains ({path}); "
+                             "the built-in configuration's chains come from there")
+        library_key, library_record, _ = convert(path)
+        library = load(path)
+        if library_record != record:
+            raise ChainError(f"{CONFIG.name}: chain {key} differs from DaisyChains' chains/{key}.json; "
+                             "copy the chain from there")
+        for field in ("author", "licence"):
+            if chain.get(field) != library.get(field):
+                raise ChainError(f"{CONFIG.name}: chain {key}'s {field} is {chain.get(field)!r}, "
+                                 f"but {library.get(field)!r} in DaisyChains")
+    return f"its {len(built_in)} chain(s) match DaisyChains ({folder})"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--check", action="store_true", help="fail if the header is out of date")
@@ -539,6 +567,8 @@ def main():
     parser.add_argument("--out", type=pathlib.Path, help="record file for --config")
     parser.add_argument("--chain", type=pathlib.Path, nargs="+", metavar="FILE",
                         help="check these chain files, from anywhere, and nothing else")
+    parser.add_argument("--chains", type=pathlib.Path, default=LIBRARY_CHAINS, metavar="DIR",
+                        help="DaisyChains' chains folder, to compare the built-in configuration's chains with")
     args = parser.parse_args()
     if (args.config is None) != (args.out is None):
         parser.error("--config and --out go together")
@@ -554,7 +584,6 @@ def main():
             return 1
         return 0
     try:
-        records = [convert(p) for p in sorted(CHAINS.glob("*.json"))]
         if args.config is not None:
             record = convert_config(args.config)
             if len(record) > 0xFFFF:
@@ -564,11 +593,7 @@ def main():
             return 0
         built_in = []
         config = convert_config(CONFIG, built_in)
-        standard = {k: d for k, d, _ in records}
-        for key, record in built_in:
-            if key in standard and standard[key] != record:
-                raise ChainError(f"{CONFIG}: chain {key} differs from chains/{key}.json; "
-                                 "the built-in configuration's standard chains must match their files")
+        compared = compare_with_library(args.chains, built_in)
     except ChainError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -579,13 +604,12 @@ def main():
             print(f"{p.relative_to(ROOT)} is out of date: run python tools/chains/chainc.py", file=sys.stderr)
         if stale:
             return 1
-        print(f"{len(records)} chain(s) and the default configuration, header up to date")
+        print(f"Default configuration, header up to date; {compared}")
         return 0
     for p, text_ in outputs:
         if not p.exists() or p.read_text(encoding="utf-8") != text_:
             p.write_text(text_, encoding="utf-8", newline="\n")
-    print(f"{len(records)} chain(s): {', '.join(k for k, _, _ in records)}; "
-          f"default configuration {len(config)} bytes")
+    print(f"Default configuration {len(config)} bytes; {compared}")
     return 0
 
 

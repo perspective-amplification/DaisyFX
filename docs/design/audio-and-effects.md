@@ -32,7 +32,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 1 | `ModDelayEffect` | `mod_delay` |
 | 2 | `SlapbackDelayEffect` | `slapback` |
 | 3 | `ReverbEffect` | `reverb` |
-| 4 | `ChainEffect` (standard chain `chains/parallel_delay.json`) | `parallel_delay` |
+| 4 | `ChainEffect` (standard chain `parallel_delay`, from DaisyChains) | `parallel_delay` |
 | 5 | `ChorusEffect` | `chorus` |
 | 6 | `FlangerEffect` | `flanger` |
 | 7 | `PhaserEffect` | `phaser` |
@@ -46,10 +46,10 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 15 | `CompressorEffect` | `compressor` |
 | 16 | `NoiseGateEffect` | `noise_gate` |
 | 17 | `ToneStackEffect` | `tone_stack` |
-| 18 | `ChainEffect` (standard chain `chains/streets.json`) | `streets` |
-| 19 | `ChainEffect` (standard chain `chains/fly.json`) | `fly` |
-| 20 | `ChainEffect` (standard chain `chains/mysterious.json`) | `mysterious` |
-| 21 | `ChainEffect` (standard chain `chains/sandman.json`) | `sandman` |
+| 18 | `ChainEffect` (standard chain `streets`, from DaisyChains) | `streets` |
+| 19 | `ChainEffect` (standard chain `fly`, from DaisyChains) | `fly` |
+| 20 | `ChainEffect` (standard chain `mysterious`, from DaisyChains) | `mysterious` |
+| 21 | `ChainEffect` (standard chain `sandman`, from DaisyChains) | `sandman` |
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 
