@@ -18,6 +18,8 @@ with the same key as one of them is the same chain.
         # compile another configuration into a record file, to upload with
         # PUT_CONFIGURATION (tools/link-test), or upload the JSON itself
         # from DaisyControl
+    python tools/chains/chainc.py --chain a.json b.json
+        # check chain files from anywhere, such as a chain library
 
 The record layout here must match core/chain/chain.cpp; the host tests
 (tests/host/chaintests.cpp) decode every record, encode it again and
@@ -51,6 +53,8 @@ KEY_LEN, NAME_LEN, OPTION_LEN = 16, 24, 16
 MAX_NODES, MAX_DEPTH, MAX_CONTROLS, MAX_FIXED, MAX_MAPPINGS, MAX_OPTIONS = 32, 6, 32, 128, 64, 16
 NONE = 255
 ROW_HIDDEN, ROW_AUTO = 255, 254
+CHAIN_FILE_FORMAT = 1          # the newest chain file format this script knows
+AUTHOR_LEN, LICENCE_LEN = 100, 64
 
 KINDS = {"value": 0, "enum": 1, "time": 2, "integer": 3}
 CURVES = {"lin": 0, "log": 1, "log_a": 2, "reverse_log": 3, "w_taper": 4, "squared": 5, "cubed": 6}
@@ -85,6 +89,30 @@ def text(path, s, cap, where, allow_empty=False, key=False):
     if len(s) > cap - 1:
         fail(path, f"{where}: '{s}' is longer than {cap - 1} characters")
     return s
+
+
+def check_credits(path, chain):
+    """Checks a chain's format, author, licence and requires, which never
+    reach the record (docs/design/chain-json.md, Credits and versions)."""
+    fmt = chain.get("format", 1)
+    if not isinstance(fmt, int) or isinstance(fmt, bool) or fmt < 1:
+        fail(path, "format: a whole number from 1")
+    if fmt > CHAIN_FILE_FORMAT:
+        fail(path, f"format {fmt} is newer than this script knows ({CHAIN_FILE_FORMAT}): update DaisyFX's tools")
+    if "author" in chain:
+        a = chain["author"]
+        if not isinstance(a, str) or not 1 <= len(a) <= AUTHOR_LEN:
+            fail(path, f"author: text of 1-{AUTHOR_LEN} characters")
+        if any(ord(c) < 0x20 or 0x7F <= ord(c) < 0xA0 for c in a):
+            fail(path, "author: has control characters")
+    if "licence" in chain:
+        lic = chain["licence"]
+        if not isinstance(lic, str) or not re.fullmatch(r"[A-Za-z0-9.+-]{1,%d}" % LICENCE_LEN, lic):
+            fail(path, "licence: an SPDX licence identifier, such as CC-BY-4.0")
+    if "requires" in chain:
+        r = chain["requires"]
+        if not isinstance(r, str) or not re.fullmatch(r"\d+\.\d+\.\d+", r):
+            fail(path, "requires: a DaisyFX version such as 1.1.0, without a v")
 
 
 class Writer:
@@ -167,6 +195,8 @@ def load(path):
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         fail(path, f"not valid JSON: {e}")
+    except (OSError, UnicodeDecodeError) as e:
+        fail(path, f"cannot be read: {e}")
 
 
 def convert(path, chain=None):
@@ -178,7 +208,9 @@ def convert(path, chain=None):
     if not isinstance(chain, dict):
         fail(path, "a chain is a JSON object")
     check_keys(path, chain, ("key", "name", "schema", "envelope", "pulse", "tempo", "tree",
-                             "fixed", "start", "controls", "note"), "chain")
+                             "fixed", "start", "controls", "note",
+                             "format", "author", "licence", "requires"), "chain")
+    check_credits(path, chain)
     key = text(path, chain.get("key"), KEY_LEN, "key", key=True)
     if not inline and path.stem != key:
         fail(path, f"the file is named for its key: {key}.json")
@@ -505,9 +537,22 @@ def main():
     parser.add_argument("--check", action="store_true", help="fail if the header is out of date")
     parser.add_argument("--config", type=pathlib.Path, help="compile this configuration instead, to --out")
     parser.add_argument("--out", type=pathlib.Path, help="record file for --config")
+    parser.add_argument("--chain", type=pathlib.Path, nargs="+", metavar="FILE",
+                        help="check these chain files, from anywhere, and nothing else")
     args = parser.parse_args()
     if (args.config is None) != (args.out is None):
         parser.error("--config and --out go together")
+    if args.chain and (args.config or args.check):
+        parser.error("--chain goes alone")
+    if args.chain:
+        try:
+            for p in args.chain:
+                key, record, _ = convert(p)
+                print(f"{p}: {key}, {len(record)} bytes")
+        except ChainError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        return 0
     try:
         records = [convert(p) for p in sorted(CHAINS.glob("*.json"))]
         if args.config is not None:

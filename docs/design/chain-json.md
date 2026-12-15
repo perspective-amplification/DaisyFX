@@ -6,12 +6,13 @@ Chains and configurations are written as JSON: the standard chains in `chains/`,
 python tools/chains/chainc.py                                # writes effects/defaultconfiguration.h
 python tools/chains/chainc.py --check                        # fails if that header is out of date
 python tools/chains/chainc.py --config my.json --out my.bin  # a configuration record, to upload
+python tools/chains/chainc.py --chain a.json b.json         # checks chain files from anywhere, such as a library
 ```
 
 ## Conventions
 
 - Every object may have a `"note"` field, free text for readers. It is ignored and never reaches the record.
-- Any other field not listed here is an error.
+- Any other field not listed here is an error. A chain may also have `format`, `author`, `licence` and `requires` ([Credits and versions](#credits-and-versions)), which never reach the record either.
 - **Numbers** are JSON numbers. `true` and `false` are not accepted where a number is expected. Floats are written as IEEE 754 single precision (`struct.pack("<f")`), little-endian, so a value is rounded to the nearest `f32`. Some fields, marked *truncated*, are converted with Python's `int()`: a fractional value is cut toward zero without an error. The value must then fit its byte (0-255), or the script fails.
 - **Type keys** use `a`-`z`, `0`-`9` and `_`, are 1-15 characters, and are written as a string.
 - **Text** (names, option labels) is printable ASCII (`0x20`-`0x7E`). Names are 1-23 characters unless marked as allowed to be empty. Option display strings are 1-15 characters.
@@ -36,8 +37,23 @@ One chain is a JSON object. In `chains/` each file holds one chain and is named 
 | `fixed` | no | list | `[]` | fixed values, at most 128 |
 | `start` | no | list | `[]` | starting values, at most 64 |
 | `controls` | no | list | `[]` | control records, at most 32 |
+| `format` | no | integer, 1 | 1 | none: the chain file format, for readers |
+| `author` | no | text, 1-100, any characters | | none: who wrote the chain |
+| `licence` | no | SPDX licence identifier | | none: the licence the chain is shared under |
+| `requires` | no | version, `X.Y.Z` | | none: the oldest DaisyFX release with every effect and parameter the chain uses |
 
 The record's `flags` byte is always 0.
+
+### Credits and versions
+
+`format`, `author`, `licence` and `requires` are for chains shared as files, such as those in [DaisyChains](https://github.com/perspective-amplification/DaisyChains) (from 2026-12-15). Like `note`, none of them reaches the record, so a chain read back from the pedal has none of them: they travel with the JSON, in chain files and in configuration files that write the chain out.
+
+- `format` is the version of this chain file format. Only 1 exists; a file without it is format 1. A reader refuses a format newer than it knows, and says to update it.
+- `author` is text for people: 1-100 characters, any Unicode except control characters (unlike names, which go into the record and are ASCII).
+- `licence` is one [SPDX licence identifier](https://spdx.org/licenses/), such as `CC-BY-4.0`: 1-64 characters of `A`-`Z`, `a`-`z`, `0`-`9`, `.`, `-` and `+`. Whether it is a listed identifier is not checked.
+- `requires` is three whole numbers separated by dots, such as `1.1.0`, without a `v`. It is a hint, for showing a chain the pedal could not build and saying why: whether the chain fits a pedal is decided by the pedal's own effect list, which an app checks the chain against.
+
+Readers older than these fields (`chainc.py` before 2026-12-15, DaisyControl up to v1.3.0) refuse a chain that has them, as an unknown field.
 
 ### Tree
 
@@ -203,7 +219,7 @@ Neither `chainc.py` nor `PUT_CONFIGURATION` checks whether a value's parameter e
 
 | Check | `chainc.py` | Pedal |
 | --- | --- | --- |
-| JSON fields, names and references within the file | yes | |
+| JSON fields, names and references within the file, and a chain's credits and versions | yes | |
 | Record structure, counts, strings, tree, control ranges and references | yes | `chain::Decode()`, `config::Decode()` |
 | Effect keys exist; pool limits | | `ConfigurationFits()`, on upload and at startup |
 | Fixed values, mappings and starting values name real parameters; starting values in range | host tests for the standard chains | `ChainEffect` when built: an invalid chain passes audio through and shows the fault |
