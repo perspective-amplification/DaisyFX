@@ -32,7 +32,8 @@ $(error PLATFORM must be 'stereo' or 'amp', got '$(PLATFORM)')
 endif
 
 # Each platform gets its own build directory, so switching PLATFORM cannot
-# leave objects from the other one behind.
+# leave objects from the other one behind (and the CPU limit test build its
+# own, build-<platform>-cputest).
 #
 # BUILD_DIR has to arrive as a command-line assignment: the core makefile sets
 # it with '=' (which would clobber anything we set before the include) and uses
@@ -45,13 +46,21 @@ PERSPECTIVE_GOALS := $(or $(MAKECMDGOALS),all)
 
 .PHONY: $(PERSPECTIVE_GOALS)
 $(PERSPECTIVE_GOALS):
-	@$(MAKE) --no-print-directory PLATFORM=$(PLATFORM) BUILD_DIR=build-$(PLATFORM) $@
+	@$(MAKE) --no-print-directory PLATFORM=$(PLATFORM) BUILD_DIR=build-$(PLATFORM)$(if $(filter 1,$(CPU_LIMIT_TEST)),-cputest) $@
 
 else
 
 # Firmware build identifier, reported to the control app (see version.cpp).
 # The escaped quotes work whether make runs commands through sh or cmd.
 PERSPECTIVE_GIT_DESCRIBE := $(strip $(shell git describe --tags --match "v*" --always --dirty))
+
+# CPU_LIMIT_TEST=1: the measurement check's test build (step 7), which builds
+# chains up to 96% of a block (configlimits.h). Its own build directory, and
+# a version ending in -cputest, so it is never taken for a release.
+ifeq ($(CPU_LIMIT_TEST),1)
+C_DEFS += -DPERSPECTIVE_CPU_LIMIT_TEST
+PERSPECTIVE_GIT_DESCRIBE := $(PERSPECTIVE_GIT_DESCRIBE)-cputest
+endif
 C_DEFS += -DFIRMWARE_GIT_DESCRIBE=\"$(or $(PERSPECTIVE_GIT_DESCRIBE),unknown)\"
 
 # Library Locations

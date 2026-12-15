@@ -23,8 +23,16 @@ namespace limits {
 // making a configuration once accepted unusable. Starting values, to be
 // tuned on hardware.
 constexpr uint16_t kWarnPerMille = 700;
+#if defined(PERSPECTIVE_CPU_LIMIT_TEST)
+// The measurement check's test build (make CPU_LIMIT_TEST=1, step 7): chains
+// up to 96% are built, to find where the block runs out. Never released:
+// its version ends in -cputest, which the release tool refuses.
+constexpr uint16_t kRefusePerMille = 960;
+constexpr uint16_t kKeepPerMille = 960;
+#else
 constexpr uint16_t kRefusePerMille = 850;
 constexpr uint16_t kKeepPerMille = 920;
+#endif
 // A cost not measured
 constexpr uint16_t kUnknown = 0xFFFF;
 // An effect type with no buffer pool: as many as the heap allows

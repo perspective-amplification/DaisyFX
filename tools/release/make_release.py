@@ -157,7 +157,9 @@ def cmd_release(args):
             problems.append(f"platform is {platform_id}, expected {PLATFORMS[platform]}")
         if name != FIRMWARE_NAME:
             problems.append(f"name is {name!r}")
-        if version != args.version:
+        if version.endswith("-cputest"):
+            problems.append("it is the CPU limit test build (make CPU_LIMIT_TEST=1), never released")
+        elif version != args.version:
             problems.append(f"version is {version!r}, expected {args.version!r} (build from a clean checkout of the tag)")
         if not 0 < len(data) <= MAX_APP_SIZE:
             problems.append(f"size {len(data)} is outside 1..{MAX_APP_SIZE}")

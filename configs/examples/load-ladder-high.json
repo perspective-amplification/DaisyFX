@@ -1,0 +1,252 @@
+{
+  "name": "Load ladder, high",
+  "note": "For DaisyFX's measurement check, step 7, with the CPU limit test build only (make CPU_LIMIT_TEST=1), which builds chains up to 96% of a block: the normal build refuses this configuration, as every chain is at or over its 85%. Chains of primitive effects whose silent timings, from the stereo build's table, add up to 77%, 80%, 83% and 86% of a block, which the pedal measured about 7 to 9% higher in the load ladder (load_77, the first chain here, measured 84%); so about 84%, 87%, 90% and 94%, to be confirmed by the pedal's own figures. One sound each, to find where the callback's longest run in play reaches the block. Uploading it replaces the configuration and the sounds: back both up first. Compile with python tools/chains/chainc.py --config configs/examples/load-ladder-high.json --out configs/examples/load-ladder-high.bin, or upload the JSON from DaisyControl.",
+  "chains": [
+    {
+      "chain": {
+        "key": "high_84",
+        "name": "High 84",
+        "schema": 1,
+        "note": "Measurement check step 7: motor_wah 28% + autowah_v2 26% + autowah 14% + chorus 5% + delay 3% + wah 1% in series, 77% from the stereo build's silent timings; expected 84% on stereo with the protocol version 18 build (it was load_77, 840 us). K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "effect": "motor_wah",
+              "as": "motor_wah"
+            },
+            {
+              "effect": "autowah_v2",
+              "as": "autowah_v2"
+            },
+            {
+              "effect": "autowah",
+              "as": "autowah"
+            },
+            {
+              "effect": "chorus",
+              "as": "chorus"
+            },
+            {
+              "effect": "delay",
+              "as": "delay"
+            },
+            {
+              "effect": "wah",
+              "as": "wah"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "high_87",
+        "name": "High 87",
+        "schema": 1,
+        "note": "Measurement check step 7: motor_wah 28% + autowah_v2 26% + autowah 14% + chorus 5% + delay 3% + wah 1% + tremolo 2% + compressor 1% in series, 80% from the stereo build's silent timings; expected about 87%. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "effect": "motor_wah",
+              "as": "motor_wah"
+            },
+            {
+              "effect": "autowah_v2",
+              "as": "autowah_v2"
+            },
+            {
+              "effect": "autowah",
+              "as": "autowah"
+            },
+            {
+              "effect": "chorus",
+              "as": "chorus"
+            },
+            {
+              "effect": "delay",
+              "as": "delay"
+            },
+            {
+              "effect": "wah",
+              "as": "wah"
+            },
+            {
+              "effect": "tremolo",
+              "as": "tremolo"
+            },
+            {
+              "effect": "compressor",
+              "as": "compressor"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "high_90",
+        "name": "High 90",
+        "schema": 1,
+        "note": "Measurement check step 7: motor_wah 28% + autowah_v2 26% + autowah 14% + twelve_string 12% + tremolo 2% + compressor 1% in series, 83% from the stereo build's silent timings; expected about 90%. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "effect": "motor_wah",
+              "as": "motor_wah"
+            },
+            {
+              "effect": "autowah_v2",
+              "as": "autowah_v2"
+            },
+            {
+              "effect": "autowah",
+              "as": "autowah"
+            },
+            {
+              "effect": "twelve_string",
+              "as": "twelve_string"
+            },
+            {
+              "effect": "tremolo",
+              "as": "tremolo"
+            },
+            {
+              "effect": "compressor",
+              "as": "compressor"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "high_94",
+        "name": "High 94",
+        "schema": 1,
+        "note": "Measurement check step 7: motor_wah 28% + autowah_v2 26% + autowah 14% + twelve_string 12% + chorus 5% + wah 1% in series, 86% from the stereo build's silent timings; expected about 94%. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "effect": "motor_wah",
+              "as": "motor_wah"
+            },
+            {
+              "effect": "autowah_v2",
+              "as": "autowah_v2"
+            },
+            {
+              "effect": "autowah",
+              "as": "autowah"
+            },
+            {
+              "effect": "twelve_string",
+              "as": "twelve_string"
+            },
+            {
+              "effect": "chorus",
+              "as": "chorus"
+            },
+            {
+              "effect": "wah",
+              "as": "wah"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0,
+              "curve": "lin"
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "sounds": [
+    {
+      "chain": "high_84"
+    },
+    {
+      "chain": "high_87"
+    },
+    {
+      "chain": "high_90"
+    },
+    {
+      "chain": "high_94"
+    }
+  ]
+}

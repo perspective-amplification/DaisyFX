@@ -85,11 +85,28 @@ void Perspective::Init() {
     // Initialize perspective-specific UI elements
     RegisterEventListeners();
 
+    // A block's length, for counting callbacks that run longer than one:
+    // libDaisy's default block, 48 samples, as EffectBuilder::BlockTicks()
+    float sampleRate = hardware.AudioSampleRate();
+    if (sampleRate > 0.0f) {
+        runTiming_.blockTicks = static_cast<uint32_t>(48.0f / sampleRate * 1e6f * static_cast<float>(ticksPerUs_));
+    }
+    runTiming_.Reset(System::GetTick());
+
+#if defined(PERSPECTIVE_CPU_LIMIT_TEST)
+    // Kept until the app connects, as start-up lines are
+    logging::Warn("CPU limit test build: chains are left out only at %u%%; for the measurement check, not for playing",
+                  static_cast<unsigned>(limits::kRefusePerMille / 10u));
+#endif
+
     hardware.StartAudio(AudioCallback);
 }
 
 void Perspective::Exec() {
     while(true) {
+        // Timing only: the longest pass of this loop since the sound changed
+        runTiming_.RecordLoop(System::GetTick());
+
         if (mode_ == PerspectiveMode::TUNER) {
             // In tuner mode skip control/event processing - only sw1 is polled, for exit.
             // Debounced, so the release after entering cannot bounce into an exit.
@@ -291,8 +308,7 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
     }
     audioPeak_ = peak;
 
-    uint32_t elapsed = System::GetTick() - callbackStart;
-    if (elapsed > callbackMaxTicks_) callbackMaxTicks_ = elapsed;
+    runTiming_.RecordCallback(System::GetTick() - callbackStart);
     blockSize_ = static_cast<uint32_t>(size);
 }
 
@@ -841,7 +857,7 @@ void Perspective::UpdateCurrentEffect() {
             ? static_cast<unsigned long>(blockSize_ * 1000000.0f / sampleRate) : 0;
         logging::Debug("Timing: %s Update() %lu us; callback max %lu us; block %lu us",
                        currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsed / ticksPerUs_),
-                       static_cast<unsigned long>(callbackMaxTicks_ / ticksPerUs_), blockUs);
+                       static_cast<unsigned long>(runTiming_.callbackMaxTicks / ticksPerUs_), blockUs);
     }
 }
 
@@ -861,10 +877,24 @@ void Perspective::LogSwitchTiming(const char* what, uint32_t startTick) {
                    currentEffect_->GetTypeKey(), static_cast<unsigned long>(elapsed / ticksPerUs_), blockUs);
 }
 
+// What the sound being left did in play, from its selection to now: the
+// callback's longest run, how many runs took longer than a block (each one a
+// late block, heard as a click or dropout), and the foreground loop's longest
+// pass, which knobs, the display and the control link wait on. A pass that
+// saved the sound list or settings is in it too.
+void Perspective::LogPlayTiming() {
+    if (!currentEffect_) return;
+    logging::Debug("Timing: %s in play: callback max %lu us, over a block %lu times; loop max %lu us",
+                   currentEffect_->GetTypeKey(),
+                   static_cast<unsigned long>(runTiming_.callbackMaxTicks / ticksPerUs_),
+                   static_cast<unsigned long>(runTiming_.overBlock),
+                   static_cast<unsigned long>(runTiming_.loopMaxTicks / ticksPerUs_));
+}
+
 // Each effect gets its own maxima
 void Perspective::ResetTiming() {
     updateMaxTicks_ = 0;
-    callbackMaxTicks_ = 0;
+    runTiming_.Reset(System::GetTick());
 }
 
 // STATE: the row E1 has selected while playing with the sound menu closed
@@ -1096,6 +1126,7 @@ void Perspective::SelectSound(size_t index) {
     }
 
     const uint32_t switchStart = System::GetTick();
+    LogPlayTiming();
     Effect* next = effects_[chain];
     bool newChain = next != currentEffect_;
     if (newChain) {
