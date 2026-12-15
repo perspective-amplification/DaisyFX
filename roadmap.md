@@ -228,6 +228,7 @@ For DaisyFX:
 - The standard chains (`chains/fly.json`, `mysterious.json`, `parallel_delay.json`, `sandman.json`, `streets.json`) move to DaisyChains, which becomes where they are changed.
 - `configs/default.json` still writes them out in full, as every configuration does. `tools/chains/chainc.py` checks those copies against DaisyChains (a checkout beside DaisyFX, as DaisyControl's CI does with DaisyFX) instead of against `chains/`.
 - Decided 2026-12-15 (details in DaisyControl's roadmap): chains are CC BY 4.0, each with `author` and `licence`, so the release notice credits the authors of the chains in `default.json`. Each chain file states `"format": 1` and `"requires"`, the oldest DaisyFX release with every effect and parameter it uses; the app still checks a chain against the pedal's own effect list, which decides. DaisyFX's part: an effect or parameter added in a release is the point where `requires` moves on, so a release that adds one should make that visible (for example, an effect list published with the release, which DaisyChains' CI could check `requires` against; not yet planned).
+- Also decided 2026-12-15: a library publishes an `index.json` that a script in DaisyChains generates from the chain files, and DaisyControl fetches library data (JSON only) only when the user acts. Neither changes DaisyFX, whose firmware release index and binaries stay as they are.
 - Open: whether DaisyFX keeps a copy of the chain files (for building without DaisyChains) or only the copies in `default.json`.
 
 ## Decisions to make with the owner
