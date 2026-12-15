@@ -219,6 +219,16 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 - [x] Clear an effect's retained buffers once it is left, so switching back to it does not replay old audio (asked by the owner 2026-12-14, after a burst of old guitar on switching to a delay sound on stereo with v1.0.0). Done in the firmware ([leaving an effect](docs/design/audio-and-effects.md#leaving-an-effect)): a left effect's delay lines, reverb tank, pitch shifter and chorus buffers are cleared from the foreground, 16 KB a pass, and whatever is left when it is selected again is cleared in that switch while the audio passes dry; sounds on the same chain keep their tails. Checked by host tests (each effect with buffers plays exact silence after clearing, in passes and when selected again mid-clear; the factory chains; a selected effect is never cleared) and both builds. On a pedal (stereo, test build v1.0.0-6-g2e8ceb8-dirty, 2026-12-14): the owner found the burst of old guitar on switching back to a delay sound gone. Checked again with the protocol version 18 build (v1.0.0-13-g1214bd7, 2026-12-14): no burst of old audio on switching back; switches dry for at most 38 us; switching away from streets and straight back by footswitch logged no `cleared in the switch` line, the clearing having finished first, so that path ran only in the host tests; tails carry over between two sounds on the same chain. Released in v1.1.0 (2026-12-14). Not yet on the amp.
 - [ ] Consider spillover/crossfades when switching effects, accounting for retained buffers, concurrent DSP cost and sound semantics.
 
+## Proposal: standard chains from DaisyChains
+
+Proposed by the owner 2026-12-15, not yet planned in detail or started. Chains are the user's choice and people should be able to share them, so chains get a library of their own, [DaisyChains](https://github.com/perspective-amplification/DaisyChains) (created empty), with Perspective Amplification's base set and a layout others can copy for their own libraries; DaisyControl gets a chain browser for them (see DaisyControl's roadmap, "Proposal: chain libraries").
+
+For DaisyFX:
+
+- The standard chains (`chains/fly.json`, `mysterious.json`, `parallel_delay.json`, `sandman.json`, `streets.json`) move to DaisyChains, which becomes where they are changed.
+- `configs/default.json` still writes them out in full, as every configuration does. `tools/chains/chainc.py` checks those copies against DaisyChains (a checkout beside DaisyFX, as DaisyControl's CI does with DaisyFX) instead of against `chains/`.
+- Open: whether DaisyFX keeps a copy of the chain files (for building without DaisyChains) or only the copies in `default.json`; and how a chain states the firmware it needs, so a chain using a newer effect is not offered to an older pedal.
+
 ## Decisions to make with the owner
 
 Which hardware/build variant is the main development target? Which changes would improve actual playing most? What test hardware is available for repeatable audio and persistence checks?
