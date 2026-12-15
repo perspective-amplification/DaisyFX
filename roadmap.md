@@ -4,7 +4,7 @@ Development priorities. The USB control section is the agreed direction; the sec
 
 ## USB control and configurable chains
 
-Agreed direction (December 2026). Phases 1 to 5 are done; each item says what has been checked on hardware. Checking the amp build is parked: its split of processing (FX loop on channel 0, cab simulator on channel 1) is largely independent of the effect code, and no amp hardware is available at present. Each phase still lists it as not yet checked.
+Agreed direction (December 2026). Phases 1 to 5 are done; each item says what has been checked on hardware. Checking the amp build was parked: its split of processing (FX loop on channel 0, cab simulator on channel 1) is largely independent of the effect code, and no amp hardware was thought to be available. Every pedal runs either build (the owner, 2026-12-15; for a full amp test, patch the left output to the right input and send the right output to the amplifier), and the amp build passed DaisyControl's v1.0.0 hardware check on 2026-12-14. Items below written before then may still list it as not yet checked.
 
 ### Goal
 
@@ -248,7 +248,7 @@ What is already there: with only one input plugged in, the stereo build already 
 
 To decide when it is planned:
 
-1. **The amp build**, whose main path is mono: refuse a chain with a split there (proposed: the configuration check says it needs the stereo build, so nothing plays half a chain), or run child 0 only.
+1. **The amp build**, whose main path is mono. Proposed (the owner, 2026-12-15): sum to mono. The mono input feeds both children, and the split's output is the average of the two, so the rest of the chain and the FX loop output (channel 0) stay mono; the cab simulator is on its own path (channel 1) and is not affected. Every chain then plays on both builds, sounding as the stereo build does with only one output plugged in (question 2). It costs both sides' processing on top of the cab simulator, which the pedal's measurement of the chain includes. The alternatives were to refuse a chain with a split on the amp build, or to run child 0 only.
 2. **One output plugged in**: the stereo build already senses whether the right output jack is plugged in and, if not, averages both sides into output 0 ([platform routing](docs/design/audio-and-effects.md#platform-routing)). So the mix back to mono at the outputs is already driven by the jacks, as the owner suggested 2026-12-15, for a split chain as for any other. Proposed: say so where the split is explained, with nothing changed; check on the pedal that a split chain into one output sounds right (two different sides averaged, each at half level).
 3. **Chain file format**: proposed that a chain with a split is written as format 2 and one without stays format 1, since format 2 only adds the node kind; a format 2 reader reads both, which is one reader and not compatibility code. Or every chain moves to format 2, rewriting DaisyChains' chains.
 4. **Block settings**: none proposed (the split has no dry level or gains); a left/right level could come later as settings of the block, as the parallel block's are.
@@ -256,6 +256,16 @@ To decide when it is planned:
 6. **Merging back to mono inside the chain** (asked by the owner 2026-12-15): a way to mix the two sides together again partway through, for example a split of two different delays merged into one mono reverb that then feeds both outputs. This is a choice in the chain, not the jacks' (question 2 covers the outputs). Options: a merge block (node kind 4), whose single child gets the average of left and right and whose output goes to both sides; a setting of the split block that sums its two sides at its end; or nothing, as a stereo effect after a split already processes each side, and a chain can be built with the shared part before the split instead. Proposed: decide with the owner when planning, from the rigs the owner wants to build.
 
 Order proposed: (1) after the measurement check's hardware items (the 70%/85% limits tuned on the pedal) and the hardware smoke checklist, since a split is a new way to load the processor; (2) this repository first: the protocol document (version 19), `chain-json.md`, `chains.md` and `chainc.py`; (3) `ChainEffect` and host tests, then listening tests on the stereo build; (4) DaisyControl at protocol version 19 only (its roadmap has its part), released after the firmware; (5) a split chain in DaisyChains, by the owner's choice.
+
+## Proposal: cab impulse responses over the control link
+
+Asked by the owner 2026-12-15, parked until the measurement check's step 7 and split blocks are done; not planned in detail or started. The amp build's cab simulator (`effects/cabsimeffect.cpp`, on channel 1, never part of a chain) is a set of filters: low cut, resonance and presence peaks, a fourth-order rolloff and level. A recorded cab impulse response (IR) would sound closer to a real cabinet. The hardware has no SD card, so the IRs would come from the control app.
+
+- **Upload**: a new message, for example `PUT_CAB_IR`, paged as `PUT_CONFIGURATION` is, checked page by page and written to flash on the last, then `ACK`. It changes the pedal, so the app sends it only when the user acts, with a confirmation. It could come with protocol version 19, with split blocks. The protocol document comes first.
+- **Size**: a cab IR is typically 1024 to 2048 samples at 48 kHz (21 to 43 ms): 4 to 8 KB as 32-bit floats, half as 16-bit. Which length, sample format and sample rates to accept is to decide; the app would convert a `.wav` file to it.
+- **Storage**: the storage area has two unused ranges, `0x780000`-`0x7ACFFF` (180 KiB, reserved for global settings) and `0x7DF000`-`0x7FFFFF` (132 KiB, the old presets), room for a few dozen IRs ([presets and storage](docs/design/presets-and-storage.md)). The QSPI between the firmware's 480 KiB and the storage area is larger, but whether a firmware update ever erases it is to be checked before anything is kept there.
+- **Processor**: the cost, not the space, decides it. Direct convolution with 1024 samples is about 49,000 multiply-adds a block; on the Seed's Cortex-M7 that is roughly estimated at 10 to 15% of the block, unmeasured, on every block of the amp build beside the chain. Partitioned (FFT) convolution costs much less per sample of IR, for more code. Step 7's amp results say how much room there is; the chosen method is measured on the pedal before the levels are set again.
+- **Questions**: how many IRs, and choosing one (a setting, as the cab's rolloff and presence are now, or per sound); whether the filters stay as the choice with no IR loaded, or run after an IR; the IR's level; what the stereo build does (nothing, presumably: it has no cab path).
 
 ## Decisions to make with the owner
 
