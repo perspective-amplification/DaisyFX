@@ -76,7 +76,7 @@ Needs Chrome or Edge (WebUSB and Web Serial). On Windows, see the driver step be
 
 1. Connect to the pedal on the test page (or in the app). `INFO` gives the pedal's firmware, version, platform and bootloader.
 2. Choose a `.bin` file, or **Latest release** to download the newest release for the pedal's platform (size and hash are checked).
-3. The page refuses a file without an identity record, for another platform or firmware, or too large for the 480 KB SRAM application limit. It warns if the pedal already runs that version.
+3. The page refuses a file without an identity record, for another platform or firmware, or too large for the 480 KB SRAM application limit. It warns if the pedal already runs that version. A file for the other platform is accepted only when the user has chosen to switch builds ([switching builds](#switching-builds)).
 4. **Update pedal** sends `ENTER_BOOTLOADER`. The pedal restarts into the Daisy bootloader's update mode (USB `0483:df11`) and stays there.
 5. The first time, the browser asks you to select the pedal in update mode. After that the page finds it automatically.
 6. The page writes the file at `0x90040000`, erasing only the sectors it covers, then tells the bootloader to start it. This is the same as `make program-dfu`; the stored sounds, configuration and settings are not touched ([stored data](#stored-data)).
@@ -87,6 +87,17 @@ The storage area is never written by an update, so the stored sounds, configurat
 
 - A newer release keeps them if it can still read them. While the only pedals are the owner's (decided 2026-12-15; [compatibility](protocol.md#compatibility)), a release may instead change a stored format with a deliberate reset, as its notes say ([storage compatibility rules](design/presets-and-storage.md#compatibility-rules)), so back up the sounds and the configuration in DaisyControl before updating. DaisyFX v1.0.0 to v1.1.0 kept them, migrating where a format changed.
 - Going back to an older release is not promised to read what a newer one stored. Back up the sounds and the configuration first; nothing is erased, so updating forward again finds them.
+
+### Switching builds
+
+Every pedal runs either build, stereo or amp: they differ in routing, not hardware. An app may write the other platform's file in a normal update, but only when the user has chosen that build, never because of the file chosen, and with a confirmation that names the change (for example "from the stereo build to the amp build") and what it does to stored data. Every other check still applies: the identity record, the firmware name, the size, a release's hash, and the safety rules below. Without that choice, a file for the other platform is refused as before.
+
+Stored data has one format on both builds, so a switch keeps it:
+
+- The sounds and the configuration are kept and used as they are. Each chain is measured again at the next start, now on the new build, whose figures differ (the amp build runs a chain in mono); a chain at or over the keep level is left out, as at any startup ([configurations](design/configurations.md)).
+- The settings are kept by ID ([global settings](design/presets-and-storage.md#global-settings)). The stereo build ignores the amp build's cab settings (IDs 4 to 6), and drops them the next time it writes its settings; the amp build then starts its cab from the defaults.
+
+Recovery, which cannot ask the pedal, already has the user choose the build.
 
 ### Safety rules
 
