@@ -4,7 +4,7 @@ The message protocol between a Daisy firmware and a control app (DaisyControl). 
 
 Protocol version: **18**.
 
-The protocol is independent of the transport. It is used over USB CDC serial (Web Serial in the browser) on the Daisy Seed's built-in micro-USB socket. Baud rate and other line settings are ignored.
+The protocol is independent of the transport. It is used over USB CDC serial on the Daisy Seed's built-in USB socket (micro-USB, or USB-C on the Daisy Seed 3). A browser reaches it with Web Serial, or with WebUSB where Web Serial offers no USB serial port (Chrome on Android, found 2026-12-19): the app claims the CDC data interface and uses its two bulk endpoints, as found in the device's descriptors. Baud rate and other line settings, and the control lines, are ignored, so an app need not set them.
 
 ## Framing
 
