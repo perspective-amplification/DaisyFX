@@ -20,8 +20,8 @@ namespace limits {
 // over keep (protocol version 18), and one between the two is kept with a
 // warning (EffectBuilder::ApplyCpuLimits(), CheckChainCpu()). A chain's
 // measurement varies by a point or two between startups: keep stops that
-// making a configuration once accepted unusable. Starting values, to be
-// tuned on hardware.
+// making a configuration once accepted unusable. Kept after the measurement
+// check's step 7 (2026-12-21): on stereo a chain at 92% played cleanly.
 constexpr uint16_t kWarnPerMille = 700;
 #if defined(PERSPECTIVE_CPU_LIMIT_TEST)
 // The measurement check's test build (make CPU_LIMIT_TEST=1, step 7): chains
