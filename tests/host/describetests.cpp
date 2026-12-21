@@ -647,7 +647,7 @@ void TestRowView() {
     CHECK(RowOf(&e, 3) == -1 && RowOf(&e, 5) == NUM_PARAMETER_ROWS - 1);
     // A new sound selects the lowest row
     CHECK(FirstInRowOrder(&e) == 1);
-    CHECK(FirstInRowOrder(nullptr) == -1);
+    CHECK(FirstInRowOrder(static_cast<Effect*>(nullptr)) == -1);
     // Forward: row 0, 5 (index 0, then 4), 12, 31, wrapping to row 0
     CHECK(AdjacentInRowOrder(&e, 1, 1) == 0);
     CHECK(AdjacentInRowOrder(&e, 0, 1) == 4);
@@ -662,7 +662,7 @@ void TestRowView() {
     // From nothing selected, or a hidden one: the first, or the last going back
     CHECK(AdjacentInRowOrder(&e, -1, 1) == 1 && AdjacentInRowOrder(&e, 3, 1) == 1);
     CHECK(AdjacentInRowOrder(&e, -1, -1) == 5);
-    CHECK(RowsUsed(&e) == NUM_PARAMETER_ROWS && RowsUsed(nullptr) == 0);
+    CHECK(RowsUsed(&e) == NUM_PARAMETER_ROWS && RowsUsed(static_cast<Effect*>(nullptr)) == 0);
 
     // The view moves just far enough: the row at the top moving up, at the
     // bottom moving down
@@ -777,16 +777,15 @@ void TestRoleKnobs() {
     CHECK(describe::RoleKnobs(knobs, 2) == 2 && knobs[0] == 0 && knobs[1] == 1 && knobs[2] == 0xAA);
 }
 
-// Settings keep encoder and push bindings; a push is numbered by its
-// encoder (protocol version 13: Start On, on E2's push, is binding 3,
-// control 1)
+// SETTINGS can describe encoder and push bindings; a push is numbered by its
+// encoder. No setting has used one since protocol version 19
 void TestSettingsBindings() {
     auto* tuning = new ValueParameter("E1 Tuner Ref", 420.0f, 460.0f, 440.0f, 2);
     tuning->BindEncoder(ENCODER_1_IDX, 0.5f);
     auto* bypass = new EnumParameter("E2 Bypass", {"Pass", "True"}, 0, 3);
     bypass->BindEncoder(ENCODER_2_IDX);
     auto* startOn = new EnumParameter("E2 Btn Start", {"First", "Last"}, 0, 4);
-    startOn->BindButton(ENCODER_2_BUTTON_IDX);  // As PedalSettings binds it
+    startOn->BindButton(ENCODER_2_BUTTON_IDX);
     auto* other = new EnumParameter("E1 Btn", {"A", "B"}, 0, 5);
     other->BindButton(ENCODER_1_BUTTON_IDX);
     auto* level = new ValueParameter("K1 Met Vol", 0.0f, 1.0f, 0.7f, 0);
@@ -804,7 +803,7 @@ void TestSettingsBindings() {
     if (parsed.params.size() == 5) {
         CHECK(parsed.params[0].binding == 2 && parsed.params[0].control == 0 && parsed.params[0].step == 0.5f);
         CHECK(parsed.params[1].binding == 2 && parsed.params[1].control == 1);
-        CHECK(parsed.params[2].binding == 3 && parsed.params[2].control == 1);  // Start On: E2's push
+        CHECK(parsed.params[2].binding == 3 && parsed.params[2].control == 1);  // E2's push
         CHECK(parsed.params[2].plain == "Btn Start" && parsed.params[2].name == "E2 Btn Start");
         CHECK(parsed.params[3].binding == 3 && parsed.params[3].control == 0);
         CHECK(parsed.params[4].binding == 1 && parsed.params[4].control == 0);

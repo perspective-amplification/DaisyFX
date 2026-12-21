@@ -20,6 +20,7 @@
 
 #include "../platform.h"
 #include "../globalsettings.h"
+#include "../ui/settingsmenu.h"
 
 namespace perspective {
 
@@ -61,16 +62,34 @@ public:
     // if they are not a usable pair
     void ApplyExpressionCalibration();
 
-    // The settings menu. Leaving it: CloseMenu() ends a sweep and notes the
+    // The settings menu (ui/settingsmenu.h), shown and worked as a sound's
+    // parameters are: E1 selects a setting, its push starts and ends editing
+    // (for the expression pedal, a sweep), E2 edits, and knobs set theirs
+    // with pickup. OnEncoder() and OnKnob() say whether a setting changed,
+    // for the caller to apply. Leaving it: CloseMenu() ends a sweep and notes the
     // sound playing, then, once the settings are applied, SaveMenuChanges()
     // writes them if any changed, and says whether they did
     void OpenMenu();
     void CloseMenu(size_t currentSound);
     bool SaveMenuChanges(size_t currentSound);
-    void OnEncoder(int index, int steps);
-    void OnKnob(int index, float value);
-    // Encoder 1's push sets Start On; encoder 2's starts and ends a sweep
+    bool OnEncoder(int index, int steps);
+    bool OnKnob(int index, float value);
     void OnButton(int index);
+    // STATE while the menu is open: the selected row, whether it is being
+    // edited or swept, the view's first row and the knobs waiting
+    uint8_t SelectedRow() const {
+        EffectParameter* p = menu_.Selected();
+        return p ? static_cast<uint8_t>(p->GetDisplayIndex()) : 0xFF;
+    }
+    bool Editing() const { return menu_.Editing(); }
+    uint8_t FirstRow() const { return static_cast<uint8_t>(menu_.FirstRow()); }
+    uint8_t KnobsWaiting() const { return menu_.KnobsWaiting(); }
+    // Whether the knob was turned since the menu opened
+    bool KnobMoved(int knob) const {
+        return knob >= 0 && knob < NUM_PANEL_KNOBS && (menu_.KnobsMoved() & (1u << knob)) != 0;
+    }
+    // A sweep is running: heel and toe are the pedal's to set
+    bool Sweeping() const { return calibrating_; }
     // Follows a sweep, while the menu is open
     void ServiceCalibration(uint32_t now);
 
@@ -84,22 +103,19 @@ public:
     void NoteStartSound(size_t sound) { trackedSound_ = sound; }
 
     // Sets a setting from the app: rounded for an enum or integer, clamped,
-    // and stored a couple of seconds later. False if refused: heel and toe
-    // too close. The caller checks the ID and that the value is finite
+    // and stored a couple of seconds later, or on leaving the menu, which
+    // shows it if open. False if refused: heel and toe too close. The caller checks the ID and that the value is finite
     bool SetFromApp(EffectParameter* setting, float value, uint32_t now);
 
     // Whether the settings changed on the pedal since the app was last told
-    bool TakeChanged() {
-        bool changed = changed_;
-        changed_ = false;
-        return changed;
-    }
+    bool Changed() const { return changed_; }
     void ClearChanged() { changed_ = false; }
 
 private:
+    // Draws a setting's row, if it is in the view; ShowRows() all of them
     void ShowRow(EffectParameter* setting);
-    // The menu's title row: "Settings" and the expression range, or a note
-    void ShowTitle(const char* note = nullptr);
+    void ShowRows();
+    void ShowTitle(const char* title);
     void ToggleCalibration();
 
     static constexpr uint32_t kLastSoundDelayMs = 5000;
@@ -108,6 +124,8 @@ private:
     Hardware& hardware_;
     PedalStore& store_;
     std::vector<EffectParameter*> settings_;
+    SettingsMenu menu_{settings_};   // After settings_, which it reads
+    bool menuOpen_ = false;
     std::vector<float> atMenuOpen_;  // Values on opening the menu, to see if any changed
 
     EffectParameter* tuningReference_ = nullptr;
@@ -124,7 +142,7 @@ private:
     EffectParameter* expHeel_ = nullptr;
     EffectParameter* expToe_ = nullptr;
 
-    // Expression pedal calibration in the menu (encoder 1's push)
+    // Expression pedal calibration in the menu (encoder 1's push on its row)
     bool calibrating_ = false;
     settings::ExpSweep sweep_;
     uint32_t lastSweepDisplayMs_ = 0;

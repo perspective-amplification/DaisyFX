@@ -148,8 +148,8 @@ protected:
     Effect* CurrentEffect() const override { return currentEffect_; }
     size_t CurrentEffectIndex() const override { return currentEffectIndex_; }
     uint8_t SelectedRow() const override;
-    bool EditingSelected() const override { return paramEditMode_; }
-    uint8_t FirstRow() const override { return currentEffect_ ? static_cast<uint8_t>(firstRow_) : 0; }
+    bool EditingSelected() const override;
+    uint8_t FirstRow() const override;
     uint8_t KnobsWaiting() const override;
     void SelectSound(size_t index) override;
     void SetBypass(bool bypassed) override;

@@ -35,6 +35,7 @@ public:
     // The mode as STATE reports it: 0 playing, 2 the tuner, 3 settings
     virtual uint8_t ModeCode() const = 0;
     bool Playing() const { return ModeCode() == 0; }
+    bool InTuner() const { return ModeCode() == 2; }
     virtual bool Bypassed() const = 0;
     virtual bool MetronomeOn() const = 0;
     virtual bool VolumeMode() const = 0;
@@ -42,8 +43,9 @@ public:
     virtual Effect* CurrentEffect() const = 0;
     virtual size_t CurrentEffectIndex() const = 0;
     // STATE (protocol version 13): the display row E1 has selected, or 255
-    // for none (no current effect, tuner, settings, the sound menu); whether
-    // E2 is editing it; and the knobs waiting to be picked up, a bit each
+    // for none (no current effect, tuner, the sound menu); whether E2 is
+    // editing it; and the knobs waiting to be picked up, a bit each. In the
+    // settings menu, these and FirstRow() are the menu's (version 19)
     virtual uint8_t SelectedRow() const = 0;
     virtual bool EditingSelected() const = 0;
     virtual uint8_t KnobsWaiting() const = 0;
@@ -99,7 +101,8 @@ private:
     void HandleGetSettings(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void HandleDescribeType(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
-    void SendSettings(link::Link& link, uint8_t seq);
+    // False if it was not sent
+    bool SendSettings(link::Link& link, uint8_t seq);
 
     Hardware& hardware_;
     PedalControl& pedal_;

@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **18**.
+Protocol version: **19**.
 
 The protocol is independent of the transport. It is used over USB CDC serial on the Daisy Seed's built-in USB socket (micro-USB, or USB-C on the Daisy Seed 3). A browser reaches it with Web Serial, or with WebUSB where Web Serial offers no USB serial port (Chrome on Android, found 2026-12-19): the app claims the CDC data interface and uses its two bulk endpoints, as found in the device's descriptors. Baud rate and other line settings, and the control lines, are ignored, so an app need not set them.
 
@@ -126,7 +126,7 @@ A role's knob is where the pedal's own effects put the parameter with that [macr
 
 The pedal's controls are numbered from 0 in the protocol, and from 1 where people see them: knob 0 is the knob labelled K1, encoder 0 is E1 and footswitch 0 is B1. An app shows the labels, never the indices.
 
-The footswitches have fixed jobs (stepping through sounds, bypass, tap tempo and their holds) and are never bound to a parameter. While playing, E1 selects a parameter on the display and E2 edits the selected one, so neither drives a parameter of its own; E2's push switches the selected time parameter between time and tempo mode (its mode toggle), and E1's push starts and ends editing. Only the knobs, and the expression pedal for an effect that uses it, drive parameters directly.
+The footswitches have fixed jobs (stepping through sounds, bypass, tap tempo and their holds) and are never bound to a parameter. While playing, E1 selects a parameter on the display and E2 edits the selected one, so neither drives a parameter of its own (and the same in the [settings menu](#the-settings-menu), from version 19); E2's push switches the selected time parameter between time and tempo mode (its mode toggle), and E1's push starts and ends editing. Only the knobs, and the expression pedal for an effect that uses it, drive parameters directly.
 
 What the fixed controls do while playing, for an app that shows them (from version 13; a firmware that changes them says so here). Footswitches act on release; a hold is a press of about a second.
 
@@ -195,11 +195,11 @@ Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only.
 | mode | u8 | 0 playing sounds, 2 tuner, 3 settings |
 | effect index | u8 | The current sound's chain, or 255 for none (an invalid sound) |
 | sound index | u8 | The current sound's position in the list, from 0 |
-| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid, bit 2 metronome on, bit 3 expression pedal controls volume, bit 4 the values differ from the saved sound (the pedal's title shows `*`), bit 5 E2 is editing the selected row (from version 13), bit 6 the sound menu is open (from version 15) |
+| flags | u8 | Bit 0 bypassed, bit 1 the current sound is invalid, bit 2 metronome on, bit 3 expression pedal controls volume, bit 4 the values differ from the saved sound (the pedal's title shows `*`), bit 5 E2 is editing the selected row (from version 13), or in settings the expression pedal is being swept, bit 6 the sound menu is open (from version 15) |
 | sound count | u8 | Sounds in the list (protocol version 6) |
-| selected row | u8 | The display row E1 has selected, or 255 for none (no current effect, the tuner, settings or the sound menu) (protocol version 13). From version 17 any row below `INFO`'s row limit |
-| pickup | u8 | Bit *k* set: knob *k* (K*k*+1) is waiting to be picked up, so turning it changes nothing until it reaches its parameter's value. Knobs re-arm when a sound is selected, and one re-arms when the app sets a parameter on it. 0 for knobs with no parameter. Given in every mode: the tuner and settings keep the current effect's pickup (version 13) |
-| first row | u8 | The display row shown at the top of the parameter rows, from 0 (version 17; [display rows](#display-rows)). 0 when there is no current effect. The tuner and settings keep the current effect's |
+| selected row | u8 | The display row E1 has selected, or 255 for none (no current effect, the tuner or the sound menu) (protocol version 13). From version 17 any row below `INFO`'s row limit. In settings (mode 3), the setting's row (version 19; [the settings menu](#the-settings-menu)) |
+| pickup | u8 | Bit *k* set: knob *k* (K*k*+1) is waiting to be picked up, so turning it changes nothing until it reaches its parameter's value. Knobs re-arm when a sound is selected, and one re-arms when the app sets a parameter on it. 0 for knobs with no parameter. Given in every mode: the tuner keeps the current effect's pickup (version 13), and in settings it is the settings menu's (version 19) |
+| first row | u8 | The display row shown at the top of the parameter rows, from 0 (version 17; [display rows](#display-rows)). 0 when there is no current effect. The tuner keeps the current effect's; in settings it is the settings menu's (version 19) |
 
 While the sound menu is open (flag bit 6), the mode is 0 and the pedal refuses `SET_PARAMETER`, `SELECT_EFFECT`, `SELECT_SOUND`, `SAVE_SOUND`, `PUT_SOUNDS` and `PUT_CONFIGURATION` with `BAD_STATE`, as each message's section says. `STATE` is sent when the menu opens or closes, as for any change to its fields.
 
@@ -273,7 +273,7 @@ Parameter record (tag 2):
 | kind | u8 | 0 value, 1 enum, 2 time (milliseconds), 3 integer |
 | flags | u8 | Bit 0 derived, bit 1 primary for its macro role, bit 2 enum wraps, bit 3 reversed: E2 edits it the other way |
 | display row | u8 | Row on the pedal's display, from 0 and below `INFO`'s row limit, or 255 if hidden. Rows from `INFO`'s display rows on are shown by scrolling (version 17; before it, below the display rows) |
-| binding | u8 | 0 none, 1 knob, 4 the expression pedal. Settings only: 2 encoder, 3 an encoder's push |
+| binding | u8 | 0 none, 1 knob, 4 the expression pedal. 2 an encoder and 3 an encoder's push: settings only, and unused from version 19 |
 | control | u8 | Knob index (or, for a setting, encoder index), from 0, as in `INFO`; 0 for the expression pedal; 255 for none |
 | macro role | u8 | 0 none, 1 mix, 2 depth, 3 rate, 4 feedback, 5 subdivision |
 | min | f32 | |
@@ -288,7 +288,7 @@ Parameter record (tag 2):
 
 Values are IEEE 754 single-precision floats, little-endian. Enum values are the option index (0 to count - 1); integer values are whole numbers.
 
-From version 13 an effect's parameters are on a knob, on the expression pedal (binding 4, control 0: the pedal plugged into the EP jack, which the wah's sweep uses) or on none, and a chain's controls are on a knob or on none; encoder and push-button bindings are for the pedal's settings only (`SETTINGS`). Two parameters of the current effect may be on the same knob: turning it moves each, and each has its own pickup, so each takes over only once the knob reaches its value. A time parameter's mode toggle is worked by E2's push while the time parameter is selected.
+From version 13 an effect's parameters are on a knob, on the expression pedal (binding 4, control 0: the pedal plugged into the EP jack, which the wah's sweep uses) or on none, and a chain's controls are on a knob or on none; encoder and push-button bindings were for the pedal's settings only (`SETTINGS`), and none uses them from version 19. Two parameters of the current effect may be on the same knob: turning it moves each, and each has its own pickup, so each takes over only once the knob reaches its value. A time parameter's mode toggle is worked by E2's push while the time parameter is selected.
 
 A time parameter's value is always in milliseconds, whichever mode its mode toggle selects. While the toggle selects tempo mode (option 1):
 
@@ -711,7 +711,7 @@ Messages `0x19`, `0x26` and `0x9A` (protocol version 11) read and set the pedal'
 | count | u8 | Settings in this message |
 | records | | `count` parameter records, as in [`EFFECT_DESCRIPTION`](#describe_effect-0x12-and-effect_description-0x92), with node 0 |
 
-Read on from `start + count` until `total`. A `start` past the end gets `BAD_PAYLOAD`. A setting's ID is stable and is what `SET_SETTING` names; the display row and binding are where the settings menu shows it: encoder 0 is E1 and encoder 1 is E2, and a push-button binding (3) is that encoder's push (Start On is E2's push: binding 3, control 1). The settings are:
+Read on from `start + count` until `total`. A `start` past the end gets `BAD_PAYLOAD`. A setting's ID is stable and is what `SET_SETTING` names; the display row is where the settings menu shows it, and the binding is the knob it is on, if any (from version 19 no setting is on an encoder or a push; heel and toe share one row). The step is what one click of E2 changes a value by. The settings are:
 
 | ID | Setting | Range |
 | --- | --- | --- |
@@ -728,7 +728,13 @@ Read on from `start + count` until `total`. A `start` past the end gets `BAD_PAY
 
 ID 8, the sound to start on, is internal and not listed. A later version may add settings; an app shows what the records describe.
 
-While subscribed (`SUBSCRIBE`), the app is sent `SETTINGS` from start 0, with sequence number 0, when the settings change on the pedal: on leaving its settings menu with a change, which includes a sweep of the expression pedal. Read the rest of the pages if `count` is less than `total`.
+While subscribed (`SUBSCRIBE`), the app is sent `SETTINGS` from start 0, with sequence number 0, when the settings change on the pedal: as they are changed in its settings menu, and at the end of a sweep of the expression pedal, at most every 33 ms (version 19; before, only on leaving the menu). Read the rest of the pages if `count` is less than `total`.
+
+#### The settings menu
+
+From version 19 the menu works as a sound's parameters do. E1 selects a setting in row order, wrapping, and the display scrolls to show it; E1's push starts or ends editing it; E2 changes it while editing. The knobs set the settings on them, with pickup: every knob waits when the menu opens, and one waits again after the app or E2 changes its setting. For the expression pedal's row, E1's push starts a sweep and the next push ends it, setting heel and toe. A press of footswitch B1 leaves. A change applies at once, from the pedal or the app, and is stored on leaving.
+
+While the menu is open (`STATE` mode 3), `STATE`'s selected row, first row, pickup bits and flag bit 5 describe the menu: a setting is matched to the selected row by the display row in its record.
 
 ### `SET_SETTING` (0x26)
 
@@ -737,7 +743,7 @@ While subscribed (`SUBSCRIBE`), the app is sent `SETTINGS` from start 0, with se
 | id | u8 |
 | value | f32 |
 
-Sets a setting and applies it at once; replies `SETTINGS` from start 0. The value is clamped to the range, and rounded for an enum. The pedal stores it two seconds after the last `SET_SETTING`, once the pedal has been quiet for a second, so a write passing audio dry is not heard; leaving the settings menu or entering the tuner stores it sooner. An unknown or internal ID, a value that is not finite, or a heel and toe less than 0.2 apart get `BAD_PAYLOAD`. `BAD_STATE` while the pedal is in its settings menu or the tuner, or a restart is pending.
+Sets a setting and applies it at once; replies `SETTINGS` from start 0. The value is clamped to the range, and rounded for an enum. The pedal stores it two seconds after the last `SET_SETTING`, once the pedal has been quiet for a second, so a write passing audio dry is not heard; leaving the settings menu or entering the tuner stores it sooner. An unknown or internal ID, a value that is not finite, or a heel and toe less than 0.2 apart get `BAD_PAYLOAD`. In the settings menu the pedal shows the change and stores it on leaving (version 19; before, it refused). `BAD_STATE` in the tuner, while a restart is pending, and for heel or toe while the expression pedal is being swept.
 
 ## Errors
 
@@ -785,6 +791,7 @@ The protocol version increases when a change would break an existing app or firm
 | 16 | `PUT_CONFIGURATION` starts each page with the sound list version its sounds replace, and a configuration with sounds gets `CHANGED` if the list has changed since; nothing is written. The list version starts at an unpredictable value at each startup |
 | 17 | Display rows scroll: `INFO` ends with the row limit (32), an effect's parameters and a chain's controls may use rows below it, `STATE` ends with the first row shown, and E1 moves in row order. The preset messages `0x23`, `0x30`-`0x32` and `0xA0` are retired: `UNKNOWN_TYPE`, numbers reserved |
 | 18 | A configuration the pedal has accepted is kept: the refuse level applies only to the first build after `PUT_CONFIGURATION`, and every other startup leaves out a chain only at the new keep level, which `LIMITS` ends with (920). Before, a chain whose measurement varied between startups could make a stored configuration unusable on a later one |
+| 19 | The settings menu is open to the app: `SET_SETTING` works while it is open, `SETTINGS` is sent as settings change in it, and `STATE`'s selected row, first row, pickup bits and flag bit 5 describe it. It is worked as a sound's parameters are, with E1 selecting and E2 editing, so no setting is on an encoder or a push; the expression pedal's heel and toe have a display row. `INFO`'s oldest app version is the firmware's own from here on |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
 
@@ -794,7 +801,7 @@ Decided by the owner 2026-12-15: while the only pedals are the owner's own (two,
 
 - A change may alter or remove any message, field or value. It takes the next protocol version and is listed in the table above. Type numbers retired so far (`0x23`, `0x30`-`0x32`, `0xA0`) are still not reused, so a mismatched app or firmware cannot misread them.
 - `HELLO`, `INFO` (up to and including its oldest app version) and `ENTER_BOOTLOADER` keep their layout, so an app at any version can always say what is wrong and update the firmware.
-- From the next protocol version (19), `INFO`'s oldest app version is the firmware's own protocol version, and an app supports exactly its own protocol version, with no features turned on by version. With any other version the app tells the user which side to update and offers only what needs `HELLO`, `INFO` and `ENTER_BOOTLOADER` (the firmware update).
+- From protocol version 19, `INFO`'s oldest app version is the firmware's own protocol version, and an app supports exactly its own protocol version, with no features turned on by version. With any other version the app tells the user which side to update and offers only what needs `HELLO`, `INFO` and `ENTER_BOOTLOADER` (the firmware update).
 - An app still ignores bytes after the fields it knows and values it does not know, as it would any untrusted input, rather than failing on them.
 - A firmware update need not keep the stored sounds, configuration and settings: a stored format may change with a deliberate reset instead of a migration ([storage compatibility rules](design/presets-and-storage.md#compatibility-rules)). Back them up in DaisyControl before updating, and restore them after.
 - Files (chain files, configuration files, sound backups, chain library indexes) keep their format numbers, so a reader refuses a newer format with a message saying what to update. A reader need read only the current format of each: a format change rewrites DaisyChains' chains and the readers' test files.

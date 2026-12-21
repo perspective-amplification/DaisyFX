@@ -12,14 +12,13 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 18;
+constexpr uint16_t kProtocolVersion = 19;
 
 // The oldest app protocol version this firmware works with, sent at the end of
-// INFO (DaisyFX v1.0.0; no protocol version change). Raised only for a change
-// that would break older apps, a last resort under the compatibility rules in
-// docs/protocol.md. The pedal does not refuse an app for its version: the app
-// decides from INFO.
-constexpr uint16_t kOldestAppVersion = 17;
+// INFO: this firmware's own version, as there is no backwards compatibility
+// for now (docs/protocol.md, "Compatibility"). The pedal does not refuse an
+// app for its version: the app decides from INFO.
+constexpr uint16_t kOldestAppVersion = kProtocolVersion;
 
 // Decoded frame: type, seq, payload, crc16.
 constexpr size_t kFrameOverhead = 4;

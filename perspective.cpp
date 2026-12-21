@@ -18,6 +18,7 @@
 #include "core/link/log.h"
 #include "core/link/pages.h"
 #include "core/describe/description.h"
+#include "ui/parameterinput.h"
 #include "ui/rowview.h"
 #include "per/rng.h"
 #include <cmath>
@@ -182,20 +183,6 @@ void Perspective::OnAppEdit(EffectParameter* param, bool inner) {
         ArmKnobPickupFor(param);
     }
 }
-
-namespace {
-
-// Pickup counts a knob as at the stored value within this fraction of the
-// range; otherwise it must pass through it. Enum and integer values must match.
-constexpr float kPickupTolerance = 0.005f;
-
-float PickupTolerance(const EffectParameter* param) {
-    ParameterKind kind = param->GetKind();
-    if (kind == ParameterKind::ENUM || kind == ParameterKind::INTEGER) return 0.5f;
-    return kPickupTolerance * (param->GetMax() - param->GetMin());
-}
-
-} // namespace
 
 void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
     // Timing only: reads a timer, no other work (see ResetTiming())
@@ -379,24 +366,26 @@ void Perspective::RegisterEventListeners() {
         ENCODER_2_IDX
     );
 
-    // Settings mode: handle all settings parameters (knob/encoder)
+    // Settings mode, worked as play is (protocol version 19): encoder 1
+    // selects a setting, encoder 2 changes it while editing and knobs set
+    // theirs. A change applies at once; leaving stores it.
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::SETTINGS) return;
-            settings_.OnEncoder(event.controlIndex, static_cast<int>(event.value));
+            if (settings_.OnEncoder(event.controlIndex, static_cast<int>(event.value))) ApplySettings();
         },
         UIEventType::ENCODER_CHANGED
     );
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::SETTINGS) return;
-            settings_.OnKnob(event.controlIndex, static_cast<Knob*>(event.source)->Value());
+            if (settings_.OnKnob(event.controlIndex, static_cast<Knob*>(event.source)->Value())) ApplySettings();
         },
         UIEventType::KNOB_CHANGED
     );
     
-    // Settings mode: encoder 2's push sets Start On, encoder 1's starts and
-    // ends an expression pedal sweep
+    // Settings mode: encoder 1's push starts and ends editing the selected
+    // setting, a sweep for the expression pedal
     eventHandler_.RegisterListener(
         [this](const UIEvent& event) {
             if (mode_ != PerspectiveMode::SETTINGS) return;
@@ -897,13 +886,26 @@ void Perspective::ResetTiming() {
     runTiming_.Reset(System::GetTick());
 }
 
-// STATE: the row E1 has selected while playing with the sound menu closed
+// STATE: the row E1 has selected while playing with the sound menu closed, or
+// in the settings menu, whose rows, view and pickup it then describes
+// (protocol version 19)
 uint8_t Perspective::SelectedRow() const {
+    if (mode_ == PerspectiveMode::SETTINGS) return settings_.SelectedRow();
     if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return describe::kNoIndex;
     return describe::SelectedRow(currentEffect_, selectedParamIndex_);
 }
 
+bool Perspective::EditingSelected() const {
+    return mode_ == PerspectiveMode::SETTINGS ? settings_.Editing() : paramEditMode_;
+}
+
+uint8_t Perspective::FirstRow() const {
+    if (mode_ == PerspectiveMode::SETTINGS) return settings_.FirstRow();
+    return currentEffect_ ? static_cast<uint8_t>(firstRow_) : 0;
+}
+
 uint8_t Perspective::KnobsWaiting() const {
+    if (mode_ == PerspectiveMode::SETTINGS) return settings_.KnobsWaiting();
     return describe::KnobsWaiting(currentEffect_, knobPickups_);
 }
 
@@ -1018,6 +1020,8 @@ void Perspective::EnterTunerMode() {
     
     mode_ = PerspectiveMode::TUNER;
     bypassMode_ = false;  // Disable bypass when entering tuner mode
+    // Out of true bypass, or the relay would pass the guitar round the mute
+    hardware.SetTrueBypass(false);
 
     // A settings write waiting for a quiet moment goes now: the tuner mutes
     // the output, so the audio is not passed through dry for it
@@ -1049,6 +1053,12 @@ void Perspective::EnterSettingsMode() {
 
 void Perspective::ExitSettingsMode() {
     settings_.CloseMenu(soundList_.Current());
+    // A knob turned in the menu is not where its parameter was left: it
+    // picks it up again
+    for (size_t i = 0; currentEffect_ && i < currentEffect_->GetParameterCount(); i++) {
+        const EffectParameter* param = currentEffect_->GetParameter(i);
+        if (param && settings_.KnobMoved(param->GetIndex())) ArmKnobPickupFor(param);
+    }
     ApplySettings();
     settings_.SaveMenuChanges(soundList_.Current());
     mode_ = PerspectiveMode::PLAY;
@@ -1085,8 +1095,8 @@ void Perspective::LoadSettings() {
 }
 
 #if defined(PERSPECTIVE_PLATFORM_AMP)
-// Push the cab settings into the channel-2 cab sim. Called at startup and on
-// leaving settings mode.
+// Push the cab settings into the channel-2 cab sim. Called at startup and by
+// ApplySettings(), whenever a setting changes.
 void Perspective::ApplyCabSettings() {
     if (!cabSimEffect_ || cabSimEffect_->GetParameterCount() < 5) return;
 

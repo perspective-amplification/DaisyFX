@@ -209,7 +209,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 18;
+const PROTOCOL_VERSION = 19;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -1518,11 +1518,21 @@ function showSettings(settings) {
   settingsOut.append(table);
 }
 
+// They come as settings change in the pedal's menu (version 19), faster than
+// they are read: one read at a time, and another if more came meanwhile
+let settingsReading = false, settingsAgain = false;
 async function onSettingsChanged() {
+  settingsAgain = true;
+  if (settingsReading) return;
+  settingsReading = true;
   try {
-    showSettings(await readSettings());
-    settingsNote.textContent = `Changed on the pedal at ${new Date().toLocaleTimeString()}`;
+    while (settingsAgain) {
+      settingsAgain = false;
+      showSettings(await readSettings());
+      settingsNote.textContent = `Changed on the pedal at ${new Date().toLocaleTimeString()}`;
+    }
   } catch (err) { settingsNote.textContent = `Failed: ${err.message}`; }
+  settingsReading = false;
 }
 
 $("settingsShow").onclick = async () => {

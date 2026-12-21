@@ -94,8 +94,9 @@ void AppLink::Service() {
     if (now - lastSyncMs_ < kSyncIntervalMs) return;
     lastSyncMs_ = now;
 
-    // Settings changed on the pedal (the menu, a sweep)
-    if (settings_.TakeChanged()) SendSettings(link, 0);
+    // Settings changed on the pedal, in its menu; again next time if the
+    // link has no room
+    if (settings_.Changed() && SendSettings(link, 0)) settings_.ClearChanged();
 
     uint8_t state[kStateSize];
     WriteState(state);
@@ -526,10 +527,10 @@ void AppLink::HandleGetLimits(link::Link& link, uint8_t seq, size_t len) {
 // ---------------------------------------------------------------------------
 // Settings in the control app (protocol version 11)
 
-void AppLink::SendSettings(link::Link& link, uint8_t seq) {
+bool AppLink::SendSettings(link::Link& link, uint8_t seq) {
     static uint8_t reply[link::kMaxPayload];
     size_t n = describe::WriteSettings(settings_.List(), 0, reply, sizeof(reply));
-    if (n > 0) link.Send(link::MessageType::Settings, seq, reply, n);
+    return n > 0 && link.Send(link::MessageType::Settings, seq, reply, n);
 }
 
 void AppLink::HandleGetSettings(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
@@ -556,8 +557,11 @@ void AppLink::HandleSetSetting(link::Link& link, uint8_t seq, const uint8_t* pay
         link.SendError(link::ErrorCode::BadPayload, type, seq);
         return;
     }
-    // Not while the menu shows the settings, in the tuner or before a restart
-    if (!pedal_.Playing() || restartPending_) {
+    // Not in the tuner or before a restart, nor the expression pedal's range
+    // while it is being swept. The settings menu shows the change (protocol
+    // version 19)
+    const bool sweep = param->GetId() == settings::kIdExpHeel || param->GetId() == settings::kIdExpToe;
+    if (pedal_.InTuner() || restartPending_ || (sweep && settings_.Sweeping())) {
         link.SendError(link::ErrorCode::BadState, type, seq);
         return;
     }

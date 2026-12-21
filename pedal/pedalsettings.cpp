@@ -16,14 +16,17 @@
 namespace perspective {
 
 PedalSettings::PedalSettings(Hardware& hardware, PedalStore& store) : hardware_(hardware), store_(store) {
+    // Every setting can be selected and edited with the encoders, by its step
+    // size, in its own units; the names of those on a knob say which.
     // Tuning reference (matches TunerEffect)
-    tuningReference_ = new ValueParameter("E1 Tuner Ref", 420.0f, 460.0f, 440.0f, 2);
-    tuningReference_->BindEncoder(ENCODER_1_IDX, 0.5f);
+    tuningReference_ = new ValueParameter("Tuner Ref", 420.0f, 460.0f, 440.0f, 2);
+    tuningReference_->SetStepSize(0.5f);
     settings_.push_back(tuningReference_);
 
     // Metronome volume (log taper)
     metronomeLevel_ = new ValueParameter("K1 Met Vol", 0.0f, 1.0f, 0.7f, 0);
     metronomeLevel_->BindPotentiometer(KNOB_1_IDX, PotCurve::LOG);
+    metronomeLevel_->SetStepSize(0.01f);
     settings_.push_back(metronomeLevel_);
 
     // Metronome mode (knob 2)
@@ -32,10 +35,9 @@ PedalSettings::PedalSettings(Hardware& hardware, PedalStore& store) : hardware_(
     metronomeMode_->BindPotentiometer(KNOB_2_IDX);
     settings_.push_back(metronomeMode_);
 
-    // Bypass type (encoder 2)
+    // Bypass type
     static const char* kBypassTypeLabels[] = {"Pass", "True"};
-    bypassType_ = new EnumParameter("E2 Bypass", kBypassTypeLabels, 2, 0, 3);
-    bypassType_->BindEncoder(ENCODER_2_IDX);
+    bypassType_ = new EnumParameter("Bypass Type", kBypassTypeLabels, 2, 0, 3);
     settings_.push_back(bypassType_);
 
 #if defined(PERSPECTIVE_PLATFORM_AMP)
@@ -45,14 +47,17 @@ PedalSettings::PedalSettings(Hardware& hardware, PedalStore& store) : hardware_(
     // ones worth reaching for when matching a desk or a power amp.
     cabRolloff_ = new ValueParameter("K3 Cab Roll", 2500.0f, 7000.0f, 4200.0f, 4);
     cabRolloff_->BindPotentiometer(KNOB_3_IDX, PotCurve::LOG);
+    cabRolloff_->SetStepSize(50.0f);
     settings_.push_back(cabRolloff_);
 
     cabPresence_ = new ValueParameter("K4 Cab Pres", -6.0f, 9.0f, 4.0f, 5);
     cabPresence_->BindPotentiometer(KNOB_4_IDX, PotCurve::LIN);
+    cabPresence_->SetStepSize(0.5f);
     settings_.push_back(cabPresence_);
 
     cabLevel_ = new ValueParameter("K5 Cab Vol", -12.0f, 12.0f, 0.0f, 6);
     cabLevel_->BindPotentiometer(KNOB_5_IDX, PotCurve::LIN);
+    cabLevel_->SetStepSize(0.5f);
     settings_.push_back(cabLevel_);
 #endif
 
@@ -61,12 +66,9 @@ PedalSettings::PedalSettings(Hardware& hardware, PedalStore& store) : hardware_(
     // takes the next.
     for (size_t i = 0; i < settings_.size(); i++) settings_[i]->SetId(static_cast<uint8_t>(i));
 
-    // Start on the first sound or the last one used (encoder 2's push). The
-    // binding holds the button event index; SETTINGS reports it as encoder
-    // 1's push (core/describe)
+    // Start on the first sound or the last one used
     static const char* kStartOnLabels[] = {"First", "Last"};
-    startOn_ = new EnumParameter("E2 Btn Start", kStartOnLabels, 2, 0, static_cast<int>(settings_.size()));
-    startOn_->BindButton(ENCODER_2_BUTTON_IDX);
+    startOn_ = new EnumParameter("Start On", kStartOnLabels, 2, 0, static_cast<int>(settings_.size()));
     startOn_->SetId(settings::kIdStartOn);
     settings_.push_back(startOn_);
 
@@ -76,11 +78,13 @@ PedalSettings::PedalSettings(Hardware& hardware, PedalStore& store) : hardware_(
     lastSound_->SetId(settings::kIdLastSound);
     settings_.push_back(lastSound_);
 
-    // Expression pedal calibration: set by a sweep in the menu or by the app
-    expHeel_ = new ValueParameter("Exp Heel", 0.0f, 1.0f, settings::kDefaultExpHeel, -1);
+    // Expression pedal calibration: set by a sweep in the menu or by the app.
+    // Heel and toe share one row, the next, which shows the range
+    const int expRow = startOn_->GetDisplayIndex() + 1;
+    expHeel_ = new ValueParameter("Exp Heel", 0.0f, 1.0f, settings::kDefaultExpHeel, expRow);
     expHeel_->SetId(settings::kIdExpHeel);
     settings_.push_back(expHeel_);
-    expToe_ = new ValueParameter("Exp Toe", 0.0f, 1.0f, settings::kDefaultExpToe, -1);
+    expToe_ = new ValueParameter("Exp Toe", 0.0f, 1.0f, settings::kDefaultExpToe, expRow);
     expToe_->SetId(settings::kIdExpToe);
     settings_.push_back(expToe_);
 }
@@ -145,15 +149,17 @@ void PedalSettings::OpenMenu() {
     atMenuOpen_.clear();
     for (EffectParameter* setting : settings_) atMenuOpen_.push_back(setting->GetValue());
     calibrating_ = false;
+    menu_.Open();
+    menuOpen_ = true;
     hardware_.ClearDisplay();
-    ShowTitle();
-    for (EffectParameter* setting : settings_) {
-        if (setting->GetDisplayIndex() >= 0) ShowRow(setting);
-    }
+    ShowTitle("Settings");
+    ShowRows();
 }
 
 void PedalSettings::CloseMenu(size_t currentSound) {
     calibrating_ = false;  // A sweep not ended keeps the previous calibration
+    menu_.SetEditing(false);
+    menuOpen_ = false;
     // Starting on the last sound: from the one playing now
     if (StartOnLast()) lastSound_->SetValue(static_cast<float>(currentSound));
 }
@@ -165,60 +171,87 @@ bool PedalSettings::SaveMenuChanges(size_t currentSound) {
     }
     if (changed) {
         Write(true);
-        changed_ = true;  // Tell a subscribed app
         write_.Cancel();  // Written now, with anything the app set
     }
     trackedSound_ = currentSound;
     return changed;
 }
 
-void PedalSettings::OnEncoder(int index, int steps) {
-    for (EffectParameter* setting : settings_) {
-        if (setting->GetIndex() == index && setting->GetControlBinding() == ControlBinding::ENCODER) {
-            if (steps > 0) {
-                setting->Increment(steps);
-            } else if (steps < 0) {
-                setting->Decrement(-steps);
-            }
-            ShowRow(setting);
-            break;
+bool PedalSettings::OnEncoder(int index, int steps) {
+    if (calibrating_ || steps == 0) return false;  // The sweep has the pedal
+    if (index == ENCODER_1_IDX) {
+        if (menu_.Turn(steps)) {
+            ShowTitle("Settings");  // Clears a note about a sweep
+            ShowRows();
         }
+        return false;
     }
+    if (index != ENCODER_2_IDX || !menu_.Adjust(steps)) return false;
+    ShowRow(menu_.Selected());
+    changed_ = true;
+    return true;
 }
 
-void PedalSettings::OnKnob(int index, float value) {
-    for (EffectParameter* setting : settings_) {
-        if (setting->GetIndex() == index && setting->GetControlBinding() == ControlBinding::POTENTIOMETER) {
-            setting->SetNormalizedValueWithCurve(value);
-            ShowRow(setting);
-        }
-    }
+bool PedalSettings::OnKnob(int index, float value) {
+    EffectParameter* setting = menu_.Knob(index, value);
+    if (!setting) return false;
+    ShowRow(setting);
+    changed_ = true;
+    return true;
 }
 
 void PedalSettings::OnButton(int index) {
-    if (index == ENCODER_2_BUTTON_IDX) {
-        startOn_->OnButtonPress();
-        ShowRow(startOn_);
-    } else if (index == ENCODER_1_BUTTON_IDX) {
+    if (index != ENCODER_1_BUTTON_IDX) return;
+    if (menu_.Selected() == expHeel_) {
         ToggleCalibration();
+        return;
     }
+    menu_.SetEditing(!menu_.Editing());
+    ShowRow(menu_.Selected());
 }
 
 void PedalSettings::ShowRow(EffectParameter* setting) {
+    if (!setting) return;
+    if (setting == expToe_) setting = expHeel_;  // One row for both
+    const int row = setting->GetDisplayIndex() - menu_.FirstRow();
+    if (row < 0 || row >= NUM_DISPLAY_ROWS) return;  // Outside the view
+
+    const char* name = setting->GetName();
     char value[16];
-    setting->GetValueAsString(value, sizeof(value));
-    hardware_.SetParameterDisplay(setting->GetDisplayIndex() + 1, setting->GetName(), value);
+    if (setting == expHeel_) {
+        name = "Exp Pedal";
+        const float low = calibrating_ ? sweep_.Low() : expHeel_->GetValue();
+        const float high = calibrating_ ? sweep_.High() : expToe_->GetValue();
+        std::snprintf(value, sizeof(value), "%d-%d%%", static_cast<int>(low * 100.0f + 0.5f),
+                      static_cast<int>(high * 100.0f + 0.5f));
+    } else {
+        setting->GetValueAsString(value, sizeof(value));
+    }
+    if (setting != menu_.Selected()) {
+        hardware_.SetParameterDisplay(row + 1, name, value);
+    } else if (menu_.Editing()) {
+        hardware_.SetParameterDisplayEditing(row + 1, name, value);
+    } else {
+        hardware_.SetParameterDisplayHighlighted(row + 1, name, value);
+    }
 }
 
-void PedalSettings::ShowTitle(const char* note) {
-    char text[24];
-    if (note) {
-        std::snprintf(text, sizeof(text), "%s", note);
-    } else {
-        std::snprintf(text, sizeof(text), "Exp %d-%d%%", static_cast<int>(expHeel_->GetValue() * 100.0f + 0.5f),
-                      static_cast<int>(expToe_->GetValue() * 100.0f + 0.5f));
+void PedalSettings::ShowRows() {
+    for (int i = 0; i < NUM_DISPLAY_ROWS; i++) {
+        EffectParameter* setting = menu_.AtRow(menu_.FirstRow() + i);
+        if (setting) {
+            ShowRow(setting);
+        } else {
+            hardware_.SetParameterDisplay(i + 1, "", "");
+        }
     }
-    hardware_.SetParameterDisplay(0, "Settings", text);
+    rowview::ScrollBar bar = rowview::ScrollBarFor(menu_.FirstRow(), NUM_DISPLAY_ROWS, menu_.RowsUsed(),
+                                                   Hardware::kScrollTrackHeight, Hardware::kScrollThumbMin);
+    hardware_.SetScrollBar(bar.shown, bar.top, bar.height);
+}
+
+void PedalSettings::ShowTitle(const char* title) {
+    hardware_.SetParameterDisplay(0, title, "");
 }
 
 void PedalSettings::ToggleCalibration() {
@@ -226,23 +259,29 @@ void PedalSettings::ToggleCalibration() {
         calibrating_ = true;
         sweep_.Reset();
         lastSweepDisplayMs_ = 0;
-        hardware_.SetParameterDisplay(0, "Sweep pedal", "");
+        menu_.SetEditing(true);
+        ShowTitle("Sweep pedal");
+        ShowRow(expHeel_);
         return;
     }
     calibrating_ = false;
+    menu_.SetEditing(false);
     float heel = 0.0f;
     float toe = 1.0f;
     if (!sweep_.Result(heel, toe)) {
         logging::Warn("Settings: expression sweep %.2f-%.2f too short; calibration kept",
                       static_cast<double>(sweep_.Low()), static_cast<double>(sweep_.High()));
         ShowTitle("Sweep too short");
+        ShowRow(expHeel_);
         return;
     }
     expHeel_->SetValue(heel);
     expToe_->SetValue(toe);
     ApplyExpressionCalibration();
+    changed_ = true;
     logging::Info("Settings: expression pedal %.2f-%.2f", static_cast<double>(heel), static_cast<double>(toe));
-    ShowTitle();
+    ShowTitle("Settings");
+    ShowRow(expHeel_);
 }
 
 void PedalSettings::ServiceCalibration(uint32_t now) {
@@ -252,10 +291,7 @@ void PedalSettings::ServiceCalibration(uint32_t now) {
     sweep_.Add(exp->RawValue());  // Smoothed, before calibration
     if (now - lastSweepDisplayMs_ < 100) return;
     lastSweepDisplayMs_ = now;
-    char text[16];
-    std::snprintf(text, sizeof(text), "%d-%d%%", static_cast<int>(sweep_.Low() * 100.0f + 0.5f),
-                  static_cast<int>(sweep_.High() * 100.0f + 0.5f));
-    hardware_.SetParameterDisplay(0, "Sweep pedal", text);
+    ShowRow(expHeel_);
 }
 
 // ---------------------------------------------------------------------------
@@ -295,7 +331,12 @@ bool PedalSettings::SetFromApp(EffectParameter* setting, float value, uint32_t n
         if (!settings::ExpRangeUsable(heel, toe)) return false;
     }
     setting->SetValue(value);
-    // Written once the app has stopped changing settings, at a quiet moment
+    if (menuOpen_) {
+        menu_.NoteSet(setting);
+        ShowRow(setting);
+    }
+    // Written once the app has stopped changing settings, at a quiet moment,
+    // or on leaving the menu
     write_.Want(now + kAppSettingsDelayMs);
     return true;
 }

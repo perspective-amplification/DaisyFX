@@ -6,8 +6,10 @@
 // The display's view of an effect's parameter rows (protocol version 17): an
 // effect's parameters may use rows below NUM_PARAMETER_ROWS, the display
 // shows NUM_DISPLAY_ROWS of them from a first row, and encoder 1 moves
-// through the parameters in row order, the view following it. Pure, so the
-// host tests cover it; Perspective draws.
+// through the parameters in row order, the view following it. The settings
+// menu (ui/settingsmenu.h) uses the same, so the rows come from any type with
+// an Effect's GetParameterCount() and GetParameter(). Pure, so the host tests
+// cover it; Perspective draws.
 
 #include "../controls.h"
 #include "../effects/effect.h"
@@ -17,7 +19,8 @@ namespace perspective {
 namespace rowview {
 
 // The row parameter i is on, or -1 if it is hidden
-inline int RowOf(Effect* effect, size_t i) {
+template <class Rows>
+int RowOf(Rows* effect, size_t i) {
     const EffectParameter* p = effect ? effect->GetParameter(i) : nullptr;
     int row = p ? p->GetDisplayIndex() : -1;
     return row >= 0 && row < NUM_PARAMETER_ROWS ? row : -1;
@@ -30,7 +33,8 @@ inline long OrderKey(int row, size_t i) {
 
 // The parameter that comes first in row order (the lowest row), or -1 if
 // none is shown
-inline int FirstInRowOrder(Effect* effect) {
+template <class Rows>
+int FirstInRowOrder(Rows* effect) {
     if (!effect) return -1;
     int best = -1;
     long bestKey = 0;
@@ -49,7 +53,8 @@ inline int FirstInRowOrder(Effect* effect) {
 // The parameter after (direction > 0) or before (direction < 0) selected in
 // row order, wrapping, skipping hidden ones; rows with none are passed over.
 // With selected not shown: the first, or the last going back. -1 if none.
-inline int AdjacentInRowOrder(Effect* effect, int selected, int direction) {
+template <class Rows>
+int AdjacentInRowOrder(Rows* effect, int selected, int direction) {
     if (!effect || direction == 0) return selected;
     const size_t count = effect->GetParameterCount();
     int selectedRow = selected >= 0 && static_cast<size_t>(selected) < count
@@ -77,7 +82,8 @@ inline int AdjacentInRowOrder(Effect* effect, int selected, int direction) {
 }
 
 // One past the highest row in use, 0 if none
-inline int RowsUsed(Effect* effect) {
+template <class Rows>
+int RowsUsed(Rows* effect) {
     int used = 0;
     for (size_t i = 0; effect && i < effect->GetParameterCount(); i++) {
         int row = RowOf(effect, i);
