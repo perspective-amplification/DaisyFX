@@ -33,7 +33,7 @@ On the amp build, listen to the left output with nothing patched, except where a
 
 These steps are for firmware with protocol version 19 (DaisyControl's firmware details show it). Before it, the settings menu had `E2 Bypass` on encoder 2 and `E2 Btn Start` on its push.
 
-**Step 8** fails before protocol version 19 (seen on a pedal by the owner, 2026-12-21): the relay stays on when the tuner opens, so the tuner gets no signal and does not work, and leaving it cancels bypass. A press of footswitch 3 twice puts the relay right. Version 19 releases the relay while the tuner is open and returns to bypass on leaving; not yet checked on a pedal.
+**Step 8** fails before protocol version 19 (seen on a pedal by the owner, 2026-12-21): the relay stays on when the tuner opens, so the tuner gets no signal and does not work, and leaving it cancels bypass. A press of footswitch 3 twice puts the relay right. Version 19 releases the relay while the tuner is open and returns to bypass on leaving: seen working on both builds (the owner, 2026-12-21, with v1.1.0-19-gde846bf).
 
 ## Stereo build
 
