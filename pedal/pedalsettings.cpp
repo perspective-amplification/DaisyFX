@@ -151,6 +151,7 @@ void PedalSettings::OpenMenu() {
     calibrating_ = false;
     menu_.Open();
     menuOpen_ = true;
+    Hardware::DisplayHold hold(hardware_);
     hardware_.ClearDisplay();
     ShowTitle("Settings");
     ShowRows();
@@ -237,6 +238,7 @@ void PedalSettings::ShowRow(EffectParameter* setting) {
 }
 
 void PedalSettings::ShowRows() {
+    Hardware::DisplayHold hold(hardware_);
     for (int i = 0; i < NUM_DISPLAY_ROWS; i++) {
         EffectParameter* setting = menu_.AtRow(menu_.FirstRow() + i);
         if (setting) {

@@ -36,6 +36,8 @@ Perspective runs on Daisy Seed using libDaisy, DaisySP (including LGPL component
 
 There is no RTOS task model in the application. `Hardware::ProcessControls()` is called directly from the foreground loop, rather than a configured 1 kHz timer. Dividers count loop iterations; display and other foreground work affect effective control polling frequency. Values passed to control initialization use the nominal `UPDATE_RATE` of 1000 Hz.
 
+Drawing holds up the foreground loop, not the audio: `cDisplay::flush()` returns only when nearly all it has to send has gone, a 24x32 block at a time. Drawing the whole screen twice at a sound change took about 814 ms (measured on the amp build, 2026-12-21), so about 4 ms a block. `Hardware` therefore sends as little as it can: the title, a row, the status line or the scroll bar that already shows what is asked for is not drawn again (`ShownText`, `ui/showntext.h`), and a `Hardware::DisplayHold` in scope collects several changes, such as a sound change, into one flush, so no part of the screen is sent twice. Draw over what is there rather than clearing first.
+
 The event handler protects queue push/pop/size operations using `ScopedIrqBlocker`. Current control producers run in the foreground, though the API also supports interrupt callers. The queue is a dynamically allocated `std::queue`, without an explicit capacity or overflow policy; protection does not make allocation bounded or suitable for a hard real-time producer.
 
 ## Ownership and shared state

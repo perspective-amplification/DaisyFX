@@ -121,6 +121,10 @@ namespace perspective {
         static constexpr int kScrollTrackHeight = NUM_DISPLAY_ROWS * 32;
         static constexpr int kScrollThumbMin = 8;
 
+        // Each of these sends what it changed to the display and waits for
+        // most of it to go: about 4 ms for each 24x32 block, 100 to the
+        // screen. A row, the status line or the scroll bar that already
+        // shows what is asked for is left alone (ui/showntext.h).
         void SetParameterDisplay(int layerIndex, const char* paramName, const char* valueText);
         void SetParameterDisplayHighlighted(int layerIndex, const char* paramName, const char* valueText);
         void SetParameterDisplayEditing(int layerIndex, const char* paramName, const char* valueText);
@@ -132,6 +136,21 @@ namespace perspective {
         void ShowTunerOverlay(const char* noteName, int octave, float centsOffset, float frequency, float referenceFrequency, bool signalDetected);
         void HideTunerOverlay();
 
+        // While one is in scope the display is drawn but not sent; the last
+        // to go sends it all, each part of the screen once. Foreground only.
+        class DisplayHold {
+        public:
+            explicit DisplayHold(Hardware& hardware) : hardware_(hardware) { hardware_.displayHolds_++; }
+            ~DisplayHold() {
+                hardware_.displayHolds_--;
+                hardware_.FlushDisplay();
+            }
+            DisplayHold(const DisplayHold&) = delete;
+            DisplayHold& operator=(const DisplayHold&) = delete;
+        private:
+            Hardware& hardware_;
+        };
+
         // Control link on the built-in USB port. Service it from the
         // foreground loop; it never blocks.
         link::Link& GetLink();
@@ -141,6 +160,12 @@ namespace perspective {
         void InitControls();
         void InitGFX2Display();
         void InitLink();
+
+        enum class RowStyle : uint8_t { NORMAL, HIGHLIGHTED, EDITING };
+        void DrawParameterRow(int layerIndex, RowStyle style, const char* paramName, const char* valueText);
+        // Sends what has been drawn, unless a DisplayHold is in scope
+        void FlushDisplay();
+        int displayHolds_ = 0;
 
         bool boost = true;
         bool processing = false;

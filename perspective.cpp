@@ -990,6 +990,7 @@ void Perspective::AdjustSelectedParameter(int steps) {
 // scroll bar (protocol version 17)
 void Perspective::RefreshParameterDisplays() {
     if (!currentEffect_) return;
+    Hardware::DisplayHold hold(hardware);
     bool drawn[NUM_DISPLAY_ROWS + 1] = {};
     for (size_t i = 0; i < currentEffect_->GetParameterCount(); i++) {
         EffectParameter* param = currentEffect_->GetParameter(i);
@@ -1033,6 +1034,7 @@ void Perspective::EnterTunerMode() {
     lastTunerDisplayTime_ = 0;  // Force immediate first update
     
     // Clear parameter text and enable full-screen tuner overlay
+    Hardware::DisplayHold hold(hardware);
     hardware.ClearDisplay();
     
     // Initial tuner display
@@ -1042,6 +1044,7 @@ void Perspective::EnterTunerMode() {
 void Perspective::ExitTunerMode() {
     mode_ = PerspectiveMode::PLAY;
     hardware.SetTrueBypass(bypassMode_ && bypassType_ == BypassType::TRUE_BYPASS);
+    Hardware::DisplayHold hold(hardware);
     hardware.HideTunerOverlay();
     ShowSound();
 }
@@ -1139,6 +1142,7 @@ void Perspective::SelectSound(size_t index) {
 
     const uint32_t switchStart = System::GetTick();
     LogPlayTiming();
+    Hardware::DisplayHold hold(hardware);  // Sent once, at the end
     Effect* next = effects_[chain];
     bool newChain = next != currentEffect_;
     if (newChain) {
@@ -1172,12 +1176,18 @@ void Perspective::SelectSound(size_t index) {
 
 void Perspective::ShowSound() {
     if (mode_ != PerspectiveMode::PLAY) return;
-    hardware.ClearDisplay();
+    // Drawn over what is there, not cleared first, so that only what differs
+    // is sent, once: the controls and the app wait while it goes
+    Hardware::DisplayHold hold(hardware);
     soundList_.ShowTitle();
     if (currentEffect_) {
         RefreshParameterDisplays();
     } else {
         hardware.SetParameterDisplay(1, "?? Invalid ??", "");
+        for (int layer = 2; layer <= NUM_DISPLAY_ROWS; layer++) {
+            if (LayerForRow(firstRow_ + layer - 1) == layer) hardware.SetParameterDisplay(layer, "", "");
+        }
+        hardware.SetScrollBar(false, 0, 0);
     }
     if (soundList_.MenuOpen()) soundList_.ShowMenuRow();
     UpdateStatusDisplay();

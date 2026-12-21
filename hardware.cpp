@@ -3,6 +3,7 @@
 #include "hardware.h"
 #include "ui/ui.h"
 #include "ui/knob.h"
+#include "ui/showntext.h"
 #include "core/link/log.h"
 #include "core/link/usbport.h"
 #include "controls.h"
@@ -39,6 +40,12 @@ namespace {
 // stack, and the link holds about 10 KB of buffers.
 link::UsbPort g_usbPort;
 link::Link    g_link;
+
+// What the title, the parameter rows and the status line show, by layer; and
+// the scroll bar, which InitGFX2Display() draws empty (height 0)
+ShownText g_shownRows[Hardware::kStatusLayer + 1];
+int       g_shownBarTop    = 0;
+int       g_shownBarHeight = 0;
 }
 
 Hardware::Hardware() {}
@@ -356,25 +363,59 @@ void Hardware::InitGFX2Display()
     __Display.flush();
 }
 
-void Hardware::SetParameterDisplay(int layerIndex, const char* paramName, const char* valueText)
+void Hardware::FlushDisplay()
+{
+    if (displayHolds_ == 0) __Display.flush();
+}
+
+void Hardware::DrawParameterRow(int layerIndex, RowStyle style, const char* paramName, const char* valueText)
 {
     if (layerIndex < 0 || layerIndex >= static_cast<int>(paramLayers.size())) {
         return; // Invalid index
     }
+    if (!g_shownRows[layerIndex].Change(static_cast<uint8_t>(style), paramName, valueText)) return;
 
     DadGFX::cLayer* layer = paramLayers[layerIndex];
     layer->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
-    layer->setTextFrontColor(DadGFX::sColor(255, 255, 255, 255));
-    
+    switch (style) {
+        case RowStyle::NORMAL:
+            layer->setTextFrontColor(DadGFX::sColor(255, 255, 255, 255));
+            break;
+        case RowStyle::HIGHLIGHTED:
+            layer->setTextFrontColor(DadGFX::sColor(255, 220, 50, 255));
+            break;
+        case RowStyle::EDITING:
+            // Inverse video: filled gold background with black text, distinct from the
+            // plain gold-on-black used for selection so edit mode is unambiguous.
+            layer->drawFillRect(0, 0, 220, 32, DadGFX::sColor(255, 220, 50, 255));
+            layer->setTextFrontColor(DadGFX::sColor(0, 0, 0, 255));
+            break;
+    }
+
     // Draw parameter name
     layer->setCursor(0, 0);
     layer->drawText(paramName);
-    
+
     // Draw value at 160 pixels to the right
     layer->setCursor(160, 0);
     layer->drawText(valueText);
-    
-    __Display.flush();
+
+    FlushDisplay();
+}
+
+void Hardware::SetParameterDisplay(int layerIndex, const char* paramName, const char* valueText)
+{
+    DrawParameterRow(layerIndex, RowStyle::NORMAL, paramName, valueText);
+}
+
+void Hardware::SetParameterDisplayHighlighted(int layerIndex, const char* paramName, const char* valueText)
+{
+    DrawParameterRow(layerIndex, RowStyle::HIGHLIGHTED, paramName, valueText);
+}
+
+void Hardware::SetParameterDisplayEditing(int layerIndex, const char* paramName, const char* valueText)
+{
+    DrawParameterRow(layerIndex, RowStyle::EDITING, paramName, valueText);
 }
 
 void Hardware::SetStatusDisplay(const char* left, const char* middle, const char* right)
@@ -382,6 +423,7 @@ void Hardware::SetStatusDisplay(const char* left, const char* middle, const char
     // The status layer, below the parameter rows; three fixed columns across the 220px layer.
     const int kLayerIndex = kStatusLayer;
     if (kLayerIndex >= static_cast<int>(paramLayers.size())) return;
+    if (!g_shownRows[kLayerIndex].Change(static_cast<uint8_t>(RowStyle::NORMAL), left, middle, right)) return;
 
     DadGFX::cLayer* layer = paramLayers[kLayerIndex];
     layer->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
@@ -396,72 +438,37 @@ void Hardware::SetStatusDisplay(const char* left, const char* middle, const char
     layer->setCursor(170, 0);
     layer->drawText(right);
 
-    __Display.flush();
-}
-
-void Hardware::SetParameterDisplayHighlighted(int layerIndex, const char* paramName, const char* valueText)
-{
-    if (layerIndex < 0 || layerIndex >= static_cast<int>(paramLayers.size())) {
-        return;
-    }
-
-    DadGFX::cLayer* layer = paramLayers[layerIndex];
-    layer->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
-    layer->setTextFrontColor(DadGFX::sColor(255, 220, 50, 255));
-    
-    // Draw parameter name
-    layer->setCursor(0, 0);
-    layer->drawText(paramName);
-    
-    // Draw value at 160 pixels to the right
-    layer->setCursor(160, 0);
-    layer->drawText(valueText);
-    
-    __Display.flush();
-}
-
-void Hardware::SetParameterDisplayEditing(int layerIndex, const char* paramName, const char* valueText)
-{
-    if (layerIndex < 0 || layerIndex >= static_cast<int>(paramLayers.size())) {
-        return;
-    }
-
-    // Inverse video: filled gold background with black text, distinct from the
-    // plain gold-on-black used for selection so edit mode is unambiguous.
-    DadGFX::cLayer* layer = paramLayers[layerIndex];
-    layer->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
-    layer->drawFillRect(0, 0, 220, 32, DadGFX::sColor(255, 220, 50, 255));
-    layer->setTextFrontColor(DadGFX::sColor(0, 0, 0, 255));
-    
-    layer->setCursor(0, 0);
-    layer->drawText(paramName);
-    
-    layer->setCursor(160, 0);
-    layer->drawText(valueText);
-    
-    __Display.flush();
+    FlushDisplay();
 }
 
 void Hardware::SetScrollBar(bool shown, int top, int height)
 {
     if (!scrollLayer_) return;
+    if (!shown || height <= 0) {
+        top = 0;
+        height = 0;  // No bar
+    }
+    if (top == g_shownBarTop && height == g_shownBarHeight) return;
+    g_shownBarTop = top;
+    g_shownBarHeight = height;
+
     scrollLayer_->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
-    if (shown && height > 0) {
+    if (height > 0) {
         // A darker track the full height, the thumb in white over it
         scrollLayer_->drawFillRect(0, 0, 3, kScrollTrackHeight, DadGFX::sColor(4, 56, 74, 255));
         scrollLayer_->drawFillRect(0, top, 3, height, DadGFX::sColor(255, 255, 255, 255));
     }
-    __Display.flush();
+    FlushDisplay();
 }
 
 void Hardware::ClearDisplay()
 {
-    // Clear all parameter layers, and the scroll bar
-    for (auto* layer : paramLayers) {
-        layer->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
+    // Clear the title, the parameter rows and the status line, and the scroll bar
+    DisplayHold hold(*this);
+    for (int i = 0; i < static_cast<int>(paramLayers.size()); i++) {
+        SetParameterDisplay(i, "", "");
     }
-    if (scrollLayer_) scrollLayer_->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
-    __Display.flush();
+    SetScrollBar(false, 0, 0);
 }
 
 void Hardware::ShowTunerOverlay(const char* noteName, int octave, float centsOffset, float frequency, float referenceFrequency, bool signalDetected)
@@ -559,7 +566,7 @@ void Hardware::ShowTunerOverlay(const char* noteName, int octave, float centsOff
         tunerLayer_->drawText(freqStr);
     }
 
-    __Display.flush();
+    FlushDisplay();
 }
 
 void Hardware::HideTunerOverlay()
@@ -570,5 +577,5 @@ void Hardware::HideTunerOverlay()
     }
 
     tunerLayer_->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
-    __Display.flush();
+    FlushDisplay();
 }
