@@ -83,6 +83,18 @@ void CompoundEffect::EnsureBufferSize(size_t size) {
     tempBufferR_ = new float[bufferSize_];
 }
 
+void CompoundEffect::ProcessSide(size_t side, const float* in, float* out, size_t size) {
+    if (side < effects_.size() && effects_[side]) {
+        effects_[side]->Process(in, out, size);
+    } else {
+        std::memcpy(out, in, size * sizeof(float));
+    }
+    const float level = side < branchGains_.size() ? branchGains_[side] : 1.0f;
+    if (level != 1.0f) {
+        for (size_t i = 0; i < size; i++) out[i] *= level;
+    }
+}
+
 void CompoundEffect::Process(const float* in, float* out, size_t size) {
     if (!enabled_ || effects_.empty()) {
         // Bypass - pass through dry signal
@@ -108,6 +120,12 @@ void CompoundEffect::Process(const float* in, float* out, size_t size) {
                 effects_[i]->Process(tempBufferL_, out, size);
             }
         }
+    } else if (routingMode_ == RoutingMode::SPLIT) {
+        // One channel (the amp build): both sides get it, and the output is
+        // their average, as the stereo build's with one output plugged in
+        ProcessSide(0, in, out, size);
+        ProcessSide(1, in, tempBufferL_, size);
+        for (size_t i = 0; i < size; i++) out[i] = 0.5f * (out[i] + tempBufferL_[i]);
     } else {
         // Parallel processing: all effects process same input, outputs are mixed
         // Clear output buffer
@@ -164,6 +182,13 @@ void CompoundEffect::ProcessStereo(const float* inL, const float* inR, float* ou
                 // Process temp buffers to output
                 effects_[i]->ProcessStereo(tempBufferL_, tempBufferR_, outL, outR, size);
             }
+        }
+    } else if (routingMode_ == RoutingMode::SPLIT) {
+        // The left channel through the first side, the right through the second
+        ProcessSide(0, inL, outL, size);
+        ProcessSide(1, inR, outR, size);
+        if (mixToMono_) {
+            for (size_t i = 0; i < size; i++) outL[i] = outR[i] = 0.5f * (outL[i] + outR[i]);
         }
     } else {
         // Parallel processing: all effects process same input, outputs are mixed

@@ -135,7 +135,7 @@ Effect* Effect::GetChild(size_t index) const {
 }
 
 RoutingMode Effect::GetRoutingMode() const {
-    return RoutingMode::SERIES;
+    return RoutingMode::NONE;
 }
 
 EffectParameter* Effect::FindParameterById(uint8_t id) {

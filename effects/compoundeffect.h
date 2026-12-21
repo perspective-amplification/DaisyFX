@@ -62,6 +62,10 @@ protected:
     // 1), and a gain for each child in order (default 1 for any not set)
     float dryLevel_ = 1.0f;
     std::vector<float> branchGains_;
+
+    // Split: put the average of the two sides on both channels. branchGains_
+    // holds the sides' levels, left then right
+    bool mixToMono_ = false;
     
     // Child effects
     std::vector<Effect*> effects_;
@@ -76,6 +80,9 @@ protected:
     // are initialized by Init() itself, so initializing them here as well would
     // run their Init() twice and duplicate their parameter lists.
     bool initialized_;
+
+    // Split: runs one side in mono and applies its level
+    void ProcessSide(size_t side, const float* in, float* out, size_t size);
 
     // Grow the temp buffers if a block larger than the current allocation arrives
     void EnsureBufferSize(size_t size);

@@ -88,6 +88,8 @@ struct CostEntry {
     uint32_t externalBytes = 0;
     uint16_t defaultPerMille = kUnknown;
     uint16_t maxPerMille = kUnknown;
+    uint16_t monoDefaultPerMille = kUnknown;  // EffectTypes only (protocol version 20)
+    uint16_t monoMaxPerMille = kUnknown;      // EffectTypes only
 };
 
 // ticks of a block's ticks, in per mille, at most kUnknown - 1

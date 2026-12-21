@@ -13,8 +13,10 @@ namespace perspective {
 
 // How a compound effect combines its children.
 enum class RoutingMode {
+    NONE,      // A primitive effect: no children to combine
     SERIES,    // Effects process in sequence (output of one feeds into next)
-    PARALLEL   // Effects process in parallel (same input, outputs mixed)
+    PARALLEL,  // Effects process in parallel (same input, outputs mixed)
+    SPLIT      // Two effects, one for the left channel and one for the right, each in mono
 };
 
 // Base class for audio effects

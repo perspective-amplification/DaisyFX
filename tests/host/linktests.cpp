@@ -277,7 +277,7 @@ void TestHelloInfoThenHeldLogs() {
     CHECK(p.size() >= 36 && p[35] == 32);
     // DaisyFX v1.0.0: the oldest app version, last; from version 19 the
     // firmware's own (no backwards compatibility)
-    CHECK(kProtocolVersion == 19 && kOldestAppVersion == 19);
+    CHECK(kProtocolVersion == 20 && kOldestAppVersion == 20);
     CHECK(p.size() == 38 && (p[36] | (p[37] << 8)) == kOldestAppVersion);
     // Decoded by length, as an app before the field reads it: each field is
     // found from the strings and the role count, and every earlier field is
@@ -586,7 +586,7 @@ void TestBackPressureSplitsAcrossStages() {
 void TestErrorCodes() {
     CHECK(static_cast<uint8_t>(ErrorCode::StorageFailed) == 7);
     CHECK(static_cast<uint8_t>(ErrorCode::Changed) == 8);  // Protocol version 15, PUT_CONFIGURATION from 16
-    CHECK(kProtocolVersion == 19);  // Protocol version 19: the settings menu open to the app
+    CHECK(kProtocolVersion == 20);  // Protocol version 20: split blocks
 }
 
 void TestDroppedCount() {

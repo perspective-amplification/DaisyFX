@@ -643,6 +643,10 @@ void AppLink::HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* paylo
             e.limit = limit < limits::kNoLimit ? static_cast<uint8_t>(limit) : limits::kNoLimit;
             e.used = t < primitiveUses.size() ? primitiveUses[t] : 0;
             toEntry(primitiveCosts[t], e);
+            if (primitiveCosts[t].measured) {
+                e.monoDefaultPerMille = limits::PerMille(primitiveCosts[t].monoDefaultTicks, blockTicks);
+                e.monoMaxPerMille = limits::PerMille(primitiveCosts[t].monoMaxTicks, blockTicks);
+            }
         }
     } else {
         total = effectCosts.size() < config::kMaxChains ? effectCosts.size() : config::kMaxChains;

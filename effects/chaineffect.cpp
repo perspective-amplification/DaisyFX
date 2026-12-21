@@ -22,9 +22,16 @@ char* CopyText(const char* text) {
     return copy;
 }
 
+RoutingMode BlockMode(chain::NodeKind kind) {
+    switch (kind) {
+        case chain::NodeKind::Parallel: return RoutingMode::PARALLEL;
+        case chain::NodeKind::Split:    return RoutingMode::SPLIT;
+        default:                        return RoutingMode::SERIES;
+    }
+}
+
 RoutingMode RootMode(const chain::Spec& spec) {
-    return !spec.nodes.empty() && spec.nodes[0].kind == chain::NodeKind::Parallel
-        ? RoutingMode::PARALLEL : RoutingMode::SERIES;
+    return spec.nodes.empty() ? RoutingMode::SERIES : BlockMode(spec.nodes[0].kind);
 }
 
 int DisplayIndex(uint8_t row) {
@@ -83,8 +90,7 @@ bool ChainEffect::BuildTree() {
                 return false;
             }
         } else {
-            effect = new BlockEffect(node.kind == chain::NodeKind::Parallel ? RoutingMode::PARALLEL
-                                                                             : RoutingMode::SERIES);
+            effect = new BlockEffect(BlockMode(node.kind));
         }
         nodes_[i] = effect;
         // The parent is a block that already exists: a record is in pre-order

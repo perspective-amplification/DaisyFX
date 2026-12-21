@@ -85,8 +85,8 @@ private:
     void MeasurePrimitiveCosts();
     // Times one effect on blocks of silence: the longest block at its
     // values, then with every parameter at its maximum, leaving its values
-    // as they were
-    void MeasureCost(Effect* effect, EffectCost& cost);
+    // as they were. mono: also on one channel, as inside a split block
+    void MeasureCost(Effect* effect, EffectCost& cost, bool mono);
     // Drops an effect that would take too much of a block, at the refuse
     // level on the first startup after an upload and at keep on any other;
     // warns of one near it

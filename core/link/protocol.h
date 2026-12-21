@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 19;
+constexpr uint16_t kProtocolVersion = 20;
 
 // The oldest app protocol version this firmware works with, sent at the end of
 // INFO: this firmware's own version, as there is no backwards compatibility

@@ -39,6 +39,7 @@ constexpr uint8_t kRecordParameter = 2;
 constexpr uint8_t kRoutingNone     = 0;   // Primitive effect, no children
 constexpr uint8_t kRoutingSeries   = 1;
 constexpr uint8_t kRoutingParallel = 2;
+constexpr uint8_t kRoutingSplit    = 3;   // Protocol version 20
 
 // Parameter flags
 constexpr uint8_t kParamDerived  = 0x01;  // Set by the parent compound; edits are overwritten

@@ -108,7 +108,9 @@ bool EffectBuilder::BuildConfiguration(const uint8_t* record, size_t size, const
         return false;
     }
     PopulateEffects(&effects_, hardware_.AudioSampleRate(), configuration_, &effectCosts_, HeapFreeBytes);
-    for (size_t i = 0; i < effects_.size() && i < effectCosts_.size(); ++i) MeasureCost(effects_[i], effectCosts_[i]);
+    for (size_t i = 0; i < effects_.size() && i < effectCosts_.size(); ++i) {
+        MeasureCost(effects_[i], effectCosts_[i], false);  // A chain is only ever run whole: no mono figures
+    }
     ApplyCpuLimits(firstAfterUpload);
     if (strict && effects_.size() != configuration_.chains.size()) {
         logging::Error("Configuration %s (%s): %u of %u chains could be built; not used", configuration_.name, what,
@@ -149,7 +151,7 @@ void EffectBuilder::MeasurePrimitiveCosts() {
         size_t heapAfter = HeapFreeBytes();
         cost.heapBytes = heapBefore > heapAfter ? static_cast<uint32_t>(heapBefore - heapAfter) : 0;
         cost.externalBytes = static_cast<uint32_t>(ExternalBytesClaimed() - externalBefore);
-        MeasureCost(effect, cost);
+        MeasureCost(effect, cost, true);
         delete effect;
         measured++;
     }
@@ -157,7 +159,7 @@ void EffectBuilder::MeasurePrimitiveCosts() {
                   static_cast<unsigned>(System::GetNow() - startMs), static_cast<unsigned>(typeDescriptions_.Used()));
 }
 
-void EffectBuilder::MeasureCost(Effect* effect, EffectCost& cost) {
+void EffectBuilder::MeasureCost(Effect* effect, EffectCost& cost, bool mono) {
     // libDaisy's default block: 48 samples, 1 ms at 48 kHz
     constexpr size_t kBlock  = 48;
     constexpr int    kBlocks = 16;
@@ -171,14 +173,17 @@ void EffectBuilder::MeasureCost(Effect* effect, EffectCost& cost) {
     // every buffer as Init() left it, so nothing is heard later; an effect
     // that does more work on a signal (an open gate) can cost more in play,
     // which the Update() timing line's callback maximum shows.
-    auto longestBlock = [&](Effect* effect) {
+    auto longestBlock = [&](Effect* effect, bool oneChannel) {
         uint32_t longest = 0;
         for (int b = 0; b <= kBlocks; ++b) {
             uint32_t start = System::GetTick();
-#if defined(PERSPECTIVE_PLATFORM_AMP)
-            effect->Process(silence, outL, kBlock);
-#else
-            effect->ProcessStereo(silence, silence, outL, outR, kBlock);
+            if (oneChannel) {
+                effect->Process(silence, outL, kBlock);
+            }
+#if !defined(PERSPECTIVE_PLATFORM_AMP)
+            else {
+                effect->ProcessStereo(silence, silence, outL, outR, kBlock);
+            }
 #endif
             uint32_t elapsed = System::GetTick() - start;
             if (b > 0 && elapsed > longest) longest = elapsed;
@@ -186,10 +191,16 @@ void EffectBuilder::MeasureCost(Effect* effect, EffectCost& cost) {
         return longest;
     };
 
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+    constexpr bool kOneChannel = true;  // The amp build's path is mono
+#else
+    constexpr bool kOneChannel = false;
+#endif
+
     static std::vector<float> saved;
     {
         effect->OnSelected();
-        cost.defaultTicks = longestBlock(effect);
+        cost.defaultTicks = longestBlock(effect, kOneChannel);
 
         // Every parameter at its maximum (an enum at its last option), then
         // back to what it was
@@ -201,11 +212,13 @@ void EffectBuilder::MeasureCost(Effect* effect, EffectCost& cost) {
             param->SetValue(param->GetMax());
         }
         effect->Update();
-        cost.maxTicks = longestBlock(effect);
+        cost.maxTicks = longestBlock(effect, kOneChannel);
+        if (mono) cost.monoMaxTicks = kOneChannel ? cost.maxTicks : longestBlock(effect, true);
         for (size_t p = 0; p < count; ++p) {
             effect->GetParameter(p)->SetValue(saved[p]);
         }
         effect->Update();
+        if (mono) cost.monoDefaultTicks = kOneChannel ? cost.defaultTicks : longestBlock(effect, true);
         effect->OnDeselected();
         cost.measured = true;
     }

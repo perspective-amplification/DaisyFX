@@ -163,7 +163,8 @@ Error Validate(const Spec& spec) {
     size_t pathLen = 0;
     for (size_t i = 0; i < n; i++) {
         const Node& node = spec.nodes[i];
-        if (node.kind != NodeKind::Effect && node.kind != NodeKind::Series && node.kind != NodeKind::Parallel) {
+        if (node.kind != NodeKind::Effect && node.kind != NodeKind::Series &&
+            node.kind != NodeKind::Parallel && node.kind != NodeKind::Split) {
             return Error::BadTree;
         }
         if (i == 0) {
@@ -180,12 +181,22 @@ Error Validate(const Spec& spec) {
         }
         path[pathLen++] = static_cast<uint8_t>(i);
     }
-    // A block needs at least one child
+    // A split has exactly two children and stands in no other split's side.
+    // Any other block needs at least one child, but a series block that is a
+    // split's side may be empty: that side is dry
+    bool inSplit[kMaxNodes] = {};
     for (size_t i = 0; i < n; i++) {
-        if (spec.nodes[i].kind == NodeKind::Effect) continue;
-        bool hasChild = false;
-        for (size_t j = i + 1; j < n && !hasChild; j++) hasChild = spec.nodes[j].parent == i;
-        if (!hasChild) return Error::BadTree;
+        const Node& node = spec.nodes[i];
+        const bool side = i > 0 && spec.nodes[node.parent].kind == NodeKind::Split;
+        inSplit[i] = side || (i > 0 && inSplit[node.parent]);
+        if (node.kind == NodeKind::Effect) continue;
+        size_t children = 0;
+        for (size_t j = i + 1; j < n; j++) children += spec.nodes[j].parent == i;
+        if (node.kind == NodeKind::Split) {
+            if (children != 2 || inSplit[i]) return Error::BadTree;
+        } else if (children == 0 && !(side && node.kind == NodeKind::Series)) {
+            return Error::BadTree;
+        }
     }
 
     if (spec.fixed.size() > kMaxFixed || spec.controls.size() > kMaxControls ||
@@ -380,7 +391,7 @@ Error Decode(const uint8_t* buf, size_t len, Spec& spec) {
     for (Node& node : spec.nodes) {
         uint8_t kind;
         if (!r.U8(kind) || !r.U8(node.parent)) return Error::Truncated;
-        if (kind > 2) return Error::BadTree;
+        if (kind > static_cast<uint8_t>(NodeKind::Split)) return Error::BadTree;
         node.kind = static_cast<NodeKind>(kind);
         if (node.kind == NodeKind::Effect && (e = r.Str(node.key, kKeyLen)) != Error::None) return e;
     }

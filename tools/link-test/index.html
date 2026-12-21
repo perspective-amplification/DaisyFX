@@ -209,7 +209,7 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 19;
+const PROTOCOL_VERSION = 20;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
@@ -723,7 +723,7 @@ function controlLabel(binding, control) {
   return `binding ${binding}, control ${control}`;
 }
 const MACROS = ["", "mix", "depth", "rate", "feedback", "subdivision"];
-const ROUTINGS = ["", "series", "parallel"];
+const ROUTINGS = ["", "series", "parallel", "split"];
 const NONE = 0xFF;
 
 class PayloadReader {
@@ -886,7 +886,7 @@ async function getChain(index) {
   return bytes;
 }
 
-const NODE_KINDS = ["effect", "series", "parallel"];
+const NODE_KINDS = ["effect", "series", "parallel", "split"];
 
 function parseChain(bytes) {
   const r = new PayloadReader(bytes);
@@ -1405,6 +1405,8 @@ async function readCosts(table) {
       const e = {};
       if (table === 0) { e.key = r.str(); e.limit = r.u8(); e.used = r.u8(); }
       e.heap = r.u32(); e.external = r.u32(); e.def = r.u16(); e.max = r.u16();
+      // Version 20: on one channel, as inside a split block
+      if (table === 0) { e.monoDef = r.u16(); e.monoMax = r.u16(); }
       entries.push(e);
     }
   } while (entries.length < total);
@@ -1426,9 +1428,9 @@ $("limitsShow").onclick = async () => {
       `Heap ${(l.heapFree / 1024).toFixed(1)} KB free, ${(l.heapReserve / 1024).toFixed(0)} KB kept in reserve`,
       `At most ${l.maxChains} chains, ${l.maxSounds} sounds, ${l.maxValues} values a sound, ` +
         `${l.maxNodes} nodes and ${l.maxMappings} mappings a chain, ${l.maxConfigBytes} bytes`,
-      "", "Effect type        used/limit     heap   external   default    max",
+      "", "Effect type        used/limit     heap   external   default    max   mono: default    max",
       ...types.map((t) => `${t.key.padEnd(16)} ${String(t.used).padStart(4)}/${(t.limit === NO_LIMIT ? "-" : String(t.limit)).padEnd(4)}` +
-                          `${kb(t.heap)} ${kb(t.external)}   ${cpu(t.def)}  ${cpu(t.max)}`),
+                          `${kb(t.heap)} ${kb(t.external)}   ${cpu(t.def)}  ${cpu(t.max)}          ${cpu(t.monoDef)}  ${cpu(t.monoMax)}`),
       "", "Chain                           heap   external   default    max",
       ...chains.map((c, i) => `${String(i).padStart(2)} ${(effects[i]?.name ?? "?").padEnd(20)}` +
                               `${kb(c.heap)} ${kb(c.external)}   ${cpu(c.def)}  ${cpu(c.max)}`),

@@ -1,6 +1,6 @@
 # Effect chains
 
-Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). Split blocks (protocol version 20) are specified here and in the protocol, and `chainc.py` compiles them; the firmware does not build them yet ([roadmap](../../roadmap.md)). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
+Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). Split blocks (protocol version 20) are specified here and in the protocol, `chainc.py` compiles them and `ChainEffect` builds them; they are not yet checked on a pedal ([roadmap](../../roadmap.md)). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
 
 ## Principles
 
@@ -75,7 +75,7 @@ A chain names the node the LED follows for the envelope (Sandman: the drive) and
 
 ## Runtime
 
-`ChainEffect` builds the tree from a chain record at startup: primitives from the effect factory, blocks as series and parallel containers. Its `Update()` applies the mappings, then updates the children. It runs through `Perspective::UpdateCurrentEffect()` like any `Update()` and stays within the same budget (the `Timing:` debug log). Children's parameters that a mapping or fixed value sets are derived in the effect description; deeper edits from the app are later work.
+`ChainEffect` builds the tree from a chain record at startup: primitives from the effect factory, blocks as series, parallel and split containers. Its `Update()` applies the mappings, then updates the children. It runs through `Perspective::UpdateCurrentEffect()` like any `Update()` and stays within the same budget (the `Timing:` debug log). Children's parameters that a mapping or fixed value sets are derived in the effect description; deeper edits from the app are later work.
 
 A record is checked before it is built: every key known, every (node, ID) existing, values and ranges valid, tree depth and sizes within limits, delay pool and reverb capacity available. A standard chain that fails the check is a build error in the host tests, not something found on the pedal.
 

@@ -34,7 +34,7 @@ On the amp build, listen to the left output with nothing patched, except where a
 | 13 | Open the tuner. Play strings of different notes, bend one slowly sharp and flat, let it die away, then leave. Open it again | The note and the bar follow without lag, with nothing left over from the note or bar before; the bar turns orange when sharp and the bottom line dims with no note; it opens clean the second time |
 | 14 | In the tuner, then the settings, then the sound menu: tap footswitch 1, then hold it, and let go | The tap does nothing; the hold leaves after about a second, to the same sound, and letting go does nothing more |
 
-These steps are for firmware with protocol version 19 (DaisyControl's firmware details show it). Before it, the settings menu had `E2 Bypass` on encoder 2 and `E2 Btn Start` on its push.
+These steps are for firmware with protocol version 19 or later (DaisyControl's firmware details show it). Before it, the settings menu had `E2 Bypass` on encoder 2 and `E2 Btn Start` on its push.
 
 **Step 8** fails before protocol version 19 (seen on a pedal by the owner, 2026-12-21): the relay stays on when the tuner opens, so the tuner gets no signal and does not work, and leaving it cancels bypass. A press of footswitch 3 twice puts the relay right. Version 19 releases the relay while the tuner is open and returns to bypass on leaving: seen working on both builds (the owner, 2026-12-21, with v1.1.0-19-gde846bf).
 

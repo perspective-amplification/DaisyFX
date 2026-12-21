@@ -7,9 +7,20 @@
 
 using namespace perspective;
 
+namespace {
+
+const char* ModeKey(RoutingMode mode) {
+    return mode == RoutingMode::PARALLEL ? "parallel" : mode == RoutingMode::SPLIT ? "split" : "series";
+}
+
+const char* ModeName(RoutingMode mode) {
+    return mode == RoutingMode::PARALLEL ? "Parallel" : mode == RoutingMode::SPLIT ? "Split" : "Series";
+}
+
+} // namespace
+
 BlockEffect::BlockEffect(RoutingMode mode)
-    : BlockEffect(mode == RoutingMode::PARALLEL ? "parallel" : "series",
-                  mode == RoutingMode::PARALLEL ? "Parallel" : "Series", mode) {
+    : BlockEffect(ModeKey(mode), ModeName(mode), mode) {
 }
 
 BlockEffect::BlockEffect(const char* key, const char* name, RoutingMode mode)
@@ -24,10 +35,24 @@ void BlockEffect::Init(float sampleRate) {
 }
 
 void BlockEffect::AddBlockParameters() {
-    if (routingMode_ != RoutingMode::PARALLEL || dryLevelIndex_ >= 0) return;
+    if (blockParametersIndex_ >= 0) return;
 
     // Hidden (no display row) and internal: see EffectParameter::SetInternal()
-    dryLevelIndex_ = static_cast<int>(GetParameterCount());
+    if (routingMode_ == RoutingMode::SPLIT) {
+        blockParametersIndex_ = static_cast<int>(GetParameterCount());
+        auto* mix = new EnumParameter("Mix To Mono", {"Off", "On"}, 0, -1);
+        mix->SetInternal(true);
+        AddParameter(kMixToMonoId, mix);
+        for (uint8_t side = 0; side < 2; side++) {
+            auto* level = new ValueParameter(side == 0 ? "Left Level" : "Right Level", 0.0f, 2.0f, 1.0f, -1);
+            level->SetInternal(true);
+            AddParameter(static_cast<uint8_t>(kBranchGainId + side), level);
+        }
+        return;
+    }
+    if (routingMode_ != RoutingMode::PARALLEL) return;
+
+    blockParametersIndex_ = static_cast<int>(GetParameterCount());
     auto* dry = new ValueParameter("Dry", 0.0f, 1.0f, 1.0f, -1);
     dry->SetInternal(true);
     AddParameter(kDryLevelId, dry);
@@ -46,8 +71,14 @@ void BlockEffect::AddBlockParameters() {
 }
 
 void BlockEffect::ApplyBlockParameters() {
-    if (dryLevelIndex_ < 0) return;
-    const size_t base = static_cast<size_t>(dryLevelIndex_);
+    if (blockParametersIndex_ < 0) return;
+    const size_t base = static_cast<size_t>(blockParametersIndex_);
+    if (routingMode_ == RoutingMode::SPLIT) {
+        mixToMono_ = GetParameter(base)->GetValue() >= 0.5f;
+        branchGains_.resize(2);
+        for (size_t side = 0; side < 2; side++) branchGains_[side] = GetParameter(base + 1 + side)->GetValue();
+        return;
+    }
     const size_t branches = effects_.size() < kMaxBranches ? effects_.size() : kMaxBranches;
     if (base + 1 + 2 * branches > GetParameterCount()) return;
 

@@ -82,8 +82,14 @@ void Collect(Tree& tree, Effect* effect, uint8_t parent) {
 }
 
 uint8_t RoutingCode(const Effect* effect) {
-    if (effect->GetChildCount() == 0) return kRoutingNone;
-    return effect->GetRoutingMode() == RoutingMode::PARALLEL ? kRoutingParallel : kRoutingSeries;
+    // By mode, not by children: a split's dry side is a series block with none
+    switch (effect->GetRoutingMode()) {
+        case RoutingMode::NONE:     return kRoutingNone;
+        case RoutingMode::SERIES:   return kRoutingSeries;
+        case RoutingMode::PARALLEL: return kRoutingParallel;
+        case RoutingMode::SPLIT:    return kRoutingSplit;
+    }
+    return kRoutingNone;
 }
 
 uint8_t KindCode(ParameterKind kind) {

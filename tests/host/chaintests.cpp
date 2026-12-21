@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Oliver Gardiner
 //
-// Host tests for chains: the chain record (core/chain), series and parallel
+// Host tests for chains: the chain record (core/chain), series, parallel and split
 // blocks (BlockEffect) and ChainEffect, with stand-in effects instead of the
 // real DSP. tests/host/stubs stands in for libDaisy. Build and run on a PC
 // from the repository root, for example with MSVC:
@@ -541,6 +541,158 @@ void TestCompoundMixingUnchanged() {
     CHECK(series.GetParameterCount() == 0);
 }
 
+// ---- Split blocks (protocol version 20) ---------------------------------------
+
+const Node kGain = MakeNode(NodeKind::Effect, 0, "gain");
+
+Spec TreeOf(std::vector<Node> nodes) {
+    Spec s;
+    std::snprintf(s.key, sizeof(s.key), "split_test");
+    std::snprintf(s.name, sizeof(s.name), "Split Test");
+    s.nodes = std::move(nodes);
+    return s;
+}
+
+void TestSplitRecords() {
+    const auto S = NodeKind::Series, P = NodeKind::Parallel, D = NodeKind::Split;
+    auto check = [](std::vector<Node> nodes) { return Validate(TreeOf(std::move(nodes))); };
+    auto gain = [](uint8_t parent) { return MakeNode(NodeKind::Effect, parent, "gain"); };
+    // Allowed: as the root, inside blocks, one after another, with dry sides
+    CHECK(check({MakeNode(D, kNone), gain(0), gain(0)}) == Error::None);
+    CHECK(check({MakeNode(S, kNone), gain(0), MakeNode(D, 0), gain(2), gain(2), gain(0)}) == Error::None);
+    CHECK(check({MakeNode(P, kNone), MakeNode(D, 0), gain(1), gain(1), gain(0)}) == Error::None);
+    CHECK(check({MakeNode(S, kNone), MakeNode(D, 0), gain(1), gain(1), MakeNode(D, 0), gain(4), gain(4)}) == Error::None);
+    CHECK(check({MakeNode(D, kNone), gain(0), MakeNode(S, 0)}) == Error::None);
+    CHECK(check({MakeNode(D, kNone), MakeNode(S, 0), MakeNode(S, 0)}) == Error::None);
+    CHECK(check({MakeNode(D, kNone), MakeNode(P, 0), gain(1), gain(1), MakeNode(S, 0), gain(4)}) == Error::None);
+    // Refused: not two sides, or a split in a split at any depth
+    CHECK(check({MakeNode(D, kNone)}) == Error::BadTree);
+    CHECK(check({MakeNode(D, kNone), gain(0)}) == Error::BadTree);
+    CHECK(check({MakeNode(D, kNone), gain(0), gain(0), gain(0)}) == Error::BadTree);
+    CHECK(check({MakeNode(D, kNone), gain(0), MakeNode(D, 0), gain(2), gain(2)}) == Error::BadTree);
+    CHECK(check({MakeNode(D, kNone), gain(0), MakeNode(S, 0), MakeNode(P, 2), MakeNode(D, 3), gain(4), gain(4)}) == Error::BadTree);
+    // Refused: an empty block that is not a side, or not a series block
+    CHECK(check({MakeNode(S, kNone)}) == Error::BadTree);
+    CHECK(check({MakeNode(S, kNone), MakeNode(S, 0)}) == Error::BadTree);
+    CHECK(check({MakeNode(D, kNone), gain(0), MakeNode(P, 0)}) == Error::BadTree);
+    CHECK(check({MakeNode(D, kNone), gain(0), MakeNode(S, 0), MakeNode(S, 2)}) == Error::BadTree);
+    // A kind this firmware does not know
+    CHECK(check({MakeNode(static_cast<NodeKind>(4), kNone), gain(0), gain(0)}) == Error::BadTree);
+
+    Spec s = TreeOf({MakeNode(S, kNone), MakeNode(D, 0), gain(1), MakeNode(S, 1)});
+    std::vector<uint8_t> record = EncodeSpec(s);
+    Spec back;
+    CHECK(Decode(record.data(), record.size(), back) == Error::None);
+    CHECK(record[0] == kFormatPlain);  // A split does not change the record's format
+    CHECK(back.nodes.size() == 4 && back.nodes[1].kind == D && back.nodes[3].kind == S && back.nodes[3].parent == 1);
+}
+
+void RunStereo(Effect* e, float inL, float inR, float& outL, float& outR) {
+    e->Update();
+    e->ProcessStereo(&inL, &inR, &outL, &outR, 1);
+}
+
+void TestSplitProcessing() {
+    // Left x (1 + 0.5), right x (1 + 0.25)
+    const auto D = NodeKind::Split, S = NodeKind::Series;
+    Spec s = TreeOf({MakeNode(D, kNone), kGain, kGain});
+    s.fixed = {{1, 0, 0.5f}, {2, 0, 0.25f}};
+    s.controls = {ValueControl(0, "Balance", 0.0f, 1.0f, 1.0f)};
+    ChainEffect chain(s, Create);
+    chain.Init(48000.0f);
+    CHECK(chain.IsValid() && chain.GetRoutingMode() == RoutingMode::SPLIT);
+    float l = 0.0f, r = 0.0f;
+    RunStereo(&chain, 1.0f, 10.0f, l, r);
+    CHECK(Near(l, 1.5f) && Near(r, 12.5f));
+    // Neither side reaches the other
+    RunStereo(&chain, 1.0f, 0.0f, l, r);
+    CHECK(Near(l, 1.5f) && r == 0.0f);
+    RunStereo(&chain, 0.0f, 1.0f, l, r);
+    CHECK(l == 0.0f && Near(r, 1.25f));
+    // The amp build: one input to both sides, and their average
+    float out = 0.0f;
+    Run(&chain, 1.0f, out);
+    CHECK(Near(out, 0.5f * (1.5f + 1.25f)));
+
+    // Settings: internal, on the root beside the controls, with the
+    // document's ranges
+    EffectParameter* mix = chain.FindParameterById(BlockEffect::kMixToMonoId);
+    EffectParameter* left = chain.FindParameterById(BlockEffect::kBranchGainId);
+    EffectParameter* right = chain.FindParameterById(BlockEffect::kBranchGainId + 1);
+    CHECK(mix && left && right && mix->IsInternal() && left->IsInternal() && right->IsInternal());
+    if (!mix || !left || !right) return;
+    CHECK(BlockEffect::kMixToMonoId == 129 && BlockEffect::kBranchGainId == 144);
+    CHECK(mix->GetValue() == 0.0f && mix->GetMax() == 1.0f);
+    CHECK(left->GetValue() == 1.0f && left->GetMin() == 0.0f && left->GetMax() == 2.0f && right->GetMax() == 2.0f);
+    CHECK(chain.GetParameterCount() == 4 && !chain.FindParameterById(BlockEffect::kDryLevelId));
+    left->SetValue(2.0f);
+    right->SetValue(0.0f);
+    RunStereo(&chain, 1.0f, 1.0f, l, r);
+    CHECK(Near(l, 3.0f) && r == 0.0f);
+    // The levels come before the average, on both builds
+    mix->SetValue(1.0f);
+    RunStereo(&chain, 1.0f, 1.0f, l, r);
+    CHECK(Near(l, 1.5f) && l == r);
+    Run(&chain, 1.0f, out);
+    CHECK(Near(out, 1.5f));
+    mix->SetValue(0.0f);
+    Run(&chain, 1.0f, out);
+    CHECK(Near(out, 1.5f));  // Mix to mono changes nothing in mono
+
+    // A control drives a split's setting; a fixed value sets another
+    s.fixed.push_back({0, BlockEffect::kMixToMonoId, 1.0f});
+    s.mappings = {Map(0, 0, BlockEffect::kBranchGainId + 1)};
+    ChainEffect mapped(s, Create);
+    mapped.Init(48000.0f);
+    CHECK(mapped.IsValid());
+    mapped.FindParameterById(0)->SetValue(0.0f);
+    RunStereo(&mapped, 1.0f, 1.0f, l, r);
+    CHECK(Near(l, 0.75f) && l == r);
+    // It has no dry level, and only two levels
+    for (uint8_t id : {uint8_t{128}, uint8_t{146}, uint8_t{176}}) {
+        Spec bad = TreeOf({MakeNode(D, kNone), kGain, kGain});
+        bad.fixed = {{0, id, 1.0f}};
+        ChainEffect refused(bad, Create);
+        refused.Init(48000.0f);
+        CHECK(!refused.IsValid());
+    }
+
+    // Shared effect, then a split with a dry right side, then a stereo
+    // effect: series[gain, split[series[gain, gain], dry], gain]
+    Spec deep = TreeOf({MakeNode(S, kNone), kGain, MakeNode(D, 0), MakeNode(S, 2), MakeNode(NodeKind::Effect, 3, "gain"),
+                        MakeNode(NodeKind::Effect, 3, "gain"), MakeNode(S, 2), kGain});
+    ChainEffect wetDry(deep, Create);
+    wetDry.Init(48000.0f);
+    CHECK(wetDry.IsValid());
+    RunStereo(&wetDry, 1.0f, 1.0f, l, r);
+    CHECK(Near(l, 16.0f) && Near(r, 4.0f));  // Each gain doubles
+
+    // Split inside a parallel block: added to its dry signal, channel by channel
+    Spec branch = TreeOf({MakeNode(NodeKind::Parallel, kNone), MakeNode(D, 0), MakeNode(NodeKind::Effect, 1, "gain"),
+                          MakeNode(S, 1)});
+    ChainEffect inParallel(branch, Create);
+    inParallel.Init(48000.0f);
+    RunStereo(&inParallel, 1.0f, 10.0f, l, r);
+    CHECK(Near(l, 1.0f + 2.0f) && Near(r, 10.0f + 10.0f));
+
+    // Switched off, it passes both channels through
+    chain.SetEnabled(false);
+    RunStereo(&chain, 0.3f, 0.7f, l, r);
+    CHECK(Near(l, 0.3f) && Near(r, 0.7f));
+
+    // The description's routing, the dry side a series block with no
+    // children. Header 6 bytes; the first record is node 0's
+    CHECK(wetDry.GetNode(6)->GetRoutingMode() == RoutingMode::SERIES && wetDry.GetNode(6)->GetChildCount() == 0);
+    CHECK(wetDry.GetNode(1)->GetRoutingMode() == RoutingMode::NONE);
+    std::vector<uint8_t> desc(8192);
+    desc.resize(describe::WriteDescription(&wetDry, 0, 0, desc.data(), desc.size()));
+    std::vector<int> routing;
+    for (size_t pos = 6; pos + 2 < desc.size(); pos += 2u + desc[pos + 1]) {
+        if (desc[pos] == describe::kRecordNode) routing.push_back(desc[pos + 4]);
+    }
+    CHECK((routing == std::vector<int>{1, 0, 3, 1, 0, 0, 1, 0}));
+}
+
 } // namespace
 
 int main() {
@@ -551,6 +703,8 @@ int main() {
     TestChainFailures();
     TestChainSounds();
     TestCompoundMixingUnchanged();
+    TestSplitRecords();
+    TestSplitProcessing();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -53,6 +53,10 @@ void WriteEntry(Writer& w, Table table, const CostEntry& e) {
     w.U32(e.externalBytes);
     w.U16(e.defaultPerMille);
     w.U16(e.maxPerMille);
+    if (table == Table::EffectTypes) {
+        w.U16(e.monoDefaultPerMille);
+        w.U16(e.monoMaxPerMille);
+    }
 }
 
 }  // namespace

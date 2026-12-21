@@ -771,13 +771,16 @@ void TestLimits() {
     CHECK(limits::PerMille(100000, 10.0f) == limits::kUnknown - 1);
     CHECK(limits::PerMille(5, 0.0f) == limits::kUnknown);
 
-    // COSTS: an effect type entry is 1 + key + 14 bytes
+    // COSTS: an effect type entry is 1 + key + 18 bytes, the last 4 the
+    // figures on one channel (protocol version 20)
     std::vector<limits::CostEntry> types(PrimitiveCount());
     for (size_t t = 0; t < types.size(); t++) {
         types[t].key = PrimitiveKey(t);
         types[t].used = static_cast<uint8_t>(uses[t]);
         types[t].heapBytes = static_cast<uint32_t>(1000 + t);
         types[t].defaultPerMille = static_cast<uint16_t>(t);
+        types[t].monoDefaultPerMille = static_cast<uint16_t>(100 + t);
+        types[t].monoMaxPerMille = static_cast<uint16_t>(200 + t);
     }
     size_t n = limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), 0, buf, sizeof(buf));
     CHECK(n > 4 && buf[0] == 0 && buf[1] == types.size() && buf[2] == 0 && buf[3] == types.size());  // One page
@@ -790,13 +793,14 @@ void TestLimits() {
         CHECK(buf[pos] == e.limit && buf[pos + 1] == e.used);
         CHECK(U16At(buf + pos + 2) == e.heapBytes);
         CHECK(U16At(buf + pos + 10) == e.defaultPerMille && U16At(buf + pos + 12) == limits::kUnknown);
-        pos += 14;
+        CHECK(U16At(buf + pos + 14) == e.monoDefaultPerMille && U16At(buf + pos + 16) == e.monoMaxPerMille);
+        pos += 18;
     }
     CHECK(pos == n);
     // A small page stops before the entry that does not fit, and the next
     // carries on from it
     n = limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), 0, buf, 4 + 40);
-    CHECK(buf[3] == 1 && n == 4 + 1 + std::strlen(types[0].key) + 14);
+    CHECK(buf[3] == 1 && n == 4 + 1 + std::strlen(types[0].key) + 18);
     CHECK(limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), types.size(), buf,
                                  sizeof(buf)) == 4);  // At the end: none
     CHECK(limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), types.size() + 1, buf,
@@ -809,6 +813,117 @@ void TestLimits() {
     CHECK(buf[0] == 1 && buf[3] == 42 && n == 4 + 42 * 12);
     n = limits::WriteCostsPage(limits::Table::Chains, chains.data(), chains.size(), 42, buf, sizeof(buf));
     CHECK(buf[2] == 42 && buf[3] == 6 && n == 4 + 6 * 12);
+}
+
+// ---- Split blocks (protocol version 20) with the real effects ----------------
+
+constexpr size_t kSplitBlock = 48;
+
+// Plucks with silence between them, for gates and envelopes
+std::vector<float> SplitSignal(size_t samples, float hz) {
+    std::vector<float> x(samples);
+    for (size_t i = 0; i < samples; i++) {
+        float env = 0.6f * std::exp(-static_cast<float>(i % 9600) / 1500.0f);
+        x[i] = env * std::sin(6.2831853f * hz * static_cast<float>(i) / 48000.0f);
+    }
+    return x;
+}
+
+// Each effect type on each side of a split sounds exactly as it does alone in
+// mono, whatever the other side does: the sides share nothing. On one channel
+// (the amp build) the output is their average.
+void TestSplitWithRealEffects() {
+    const size_t samples = kSplitBlock * 500;
+    const std::vector<float> inL = SplitSignal(samples, 110.0f), inR = SplitSignal(samples, 311.0f);
+    // The key input a gate follows is the pedal's left input, on both sides
+    auto alone = [&](const char* key, const std::vector<float>& in) {
+        std::vector<float> out(samples);
+        Effect* e = CreatePrimitiveEffect(key);
+        e->Init(48000.0f);
+        e->OnSelected();
+        e->Update();
+        for (size_t p = 0; p < samples; p += kSplitBlock) {
+            e->SetKeyInput(&inL[p], kSplitBlock);
+            e->Process(&in[p], &out[p], kSplitBlock);
+        }
+        delete e;
+        return out;
+    };
+    for (size_t t = 0; t < PrimitiveCount(); t++) {
+        const char* key = PrimitiveKey(t);
+        const std::vector<float> wantL = alone(key, inL), wantR = alone(key, inR), wantMono = alone(key, inL);
+        chain::Spec s;
+        std::strcpy(s.key, "sides");
+        std::strcpy(s.name, "Sides");
+        s.nodes.resize(3);
+        s.nodes[0].kind = chain::NodeKind::Split;
+        for (size_t n = 1; n < 3; n++) {
+            s.nodes[n].kind = chain::NodeKind::Effect;
+            s.nodes[n].parent = 0;
+            std::strcpy(s.nodes[n].key, key);
+        }
+        for (bool mono : {false, true}) {
+            ChainEffect split(s, CreatePrimitiveEffect);
+            split.Init(48000.0f);
+            CHECK(split.IsValid());
+            split.OnSelected();
+            split.Update();
+            float worst = 0.0f, peak = 0.0f;
+            std::vector<float> l(kSplitBlock), r(kSplitBlock);
+            for (size_t p = 0; p < samples; p += kSplitBlock) {
+                split.SetKeyInput(&inL[p], kSplitBlock);
+                if (mono) split.Process(&inL[p], l.data(), kSplitBlock);
+                else split.ProcessStereo(&inL[p], &inR[p], l.data(), r.data(), kSplitBlock);
+                for (size_t i = 0; i < kSplitBlock; i++) {
+                    // Both sides are the same effect at the same settings on
+                    // the same input, so their average is either
+                    worst = std::fmax(worst, std::fabs(l[i] - (mono ? wantMono : wantL)[p + i]));
+                    if (!mono) worst = std::fmax(worst, std::fabs(r[i] - wantR[p + i]));
+                    peak = std::fmax(peak, std::fabs(l[i]));
+                }
+            }
+            if (!(worst <= 1e-6f) || !(peak > 0.0f)) {
+                std::printf("  split of %s (%s): differs by %g, peak %g\n", key, mono ? "mono" : "stereo", worst, peak);
+            }
+            CHECK(worst <= 1e-6f && peak > 0.0f);
+        }
+    }
+}
+
+// The example in docs/design/chain-json.md as chainc.py compiles it: the
+// record decodes to the tree it describes, encodes back to the same bytes and
+// builds from the real effects
+void TestSplitExample() {
+    const uint8_t record[] = {
+        0x01, 0x08, 't', 'w', 'o', '_', 'a', 'm', 'p', 's', 0x08, 'T', 'w', 'o', ' ', 'A', 'm', 'p', 's',
+        0x01, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x07, 0x01, 0xFF, 0x00, 0x00, 0x05, 'd', 'r', 'i', 'v', 'e',
+        0x03, 0x00, 0x00, 0x02, 0x05, 'd', 'e', 'l', 'a', 'y', 0x01, 0x02, 0x00, 0x04, 0x06, 'c', 'h', 'o', 'r', 'u', 's',
+        0x00, 0x04, 0x06, 'r', 'e', 'v', 'e', 'r', 'b', 0x01, 0x02, 0x91, 0xCD, 0xCC, 0x4C, 0x3F, 0x00, 0x00};
+    chain::Spec s;
+    CHECK(chain::Decode(record, sizeof(record), s) == chain::Error::None);
+    CHECK(s.nodes.size() == 7 && s.nodes[2].kind == chain::NodeKind::Split && s.nodes[4].parent == 2);
+    uint8_t back[sizeof(record) + 8];
+    CHECK(chain::Encode(s, back, sizeof(back)) == sizeof(record) && std::memcmp(back, record, sizeof(record)) == 0);
+    ChainEffect* built = CreateChain(record, sizeof(record));
+    CHECK(built != nullptr);
+    if (!built) return;
+    built->Init(48000.0f);
+    CHECK(built->IsValid());
+    built->OnSelected();
+    built->Update();
+    const std::vector<float> in = SplitSignal(4800, 196.0f);
+    float peakL = 0.0f, peakR = 0.0f, apart = 0.0f;
+    std::vector<float> l(kSplitBlock), r(kSplitBlock);
+    for (size_t p = 0; p < in.size(); p += kSplitBlock) {
+        built->ProcessStereo(&in[p], &in[p], l.data(), r.data(), kSplitBlock);
+        for (size_t i = 0; i < kSplitBlock; i++) {
+            peakL = std::fmax(peakL, std::fabs(l[i]));
+            peakR = std::fmax(peakR, std::fabs(r[i]));
+            apart = std::fmax(apart, std::fabs(l[i] - r[i]));
+        }
+    }
+    CHECK(peakL > 0.01f && peakR > 0.01f && apart > 0.01f);
+    delete built;
 }
 
 // The same effect more than once in a chain: three delays in parallel, each
@@ -1569,6 +1684,8 @@ int main() {
     TestConfigurationFits();
     TestWritePage();
     TestLimits();
+    TestSplitWithRealEffects();
+    TestSplitExample();
     TestThreeDelays();
     TestInnerParameters();
     TestStartValues();

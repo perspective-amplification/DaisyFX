@@ -3,8 +3,8 @@
 #ifndef PERSPECTIVE_CORE_CHAIN_CHAIN_H
 #define PERSPECTIVE_CORE_CHAIN_CHAIN_H
 
-// The chain record (docs/design/chains.md): a tree of series and parallel
-// blocks over primitive effects, with fixed values, the chain's own
+// The chain record (docs/design/chains.md): a tree of series, parallel
+// and split blocks over primitive effects, with fixed values, the chain's own
 // controls, mappings from controls to parameters and starting values for
 // inner parameters. One binary format for
 // factory chains, uploads and flash.
@@ -35,7 +35,10 @@ constexpr size_t  kMaxOptions  = 16;
 constexpr uint8_t kNone        = 255;
 constexpr uint8_t kMaxControlId = 127; // Block parameters use IDs from 128
 
-enum class NodeKind : uint8_t { Effect = 0, Series = 1, Parallel = 2 };
+// Split (protocol version 20): two children, the left channel through the first
+// and the right through the second. A side may be a series block with no
+// children, which is dry
+enum class NodeKind : uint8_t { Effect = 0, Series = 1, Parallel = 2, Split = 3 };
 
 struct Node {
     NodeKind kind = NodeKind::Series;
