@@ -25,15 +25,15 @@ On the amp build, listen to the left output with nothing patched, except where a
 | 4 | Set `Bypass Type` to Pass (**changes the pedal**). Bypass, then engage again | The dry guitar, then the effect again |
 | 5 | Set `Bypass Type` to True (**changes the pedal**). Bypass, then engage again | The same, with the relay switching |
 | 6 | With the effect engaged, open the tuner, play a string, then leave | The left output is silent and the note shows; leaving returns to the same sound, not the next one |
-| 7 | With `Bypass Type` at Pass, bypass, open the tuner, play, then leave | As step 6; the effect is engaged after leaving |
-| 8 | With `Bypass Type` at True, bypass, open the tuner, play, then leave | As step 7, the relay releasing as the tuner opens. See the note below |
+| 7 | With `Bypass Type` at Pass, bypass, open the tuner, play, then leave. Engage the effect again | As step 6, but leaving returns to bypass: the dry guitar, and `BP` on the display |
+| 8 | With `Bypass Type` at True, bypass, open the tuner, play, then leave. Engage the effect again | As step 7, the relay releasing as the tuner opens and switching back as it closes. See the note below |
 | 9 | Change a value of a sound and save it, from the sound menu (hold footswitch 1) or DaisyControl's Save current sound (**changes the pedal**). Turn the pedal off (USB and supply), wait ten seconds, and turn it on | The sound list is in the same order, and the sound has the saved value |
 | 10 | Set `Start On` to Last (**changes the pedal**). Choose a sound other than the first, play for at least five seconds, then stay silent for a few seconds. Turn off and on as in step 9 | It starts on that sound. With `Start On` at First, it starts on the first |
 | 11 | With DaisyControl connected and its Settings and firmware tab open, open the pedal's settings. Turn E1 through every setting; edit one with E2; change another in the app; turn K1 through the metronome level (**changes the pedal**). Leave, and set them back | The app marks the setting selected on the pedal. Each change shows on the other side at once, and is still there after leaving |
 
 These steps are for firmware with protocol version 19 (DaisyControl's firmware details show it). Before it, the settings menu had `E2 Bypass` on encoder 2 and `E2 Btn Start` on its push.
 
-**Step 8** may fail before protocol version 19: from reading the code, entering the tuner ended bypass without releasing the relay, so the guitar may still be heard while tuning, and the pedal may stay on the relay after leaving although it shows as engaged. If so, a press of footswitch 3 twice puts it right. Version 19 releases it.
+**Step 8** fails before protocol version 19 (seen on a pedal by the owner, 2026-12-21): the relay stays on when the tuner opens, so the tuner gets no signal and does not work, and leaving it cancels bypass. A press of footswitch 3 twice puts the relay right. Version 19 releases the relay while the tuner is open and returns to bypass on leaving; not yet checked on a pedal.
 
 ## Stereo build
 

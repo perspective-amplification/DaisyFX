@@ -1019,8 +1019,9 @@ void Perspective::EnterTunerMode() {
     if (!tunerEffect_) return;
     
     mode_ = PerspectiveMode::TUNER;
-    bypassMode_ = false;  // Disable bypass when entering tuner mode
-    // Out of true bypass, or the relay would pass the guitar round the mute
+    // Out of true bypass, or the relay would pass the guitar round the tuner
+    // and its mute. bypassMode_ is kept: the tuner comes before it in the
+    // audio callback, and leaving returns to it.
     hardware.SetTrueBypass(false);
 
     // A settings write waiting for a quiet moment goes now: the tuner mutes
@@ -1040,6 +1041,7 @@ void Perspective::EnterTunerMode() {
 
 void Perspective::ExitTunerMode() {
     mode_ = PerspectiveMode::PLAY;
+    hardware.SetTrueBypass(bypassMode_ && bypassType_ == BypassType::TRUE_BYPASS);
     hardware.HideTunerOverlay();
     ShowSound();
 }
