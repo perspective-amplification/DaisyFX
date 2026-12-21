@@ -32,13 +32,13 @@ The layout is fixed. A new layout would use a new magic.
 
 Each release holds `DaisyFX-<version>-stereo.bin`, `DaisyFX-<version>-amp.bin`, `release.json` (sizes and SHA-256 hashes) and `NOTICE.txt` (the GPL source link and the licences of everything in the firmware, including the display fonts as the OFL requires).
 
-The Pages site is rebuilt from all published releases:
+The Pages site is rebuilt from the published releases. It holds only the newest two versions, the latest and one to go back to (decided by the owner 2026-12-21: the only pedals are theirs, and older firmware does not work with the current app). Older versions stay on the [GitHub releases page](https://github.com/perspective-amplification/DaisyFX/releases), and their tags mark their source. The number is `--keep` in the workflow.
 
 | Path | Contents |
 | --- | --- |
 | `/` | Landing page (`tools/site/index.html`) listing the releases |
-| `firmware/index.json` | Release index, newest first |
-| `firmware/<version>/` | That release's files |
+| `firmware/index.json` | Release index, newest first: two releases |
+| `firmware/<version>/` | Each of those releases' files |
 | `link-test/` | The test page, which can update a pedal without a local server |
 
 The site is at `https://perspective-amplification.github.io/DaisyFX/`. GitHub Pages allows cross-origin requests, and DaisyControl's own Pages site is on the same host. Release asset downloads from github.com cannot be fetched by a browser, which is why the app uses Pages.

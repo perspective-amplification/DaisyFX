@@ -3,7 +3,8 @@
 #
 # Push a tag vMAJOR.MINOR.PATCH to build both platforms, create the GitHub
 # release and republish the Pages site. Run the workflow by hand to republish
-# the Pages site from the existing releases without building.
+# the Pages site from the existing releases without building. The site holds
+# only the newest two releases.
 name: Release
 
 on:
@@ -91,8 +92,10 @@ jobs:
             fi
           fi
 
+      # Only the newest two versions go on the site, so in the app's list: the
+      # latest and one to go back to. The others stay as GitHub releases.
       - name: Write release index
-        run: python3 tools/release/make_release.py index --dir site/firmware
+        run: python3 tools/release/make_release.py index --dir site/firmware --keep 2
 
       - name: Add the landing and test pages
         run: |

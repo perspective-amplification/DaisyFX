@@ -10,7 +10,9 @@
 
   index    Writes index.json for a directory holding one folder per release,
            each with its release.json, newest release first:
-             python tools/release/make_release.py index --dir site/firmware
+             python tools/release/make_release.py index --dir site/firmware --keep 2
+           --keep removes the folders of all but the newest that many versions
+           from the directory first; without it every release is listed.
 
 Uses only the Python standard library.
 """
@@ -190,6 +192,8 @@ def cmd_release(args):
 
 def cmd_index(args):
     root = Path(args.dir)
+    if args.keep is not None and args.keep < 1:
+        fail("--keep must be at least 1")
     releases = []
     for path in sorted(root.glob("*/release.json")):
         release = json.loads(path.read_text(encoding="utf-8"))
@@ -201,6 +205,11 @@ def cmd_index(args):
                 fail(f"{f['url']}: size or hash does not match release.json")
         releases.append(release)
     releases.sort(key=lambda r: version_key(r["version"]), reverse=True)
+    if args.keep is not None:
+        for release in releases[args.keep:]:
+            shutil.rmtree(root / release["version"])
+            print(f"left out {release['version']}")
+        releases = releases[:args.keep]
     index = {"schema": INDEX_SCHEMA, "name": FIRMWARE_NAME, "releases": releases}
     (root / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {root / 'index.json'} with {len(releases)} release(s)")
@@ -219,6 +228,7 @@ def main():
 
     index = sub.add_parser("index", help="write index.json for published releases")
     index.add_argument("--dir", required=True)
+    index.add_argument("--keep", type=int, metavar="N", help="keep only the newest N versions")
     index.set_defaults(func=cmd_index)
 
     args = parser.parse_args()
