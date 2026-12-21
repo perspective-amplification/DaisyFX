@@ -194,9 +194,10 @@ On `usb-control`, read `AGENTS.md` and `docs/design/README.md`, then investigate
 
 ## Suggested first priorities
 
-- [ ] Establish a repeatable hardware smoke checklist for both platforms, including jack normalization, independent amp DI, sound list restore and macro pickup.
+- [x] Establish a repeatable hardware smoke checklist for both platforms, including jack normalization, independent amp DI, sound list restore and macro pickup. Written 2026-12-21: [smoke checklist](docs/smoke-checklist.md).
+- [ ] Run the [smoke checklist](docs/smoke-checklist.md) on both builds (the owner). Not yet run.
 - [x] Verify physical encoder-button labels against `controls.h` and the switch array. Checked on the pedal on 2026-12-11: button 4 is E1's push and button 5 E2's, in the order `Hardware::InitControls()` adds them, so the `controls.h` names had been the wrong way round; they were corrected without changing which button does what (E1's push edits and chooses in the sound menu, E2's push switches time and tempo and sets Start On).
-- [ ] Check tuner entry from true bypass on hardware, including relay state and expected mute behaviour.
+- [ ] Check tuner entry from true bypass on hardware, including relay state and expected mute behaviour ([smoke checklist](docs/smoke-checklist.md) step 8). From reading the code, `Perspective::EnterTunerMode()` ends bypass without releasing the relay, so it is expected to fail; not yet seen on a pedal.
 - [x] Harden preset reads/writes: validate counts, identifiers, finite/ranged values and strings; add sector-fit assertions, error reporting and readback/CRC checks. Done in phase 5, except that values read from flash are not range-checked and a failed save from the pedal's menu is only logged.
 - [x] Add interruption-safe persistence (for example two reserved sectors with sequence numbers and commit validation), with a deliberate flash reservation and wear policy. Done in phase 5: two sectors per slot, the top 512 KiB of QSPI reserved.
 
