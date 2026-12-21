@@ -38,7 +38,7 @@ One chain is a JSON object. In a chain library's `chains/` each file holds one c
 | `fixed` | no | list | `[]` | fixed values, at most 128 |
 | `start` | no | list | `[]` | starting values, at most 64 |
 | `controls` | no | list | `[]` | control records, at most 32 |
-| `format` | no | integer, 1 | 1 | none: the chain file format, for readers |
+| `format` | with a `split` | integer, 1 or 2 | 1 | none: the chain file format, for readers |
 | `author` | no | text, 1-100, any characters | | none: who wrote the chain |
 | `licence` | no | SPDX licence identifier | | none: the licence the chain is shared under |
 | `requires` | no | version, `X.Y.Z` | | none: the oldest DaisyFX release with every effect and parameter the chain uses |
@@ -49,7 +49,7 @@ The record's `flags` byte is always 0.
 
 `format`, `author`, `licence` and `requires` are for chains shared as files, such as those in [DaisyChains](https://github.com/perspective-amplification/DaisyChains) (from 2026-12-15). Like `note`, none of them reaches the record, so a chain read back from the pedal has none of them: they travel with the JSON, in chain files and in configuration files that write the chain out.
 
-- `format` is the version of this chain file format. Only 1 exists; a file without it is format 1. A reader refuses a format newer than it knows, and says to update it.
+- `format` is the version of this chain file format; a file without it is format 1. Format 2 adds the `split` block and nothing else (protocol version 20). A chain with a split must say `"format": 2`, so that a reader that knows only format 1 says to update it rather than reporting an unknown field; a chain without one is written as format 1, though format 2 is accepted. A reader refuses a format newer than it knows, and says to update it. This number is not the record's own format byte ([record order](#record-order)), which a split does not change.
 - `author` is text for people: 1-100 characters, any Unicode except control characters (unlike names, which go into the record and are ASCII).
 - `licence` is one [SPDX licence identifier](https://spdx.org/licenses/), such as `CC-BY-4.0`: 1-64 characters of `A`-`Z`, `a`-`z`, `0`-`9`, `.`, `-` and `+`. Whether it is a listed identifier is not checked.
 - `requires` is three whole numbers separated by dots, such as `1.1.0`, without a `v`. It is a hint, for showing a chain the pedal could not build and saying why: whether the chain fits a pedal is decided by the pedal's own effect list, which an app checks the chain against.
@@ -65,8 +65,11 @@ Readers older than these fields (`chainc.py` before 2026-12-15, DaisyControl up 
 | `effect` | type key of a primitive effect | 0, effect |
 | `series` | non-empty list of nodes | 1, series block |
 | `parallel` | non-empty list of nodes | 2, parallel block |
+| `split` | list of exactly two nodes: left, then right | 3, split block (format 2) |
 
-- Node 0 must be a `series` or `parallel` block. It is always called `root`.
+- Node 0 must be a `series`, `parallel` or `split` block. It is always called `root`.
+- A `split` runs its first node on the left channel and its second on the right, each in mono. Neither may contain another `split`, at any depth.
+- A side of a `split` may be `{"series": []}`, which passes its channel through dry. That is the only place an empty list is allowed: such a block may have a name, but it has no settings to address.
 - `as` gives any other node a name, which `envelope`, `pulse`, `fixed`, `start` and mappings use to refer to it. Names are unique within the chain, and `root` cannot be used.
 - Nodes are numbered in pre-order: node 0 is the root, then each child followed by its own children, in list order. The node list in the record follows that order. Each entry is the kind (u8) and the parent's node number (u8, 255 for node 0), followed by the type key for an effect.
 - At most 32 nodes, and at most 6 levels below the root.
@@ -79,7 +82,7 @@ Each entry in `fixed` is `{"node": name, "id": n, "value": x}`:
 - `id` is a number, *truncated*, 0-255.
 - `value` is a number, written as an `f32`.
 
-The entries are written in order: node u8, id u8, value f32. A block's own settings use IDs from 128 ([protocol](../protocol.md#chain-record)).
+The entries are written in order: node u8, id u8, value f32. A block's own settings use IDs from 128 ([protocol](../protocol.md#chain-record)): a parallel block's dry level, gains and wet only, and a split's mix to mono (129) and left and right levels (144 and 145).
 
 ### Starting values
 
@@ -166,6 +169,31 @@ The record is written in this order:
 7. control count and control records;
 8. mapping count and mappings;
 9. for format 2 only, start count and starting values.
+
+## Example: a split
+
+A drive into two paths: a delay on the left, and on the right a chorus into a reverb, with the right side a little quieter. This shows the tree and settings only.
+
+```json
+{
+  "key": "two_amps",
+  "name": "Two Amps",
+  "format": 2,
+  "tree": {
+    "series": [
+      { "effect": "drive" },
+      {
+        "as": "sides",
+        "split": [
+          { "effect": "delay" },
+          { "series": [{ "effect": "chorus" }, { "effect": "reverb" }] }
+        ]
+      }
+    ]
+  },
+  "fixed": [{ "node": "sides", "id": 145, "value": 0.8 }]
+}
+```
 
 ## A configuration
 

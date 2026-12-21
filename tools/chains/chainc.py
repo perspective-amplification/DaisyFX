@@ -57,9 +57,11 @@ KEY_LEN, NAME_LEN, OPTION_LEN = 16, 24, 16
 MAX_NODES, MAX_DEPTH, MAX_CONTROLS, MAX_FIXED, MAX_MAPPINGS, MAX_OPTIONS = 32, 6, 32, 128, 64, 16
 NONE = 255
 ROW_HIDDEN, ROW_AUTO = 255, 254
-CHAIN_FILE_FORMAT = 1          # the newest chain file format this script knows
+CHAIN_FILE_FORMAT = 2          # the newest chain file format this script knows
+SPLIT_FILE_FORMAT = 2          # the first with split blocks (protocol version 20)
 AUTHOR_LEN, LICENCE_LEN = 100, 64
 
+NODE_KINDS = {"effect": 0, "series": 1, "parallel": 2, "split": 3}
 KINDS = {"value": 0, "enum": 1, "time": 2, "integer": 3}
 CURVES = {"lin": 0, "log": 1, "log_a": 2, "reverse_log": 3, "w_taper": 4, "squared": 5, "cubed": 6}
 MACROS = {"none": 0, "mix": 1, "depth": 2, "rate": 3, "feedback": 4, "subdivision": 5}
@@ -142,16 +144,18 @@ class Writer:
 
 def build_tree(path, tree):
     """Flattens the tree in pre-order. Returns (nodes, names), where each node
-    is (kind, parent, key) and names maps a node name to its index."""
+    is (kind, parent, key) and names maps a node name to its index. A split
+    has two sides, left then right, with no split inside either; a side may
+    be an empty series block, which passes its channel through dry."""
     nodes, names = [], {"root": 0}
 
-    def visit(entry, parent, depth):
+    def visit(entry, parent, depth, in_split=False, side=False):
         if not isinstance(entry, dict):
             fail(path, "tree: each node is an object")
-        check_keys(path, entry, ("effect", "series", "parallel", "as", "note"), "tree")
-        kinds = [k for k in ("effect", "series", "parallel") if k in entry]
+        check_keys(path, entry, (*NODE_KINDS, "as", "note"), "tree")
+        kinds = [k for k in NODE_KINDS if k in entry]
         if len(kinds) != 1:
-            fail(path, "tree: each node has exactly one of effect, series, parallel")
+            fail(path, f"tree: each node has exactly one of {', '.join(NODE_KINDS)}")
         if depth > MAX_DEPTH:
             fail(path, f"tree: deeper than {MAX_DEPTH}")
         index = len(nodes)
@@ -167,15 +171,22 @@ def build_tree(path, tree):
         kind = kinds[0]
         if kind == "effect":
             if parent == NONE:
-                fail(path, "tree: node 0 must be a series or parallel block")
+                fail(path, "tree: node 0 must be a series, parallel or split block")
             nodes.append((0, parent, text(path, entry["effect"], KEY_LEN, "tree effect", key=True)))
             return
         children = entry[kind]
-        if not isinstance(children, list) or not children:
+        if not isinstance(children, list):
+            fail(path, f"tree: a {kind} block holds a list of nodes")
+        split = kind == "split"
+        if split and in_split:
+            fail(path, "tree: a split cannot stand inside another split")
+        if split and len(children) != 2:
+            fail(path, "tree: a split has exactly two sides, left then right")
+        if not children and not (side and kind == "series"):
             fail(path, f"tree: a {kind} block needs at least one child")
-        nodes.append((1 if kind == "series" else 2, parent, ""))
+        nodes.append((NODE_KINDS[kind], parent, ""))
         for child in children:
-            visit(child, index, depth + 1)
+            visit(child, index, depth + 1, in_split or split, split)
 
     visit(tree, NONE, 0)
     return nodes, names
@@ -223,6 +234,8 @@ def convert(path, chain=None):
     if not isinstance(schema, int) or not 1 <= schema <= 0xFFFF:
         fail(path, "schema: 1-65535")
     nodes, names = build_tree(path, chain.get("tree"))
+    if chain.get("format", 1) < SPLIT_FILE_FORMAT and any(n[0] == NODE_KINDS["split"] for n in nodes):
+        fail(path, f'a chain with a split block needs "format": {SPLIT_FILE_FORMAT}')
 
     fixed = []
     for f in chain.get("fixed", []):

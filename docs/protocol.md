@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **19**.
+Protocol version: **20**.
 
 The protocol is independent of the transport. It is used over USB CDC serial on the Daisy Seed's built-in USB socket (micro-USB, or USB-C on the Daisy Seed 3). A browser reaches it with Web Serial, or with WebUSB where Web Serial offers no USB serial port (Chrome on Android, found 2026-12-19): the app claims the CDC data interface and uses its two bulk endpoints, as found in the device's descriptors. Baud rate and other line settings, and the control lines, are ignored, so an app need not set them.
 
@@ -259,7 +259,7 @@ Node record (tag 1):
 | length | u8 | Bytes after this field |
 | node | u8 | |
 | parent | u8 | Parent node, or 255 for node 0 |
-| routing | u8 | 0 a primitive effect with no children, 1 series, 2 parallel |
+| routing | u8 | 0 a primitive effect with no children, 1 series, 2 parallel, 3 split (protocol version 20). A block keeps its routing even with no children (a split's empty side) |
 | schema version | u16 | |
 | key | string with u8 length | |
 | name | string with u8 length | Display name |
@@ -398,7 +398,7 @@ Little-endian. Strings are a length u8 followed by the characters.
 | tempo control | u8 | ID of the control holding the chain's tempo in BPM, or 255 |
 | envelope node | u8 | Node whose envelope the pedal's LED shows, or 255 |
 | pulse node | u8 | Node whose tempo pulse the LED shows, or 255 for the first tempo effect in tempo mode |
-| node count | u8 | Then each node, in pre-order: kind u8 (0 effect, 1 series block, 2 parallel block), parent u8 (255 for node 0), and for an effect its type key (string) |
+| node count | u8 | Then each node, in pre-order: kind u8 (0 effect, 1 series block, 2 parallel block, 3 split block (protocol version 20)), parent u8 (255 for node 0), and for an effect its type key (string) |
 | fixed count | u8 | Then each: node u8, parameter ID u8, value f32. Set once when the chain is built |
 | control count | u8 | Then each control record (below) |
 | mapping count | u8 | Then each mapping (below) |
@@ -406,7 +406,15 @@ Little-endian. Strings are a length u8 followed by the characters.
 
 Nodes are numbered as in `EFFECT_DESCRIPTION`. Node 0 is the chain itself: a block whose parameters, after the block's own, are the controls. Effect type keys are those of the pedal's primitive effects; an app that does not know one can still show it by key.
 
-A block's settings are parameters of its node with IDs from 128, set by fixed values. They are not in `EFFECT_DESCRIPTION`, `VALUES` or `DESCRIBE_TYPE`, so they are given here. A series block has none. A parallel block has, for each of its first 16 branches (from 0, in the order of its children):
+A split block (protocol version 20) runs different effects on the left and right channels. It follows these rules, and the pedal refuses a record that breaks them:
+
+- It has exactly two children: the first processes the left channel, the second the right. Either may be an effect or a block.
+- No split may stand inside another split's children, at any depth: each side is already mono.
+- A side may be a series block with no children, which passes its channel through unchanged (a dry side). Everywhere else a block has at least one child.
+
+A split may be node 0 or stand anywhere else in the tree. Every node inside it runs in mono. Its input's left channel goes to the first side and its right channel to the second, and its output is stereo: blocks after it carry on in stereo. On the amp build, whose path is mono, the one input feeds both sides and the output is the average of the two, (left + right) / 2, after each side's level.
+
+A block's settings are parameters of its node with IDs from 128, set by fixed values or mappings. They are not in `EFFECT_DESCRIPTION`, `VALUES` or `DESCRIBE_TYPE`, so they are given here. A series block has none. A parallel block has a dry level and, for each of its first 16 branches (from 0, in the order of its children), a gain and a wet only setting:
 
 | ID | Setting | Range | Default |
 | --- | --- | --- | --- |
@@ -414,7 +422,15 @@ A block's settings are parameters of its node with IDs from 128, set by fixed va
 | 144 + branch | Branch gain: the branch's output is multiplied by it | 0 to 2 | 1 |
 | 176 + branch | Wet only: 1 (on) for a branch whose effect gives only its processed signal, 0 (off) for its usual output | 0 or 1 | 0 |
 
-A setting with no fixed value keeps its default.
+A split block has (protocol version 20):
+
+| ID | Setting | Range | Default |
+| --- | --- | --- | --- |
+| 129 | Mix to mono: 1 (on) puts the average of the two sides, (left + right) / 2, on both channels, so what follows gets the same signal on each; 0 (off) keeps them apart. No effect on the amp build, which always averages | 0 or 1 | 0 |
+| 144 | Left level: the left side's output is multiplied by it, before any mix to mono | 0 to 2 | 1 |
+| 145 | Right level: the same for the right side | 0 to 2 | 1 |
+
+A setting with no fixed value or mapping keeps its default.
 
 A starting value (format 2, protocol version 10) gives an inner parameter the chain leaves editable a default of the chain's own: the parameter starts there, `EFFECT_DESCRIPTION` reports it as the default, applying a sound resets the parameter to it, and a sound saved on the pedal holds the parameter only if it differs from it. Sounds and `SET_PARAMETER` change it as any editable inner parameter. A starting value may not target node 0, a parameter the chain sets (a fixed value, a mapping target or a tempo effect's tempo) or an internal one, and must be within the parameter's range and whole for an enum or integer; a chain that breaks this is built invalid. A chain with no starting values is written as format 1, so older firmware still reads it; firmware before version 10 refuses a configuration with a format 2 chain.
 
@@ -687,12 +703,14 @@ An entry of table 0, one for each effect type the firmware has, in key order:
 | external | u32 | Bytes of external RAM one instance claims from its pool |
 | default | u16 | Per mille of a block at its defaults; 65535 if not measured |
 | max | u16 | The same, with every parameter at its maximum |
+| mono default | u16 | Per mille of a block at its defaults, processing one channel, as inside a split block; 65535 if not measured (protocol version 20). On the amp build, which is mono, the same as default |
+| mono max | u16 | The same, with every parameter at its maximum |
 
 The pedal measures one instance of each type at startup, before it builds the configuration, so every type has figures whatever the configuration holds. One left unmeasured (65535) means the heap was too low to build it.
 
-An entry of table 1, one for each chain the pedal built, in effect index order (`LIST_EFFECTS`): heap u32, external u32, default u16 and max u16, as above, measured on the chain itself.
+An entry of table 1, one for each chain the pedal built, in effect index order (`LIST_EFFECTS`): heap u32, external u32, default u16 and max u16, as above, measured on the chain itself. It has no mono figures.
 
-To estimate a chain being edited, the app can add up the entries of the effect types it uses: chains add little of their own, but the figure is an estimate, and the pedal measures the chain when it builds it. Heap and external RAM are needed for every chain at once, as all are built at startup; CPU only for each chain alone.
+To estimate a chain being edited, the app can add up the entries of the effect types it uses, taking the mono figures for effects inside a split block (some effects cost nearly as much in mono as in stereo, such as the reverb, so half the stereo figure would be wrong): chains add little of their own, but the figure is an estimate, and the pedal measures the chain when it builds it. Heap and external RAM are needed for every chain at once, as all are built at startup; CPU only for each chain alone.
 
 ## Retired messages
 
@@ -794,6 +812,7 @@ The protocol version increases when a change would break an existing app or firm
 | 17 | Display rows scroll: `INFO` ends with the row limit (32), an effect's parameters and a chain's controls may use rows below it, `STATE` ends with the first row shown, and E1 moves in row order. The preset messages `0x23`, `0x30`-`0x32` and `0xA0` are retired: `UNKNOWN_TYPE`, numbers reserved |
 | 18 | A configuration the pedal has accepted is kept: the refuse level applies only to the first build after `PUT_CONFIGURATION`, and every other startup leaves out a chain only at the new keep level, which `LIMITS` ends with (920). Before, a chain whose measurement varied between startups could make a stored configuration unusable on a later one |
 | 19 | The settings menu is open to the app: `SET_SETTING` works while it is open, `SETTINGS` is sent as settings change in it, and `STATE`'s selected row, first row, pickup bits and flag bit 5 describe it. It is worked as a sound's parameters are, with E1 selecting and E2 editing, so no setting is on an encoder or a push; the expression pedal's heel and toe have a display row. `INFO`'s oldest app version is the firmware's own from here on |
+| 20 | Split blocks: chain node kind 3 and routing 3, which run different effects on the left and right channels in mono, with their settings (mix to mono, a level for each side) and an empty series block as a dry side. `COSTS` table 0 entries end with the mono figures |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
 

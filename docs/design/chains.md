@@ -1,10 +1,10 @@
 # Effect chains
 
-Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
+Status: roadmap phase 6, complete (December 2026). In place: the tempo effects' parameters (Mode, Note, Ratio, Time and Tempo), tap tempo writing Tempo, for the single delays and the existing compounds; the chain record (`core/chain/`), `BlockEffect`, `ChainEffect`, `CreatePrimitiveEffect()` and `CreateChain()` (`effects/`), the JSON converter, and all five compounds (Sandman, Fly, Mysterious, Parallel Delay, Streets) as factory chains, with host tests (`tests/host/chaintests.cpp`, `tests/host/factorychaintests.cpp`). The app reads a chain's record with `GET_CHAIN` ([protocol](../protocol.md) version 5). Split blocks (protocol version 20) are specified here and in the protocol, and `chainc.py` compiles them; the firmware does not build them yet ([roadmap](../../roadmap.md)). The C++ compounds are deleted; each chain was accepted by ear on the pedal.
 
 ## Principles
 
-- A chain is built only from **series and parallel blocks** over **primitive effects**. There are no chain-specific classes and no chain refers to another chain. Reuse (for example a "parallel delay" block in Streets) happens while writing a chain: the sources, and later the app, copy the block, and the firmware sees only the expanded tree.
+- A chain is built only from **series, parallel and split blocks** over **primitive effects**. There are no chain-specific classes and no chain refers to another chain. Reuse (for example a "parallel delay" block in Streets) happens while writing a chain: the sources, and later the app, copy the block, and the firmware sees only the expanded tree.
 - Everything a chain does is **structure, fixed values and mappings**. Block options are parameters like any other, so a chain can fix them or drive them from a control.
 - Standard chains and the chains of an uploaded configuration (phase 7) use the same format.
 - A converted chain keeps its compound's type key, control IDs and ranges, so existing presets still load.
@@ -20,6 +20,7 @@ The tree is a list of nodes in pre-order, as in the effect description: node 0 i
 | Effect | A primitive effect, by type key |
 | Series block | Children processed in order |
 | Parallel block | Children fed the same input; outputs summed with the dry signal |
+| Split block | Two children: the first processes the left channel, the second the right, each in mono ([split blocks](#split-blocks)) |
 
 Block parameters, addressed by (node, parameter ID) like an effect's. Their IDs start at 128, above the chain's control IDs (0-127), because the root block's parameters sit on node 0 beside the controls. They are internal (`EffectParameter::SetInternal()`): not saved in or reset by presets, and left out of `EFFECT_DESCRIPTION`, `VALUES` and change reports, so `SET_PARAMETER` cannot name them. They describe how the chain is built, which `GET_CHAIN` carries; the app's parameter list for a chain is the same as for the compound it replaces. On the root block they come after the chain's controls in the parameter list.
 
@@ -28,8 +29,25 @@ Block parameters, addressed by (node, parameter ID) like an effect's. Their IDs 
 | Parallel | 128 | Dry level | 0-1 | 1 | `passClean` (on = 1, off = 0) |
 | Parallel | 144 + i | Branch i gain | 0-2 | 1 | `scaleParallel` (on = 1/N for every branch) |
 | Parallel | 176 + i | Branch i wet only | Off, On | Off | `SetWetOnly()` on a child |
+| Split | 129 | Mix to mono | Off, On | Off | (new) |
+| Split | 144 | Left level | 0-2 | 1 | (new) |
+| Split | 145 | Right level | 0-2 | 1 | (new) |
 
 Series blocks have no parameters yet. With the values today's compounds use, the blocks process exactly as `CompoundEffect` does now.
+
+### Split blocks
+
+Agreed with the owner 2026-12-21 (protocol version 20). A split lets one chain run two different paths side by side, for example one to each of two amplifiers. The [protocol](../protocol.md#chain-record) has the exact rules; the reasons are here.
+
+- **Each side runs in mono** (`Process()`), with its own effect instances. A split may stand anywhere in the tree, so effects before it are shared, and effects after it process both channels as usual.
+- **No split inside a split**: a side has only one channel to divide.
+- **A dry side** (added while writing the protocol) is an empty series block. No effect simply passes audio through, so without it a wet/dry rig could not be built.
+- **Levels**: two different paths are rarely equally loud. They are block settings, so a chain can fix them or put them on a knob.
+- **Mix to mono** averages the sides at the split's end, for example two different delays into one shared reverb. A setting was chosen over a separate merge block, which would have been one more kind of node to build, draw and edit.
+- **The amp build** has a mono path, so it feeds its input to both sides and averages them. The chain sounds as it does on the stereo build with only the left output plugged in, where the [fold-down](audio-and-effects.md#platform-routing) averages the outputs, provided nothing after the split treats the channels differently.
+- **Cost**: the sum of both sides in mono. That is about the cost of a stereo chain of the same effects where an effect does half the work for one channel, but the reverb and 12-string do their full stereo work even in mono, so one on each side costs twice what one after the split would. `COSTS` therefore gives mono figures. Each delay claims a stereo pair from its pool, in a split as elsewhere.
+- **The metronome** comes from the delays, so it is heard only on the side that has one.
+- **A noise gate** follows the pedal's left input, wherever it stands in the chain. That is right for one guitar into both sides, but not for two instruments on separate inputs.
 
 ### Fixed values
 
@@ -75,7 +93,7 @@ One binary format, used for standard chains now and for uploads and flash in pha
 | tempo control | u8 | Control ID of the chain's tempo, or 255 |
 | envelope node | u8 | Or 255 |
 | pulse node | u8 | Or 255 for the first tempo effect in Tempo mode |
-| node count | u8 | Then each node: kind u8 (0 effect, 1 series, 2 parallel), parent u8 (255 for node 0), and for an effect its type key |
+| node count | u8 | Then each node: kind u8 (0 effect, 1 series, 2 parallel, 3 split), parent u8 (255 for node 0), and for an effect its type key |
 | fixed count | u8 | Then each: node u8, parameter ID u8, value f32 |
 | control count | u8 | Then each control record (below) |
 | mapping count | u8 | Then each: control ID u8, node u8, parameter ID u8, kind u8 (0 linear, 1 reciprocal), scale f32, offset f32, condition control ID u8 (255 for none), condition option u8 |
