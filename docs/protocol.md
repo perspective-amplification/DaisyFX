@@ -140,6 +140,8 @@ What the fixed controls do while playing, for an app that shows them (from versi
 | E1 | Turn: select the next or previous parameter in row order, wrapping (not while editing); the display scrolls to show it. Push: start or end editing the selected row | | Push: choose |
 | E2 | Turn: edit the selected row while editing. Push: the selected time parameter's mode toggle | | Turn: move through the items |
 
+Holding B1 also leaves the tuner and the settings menu; a short press of it does nothing there (after firmware v1.2.0; up to it, a short press left them).
+
 
 Apps must ignore any bytes after the fields they know.
 

@@ -9,9 +9,9 @@ The steps come from the design documents and the code. Steps that store somethin
 - A guitar, an amplifier or headphones that can listen to either output, and two spare leads. Keep the volume low.
 - Connect [DaisyControl](https://perspective-amplification.github.io/DaisyControl/). Write down the date, the pedal (original, or Daisy Seed 3), the build and the firmware version.
 - Back up the sounds (Sounds tab, Back up to file) and note the settings.
-- To open the pedal's settings, hold footswitches 1 and 2 together; footswitch 1 leaves and saves them. Turn E1 to select a setting, push E1 to start editing it, turn E2 to change it and push E1 to finish. `Bypass Type` is Pass (the firmware passes the input through) or True (the relay does).
+- To open the pedal's settings, hold footswitches 1 and 2 together; holding footswitch 1 leaves and saves them. Turn E1 to select a setting, push E1 to start editing it, turn E2 to change it and push E1 to finish. `Bypass Type` is Pass (the firmware passes the input through) or True (the relay does).
 
-"Bypass" below is a short press of footswitch 3. The tuner is a hold of footswitch 2, and a press of footswitch 1 leaves it.
+"Bypass" below is a short press of footswitch 3. The tuner is a hold of footswitch 2, and a hold of footswitch 1 leaves it. A hold is about a second; up to v1.2.0 a short press of footswitch 1 left the tuner and the settings.
 
 ## Both builds
 
@@ -31,6 +31,8 @@ On the amp build, listen to the left output with nothing patched, except where a
 | 10 | Set `Start On` to Last (**changes the pedal**). Choose a sound other than the first, play for at least five seconds, then stay silent for a few seconds. Turn off and on as in step 9 | It starts on that sound. With `Start On` at First, it starts on the first |
 | 11 | With DaisyControl connected and its Settings and firmware tab open, open the pedal's settings. Turn E1 through every setting; edit one with E2; change another in the app; turn K1 through the metronome level (**changes the pedal**). Leave, and set them back | The app marks the setting selected on the pedal. Each change shows on the other side at once, and is still there after leaving |
 | 12 | Watch the display while changing sound, turning E1 through the parameters, pushing E1 to edit and back, opening and closing the sound menu (hold footswitch 1), the settings and the tuner, and going between a sound with a scroll bar and one without | Every row, the status line and the scroll bar are right each time, with nothing left over from the screen before |
+| 13 | Open the tuner. Play strings of different notes, bend one slowly sharp and flat, let it die away, then leave. Open it again | The note and the bar follow without lag, with nothing left over from the note or bar before; the bar turns orange when sharp and the bottom line dims with no note; it opens clean the second time |
+| 14 | In the tuner, then the settings, then the sound menu: tap footswitch 1, then hold it, and let go | The tap does nothing; the hold leaves after about a second, to the same sound, and letting go does nothing more |
 
 These steps are for firmware with protocol version 19 (DaisyControl's firmware details show it). Before it, the settings menu had `E2 Bypass` on encoder 2 and `E2 Btn Start` on its push.
 

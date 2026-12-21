@@ -4,6 +4,7 @@
 #include "ui/ui.h"
 #include "ui/knob.h"
 #include "ui/showntext.h"
+#include "ui/tunermeter.h"
 #include "core/link/log.h"
 #include "core/link/usbport.h"
 #include "controls.h"
@@ -46,6 +47,50 @@ link::Link    g_link;
 ShownText g_shownRows[Hardware::kStatusLayer + 1];
 int       g_shownBarTop    = 0;
 int       g_shownBarHeight = 0;
+
+// A line of the tuner's: what it shows, and the pixels its letters cover
+struct TunerText {
+    ShownText shown;
+    int       left = 0, top = 0, right = 0, bottom = 0;  // right and bottom not included
+};
+
+// What the tuner overlay shows, while it is up
+bool            g_tunerDrawn = false;
+TunerText       g_tunerNote;
+TunerText       g_tunerReference;
+tunermeter::Bar g_tunerBar;
+
+// Centres text at y, erasing only what the line showed before
+void DrawTunerText(DadGFX::cLayer& layer, DadGFX::cFont& font, TunerText& line, const char* text, int y,
+                   uint8_t style, const DadGFX::sColor& color, const DadGFX::sColor& background)
+{
+    if (!line.shown.Change(style, text)) return;
+    if (line.right > line.left && line.bottom > line.top) {
+        layer.drawFillRect(line.left, line.top, line.right - line.left, line.bottom - line.top, background);
+    }
+
+    const int x = (240 - font.getTextWidth(text)) / 2;
+    int cursor = x;
+    bool first = true;
+    for (const char* c = text; *c != '\0'; c++) {
+        const DadGFX::GFXglyph* glyph = font.getGFXglyph(*c);
+        const int left = cursor + glyph->xOffset;
+        const int top = y + glyph->yOffset;
+        const int right = left + glyph->width;
+        const int bottom = top + glyph->height;
+        if (first || left < line.left) line.left = left;
+        if (first || top < line.top) line.top = top;
+        if (first || right > line.right) line.right = right;
+        if (first || bottom > line.bottom) line.bottom = bottom;
+        first = false;
+        cursor += glyph->xAdvance;
+    }
+
+    layer.setFont(&font);
+    layer.setTextFrontColor(color);
+    layer.setCursor(x, y);
+    layer.drawText(text);
+}
 }
 
 Hardware::Hardware() {}
@@ -482,22 +527,40 @@ void Hardware::ShowTunerOverlay(const char* noteName, int octave, float centsOff
     const DadGFX::sColor textColor(255, 255, 255, 255);
     const DadGFX::sColor mutedColor(180, 180, 180, 255);
     const DadGFX::sColor sharpColor(255, 159, 64, 255); // orange
-    const DadGFX::sColor flatColor(88, 190, 255, 255);  // blue/cyan
-    const DadGFX::sColor inTuneColor(88, 190, 255, 255);
-    const float inTuneThreshold = 2.5f;
-    const float arrowThreshold = 3.0f;
+    const DadGFX::sColor barColor(88, 190, 255, 255);   // blue/cyan: in tune or flat
+    const DadGFX::sColor trackColor(15, 35, 45, 255);
+    const float sharpThreshold = 3.0f;
     const float meterRange = 25.0f;
 
-    tunerLayer_->eraseLayer(bgColor);
+    const int meterX = 24;
+    const int meterY = 224;
+    const int meterW = 192;
+    const int meterH = 18;
+    const int centerX = meterX + meterW / 2;
+
+    // What stays the same is drawn once, as the tuner opens. After that only
+    // what changes is: a whole screen takes about 0.4 s to send, and
+    // footswitch 1 is not read meanwhile.
+    if(!g_tunerDrawn)
+    {
+        g_tunerDrawn     = true;
+        g_tunerNote      = TunerText{};
+        g_tunerReference = TunerText{};
+        g_tunerBar       = tunermeter::Bar{};
+
+        tunerLayer_->eraseLayer(bgColor);
+        const char* title = "Tuner";
+        tunerLayer_->setFont(fontBody14);
+        tunerLayer_->setTextFrontColor(textColor);
+        tunerLayer_->setCursor((240 - fontBody14->getTextWidth(title)) / 2, 12);
+        tunerLayer_->drawText(title);
+
+        // The meter, with no bar
+        tunerLayer_->drawFillRect(meterX, meterY, meterW, meterH, trackColor);
+        tunerLayer_->drawFillRect(centerX - 1, meterY - 4, 3, meterH + 8, textColor);
+    }
 
     const bool hasNote = signalDetected && noteName && noteName[0] != '-' && noteName[1] != '-';
-
-    char statusText[32];
-    std::snprintf(statusText, sizeof(statusText), "Tuner");
-    tunerLayer_->setFont(fontBody14);
-    tunerLayer_->setTextFrontColor(textColor);
-    tunerLayer_->setCursor((240 - fontBody14->getTextWidth(statusText)) / 2, 12);
-    tunerLayer_->drawText(statusText);
 
     // Note + octave
     char noteDisplay[16];
@@ -509,62 +572,32 @@ void Hardware::ShowTunerOverlay(const char* noteName, int octave, float centsOff
     {
         std::snprintf(noteDisplay, sizeof(noteDisplay), "-");
     }
-
-    tunerLayer_->setFont(fontDisplay72);
-    tunerLayer_->setTextFrontColor(textColor);
-    int noteTextWidth = fontDisplay72->getTextWidth(noteDisplay);
-    tunerLayer_->setCursor((240 - noteTextWidth) / 2, 52);
-    tunerLayer_->drawText(noteDisplay);
+    DrawTunerText(*tunerLayer_, *fontDisplay72, g_tunerNote, noteDisplay, 52, 0, textColor, bgColor);
 
     // Cents meter
-    const int meterX = 24;
-    const int meterY = 224;
-    const int meterW = 192;
-    const int meterH = 18;
-    const int centerX = meterX + meterW / 2;
-    tunerLayer_->drawFillRect(meterX, meterY, meterW, meterH, DadGFX::sColor(15, 35, 45, 255));
-    tunerLayer_->drawFillRect(centerX - 1, meterY - 4, 3, meterH + 8, textColor);
-
+    tunermeter::Bar bar;
     if(hasNote)
     {
-        const float absCents = fabsf(centsOffset);
-        const bool isSharp = centsOffset > arrowThreshold;
-        const bool inTune = absCents <= inTuneThreshold;
-        const DadGFX::sColor activeColor = inTune ? inTuneColor : (isSharp ? sharpColor : flatColor);
-
         float clamped = centsOffset;
         if(clamped < -meterRange) clamped = -meterRange;
         if(clamped > meterRange) clamped = meterRange;
-        int offsetPx = static_cast<int>((clamped / meterRange) * (meterW / 2 - 6));
-        if(offsetPx >= 0)
-        {
-            tunerLayer_->drawFillRect(centerX, meterY + 2, offsetPx, meterH - 4, activeColor);
-        }
-        else
-        {
-            tunerLayer_->drawFillRect(centerX + offsetPx, meterY + 2, -offsetPx, meterH - 4, activeColor);
-        }
+        bar.offset = static_cast<int>((clamped / meterRange) * (meterW / 2 - 6));
+        bar.sharp  = centsOffset > sharpThreshold;
     }
+    tunermeter::Change(g_tunerBar, bar, [&](int from, int width, tunermeter::Paint paint) {
+        const DadGFX::sColor& color = paint == tunermeter::Paint::TRACK    ? trackColor
+                                      : paint == tunermeter::Paint::CENTRE ? textColor
+                                      : bar.sharp                          ? sharpColor
+                                                                           : barColor;
+        tunerLayer_->drawFillRect(centerX + from, meterY + 2, width, meterH - 4, color);
+    });
+    g_tunerBar = bar;
 
-    // Bottom text
-    if(hasNote)
-    {
-        char freqStr[32];
-        snprintf(freqStr, sizeof(freqStr), "REF %.1f Hz", referenceFrequency);
-            tunerLayer_->setFont(fontBody14);
-        tunerLayer_->setTextFrontColor(textColor);
-            tunerLayer_->setCursor((240 - fontBody14->getTextWidth(freqStr)) / 2, 286);
-        tunerLayer_->drawText(freqStr);
-    }
-    else
-    {
-        char freqStr[32];
-        snprintf(freqStr, sizeof(freqStr), "REF %.1f Hz", referenceFrequency);
-            tunerLayer_->setFont(fontBody14);
-        tunerLayer_->setTextFrontColor(mutedColor);
-            tunerLayer_->setCursor((240 - fontBody14->getTextWidth(freqStr)) / 2, 286);
-        tunerLayer_->drawText(freqStr);
-    }
+    // Bottom text, muted with no note
+    char freqStr[32];
+    std::snprintf(freqStr, sizeof(freqStr), "REF %.1f Hz", referenceFrequency);
+    DrawTunerText(*tunerLayer_, *fontBody14, g_tunerReference, freqStr, 286, hasNote ? 1 : 0,
+                  hasNote ? textColor : mutedColor, bgColor);
 
     FlushDisplay();
 }
@@ -576,6 +609,7 @@ void Hardware::HideTunerOverlay()
         return;
     }
 
+    g_tunerDrawn = false;
     tunerLayer_->eraseLayer(DadGFX::sColor(0, 0, 0, 0));
     FlushDisplay();
 }

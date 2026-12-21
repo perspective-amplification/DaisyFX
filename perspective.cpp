@@ -109,16 +109,17 @@ void Perspective::Exec() {
         runTiming_.RecordLoop(System::GetTick());
 
         if (mode_ == PerspectiveMode::TUNER) {
-            // In tuner mode skip control/event processing - only sw1 is polled, for exit.
-            // Debounced, so the release after entering cannot bounce into an exit.
+            // In tuner mode skip control/event processing - only sw1 is polled: holding it
+            // leaves, as it leaves the sound menu and the settings.
             perspective::Switch* sw1 = hardware.GetSwitch(0);
             if (sw1) {
                 sw1->Process();
                 bool pressed = sw1->IsDown();
                 if (!tunerSw1ReleasedOnce_) {
                     if (!pressed) tunerSw1ReleasedOnce_ = true;
-                } else if (pressed) {
-                    // The press is spent: releasing it does not step to the next sound
+                } else if (pressed && sw1->TimeHeld() >= Hardware::BUTTON_HOLD_THRESHOLD_MS) {
+                    // The hold is spent: it does not open the sound menu, nor its
+                    // release step to the next sound
                     hardware.ConsumeSwitchPress(0);
                     ExitTunerMode();
                 }
@@ -406,14 +407,9 @@ void Perspective::RegisterEventListeners() {
         ENCODER_2_BUTTON_IDX
     );
     
-    // Register listener for Switch_1 being pressed (next sound / exit settings)
-    // Note: tuner exit is handled via direct polling in Exec() to bypass event timing issues
+    // Register listener for Switch_1 being pressed (next sound)
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
-            if (mode_ == PerspectiveMode::SETTINGS) {
-                ExitSettingsMode();
-                return;
-            }
             if (mode_ != PerspectiveMode::PLAY || soundList_.MenuOpen()) return;
             if (soundList_.Count() == 0) return;
             SelectSound((soundList_.Current() + 1) % soundList_.Count());  // Wraps to the first
@@ -438,9 +434,14 @@ void Perspective::RegisterEventListeners() {
     );
     
     // Register listener for Switch_1 being held (open the sound menu, or leave
-    // it without changing anything)
+    // it without changing anything; leave the settings, keeping them)
+    // Note: the tuner, which a hold also leaves, polls the switch in Exec()
     eventHandler_.RegisterListenerByIndex(
         [this](const UIEvent& event) {
+            if (mode_ == PerspectiveMode::SETTINGS) {
+                ExitSettingsMode();
+                return;
+            }
             if (mode_ != PerspectiveMode::PLAY) return;
             if (soundList_.MenuOpen()) {
                 CloseSoundMenu(true);

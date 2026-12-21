@@ -72,6 +72,9 @@ namespace perspective {
             return nullptr;
         }
 
+        // A switch down this long is held, not pressed
+        static constexpr int BUTTON_HOLD_THRESHOLD_MS = 1000;
+
         // The press under way has been acted on elsewhere: its release and
         // hold raise no events
         inline void ConsumeSwitchPress(int index) {
@@ -194,7 +197,6 @@ namespace perspective {
 
         // Track if hold event has been fired for each switch
         bool switchHoldFired_[6] = {false, false, false, false, false, false};
-        static constexpr int BUTTON_HOLD_THRESHOLD_MS = 1000;
 
         Pin knobPins[7] = {KNOB_1_PIN, KNOB_2_PIN, KNOB_3_PIN, KNOB_4_PIN, KNOB_5_PIN, KNOB_6_PIN, KNOB_EXP_PIN};
         Pin switchPins[4] = {SWITCH_1_PIN, SWITCH_2_PIN, SWITCH_3_PIN, SWITCH_4_PIN};
