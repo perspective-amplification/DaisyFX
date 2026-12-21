@@ -1,0 +1,83 @@
+{
+  "name": "Split example",
+  "note": "An example of split blocks (protocol version 20): a clean chorus on the left output and a drive on the right, for two amplifiers, and a second chain with the drive's side dry. Its sounds cover DaisyControl's hardware check section 19. Uploading it replaces the configuration and the sounds: back both up first. Upload the JSON from DaisyControl, or compile it with python tools/chains/chainc.py --config configs/examples/split.json --out configs/examples/split.bin. Values were chosen on paper, not by ear.",
+  "chains": [
+    {
+      "chain": {
+        "key": "chorus_drive",
+        "name": "Chorus / Drive",
+        "format": 2,
+        "note": "One guitar in the left input feeds both sides. K1 to K4 set the effects, K5 and K6 the two sides' levels.",
+        "tree": {"series": [
+          {"split": [
+            {"series": [{"effect": "chorus", "as": "chorus"}], "as": "left"},
+            {"series": [{"effect": "drive", "as": "drive"}, {"effect": "tone_stack", "as": "tone"}], "as": "right"}
+          ], "as": "sides"}
+        ]},
+        "start": [
+          {"node": "chorus", "id": 1, "value": 0.5, "note": "Depth"},
+          {"node": "drive", "id": 1, "value": 0, "note": "Stages: 2, the mildest"},
+          {"node": "drive", "id": 3, "value": 4, "note": "Scoop, dB"},
+          {"node": "drive", "id": 5, "value": -20, "note": "Level, dB: about even with the chorus side on a test signal"}
+        ],
+        "controls": [
+          {"id": 0, "name": "K1 Chorus", "min": 0, "max": 1, "default": 0.45,
+           "knob": {"index": 0}, "macro": "mix",
+           "map": [{"to": "chorus", "id": 0, "note": "Mix"}]},
+          {"id": 1, "name": "K2 Gain", "min": 0, "max": 48, "default": 22, "step": 1,
+           "knob": {"index": 1}, "macro": "depth",
+           "map": [{"to": "drive", "id": 0, "note": "Gain, dB"}]},
+          {"id": 2, "name": "K3 Rate", "min": 0.05, "max": 3, "default": 0.5,
+           "knob": {"index": 2, "curve": "log"}, "macro": "rate",
+           "map": [{"to": "chorus", "id": 2, "note": "Rate, Hz"}]},
+          {"id": 3, "name": "K4 Treble", "min": -15, "max": 15, "default": -4, "step": 0.5,
+           "knob": {"index": 3},
+           "map": [{"to": "tone", "id": 3, "note": "Treble of the drive's tone stack, dB"}]},
+          {"id": 4, "name": "K5 Left", "min": 0, "max": 2, "default": 1,
+           "knob": {"index": 4},
+           "map": [{"to": "sides", "id": 144, "note": "Left level"}]},
+          {"id": 5, "name": "K6 Right", "min": 0, "max": 2, "default": 1,
+           "knob": {"index": 5},
+           "map": [{"to": "sides", "id": 145, "note": "Right level"}]},
+          {"id": 6, "name": "Outputs", "kind": "enum", "options": ["Split", "Mono"], "default": 0,
+           "map": [{"to": "sides", "id": 129, "note": "Mix to mono"}]}
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "chorus_dry",
+        "name": "Chorus / Dry",
+        "format": 2,
+        "note": "The chorus on the left and nothing on the right, so the right output is the dry guitar.",
+        "tree": {"series": [
+          {"split": [
+            {"series": [{"effect": "chorus", "as": "chorus"}], "as": "left"},
+            {"series": [], "as": "right"}
+          ], "as": "sides"}
+        ]},
+        "controls": [
+          {"id": 0, "name": "K1 Chorus", "min": 0, "max": 1, "default": 0.6,
+           "knob": {"index": 0}, "macro": "mix",
+           "map": [{"to": "chorus", "id": 0, "note": "Mix"}]},
+          {"id": 1, "name": "K2 Depth", "min": 0, "max": 1, "default": 0.7,
+           "knob": {"index": 1}, "macro": "depth",
+           "map": [{"to": "chorus", "id": 1, "note": "Depth"}]},
+          {"id": 2, "name": "K3 Rate", "min": 0.05, "max": 3, "default": 0.5,
+           "knob": {"index": 2, "curve": "log"}, "macro": "rate",
+           "map": [{"to": "chorus", "id": 2, "note": "Rate, Hz"}]}
+        ]
+      }
+    }
+  ],
+  "sounds": [
+    {"chain": "chorus_drive", "name": "Chorus / Drive", "note": "Chorus left, drive right"},
+    {"chain": "chorus_drive", "name": "Both to mono", "note": "The same, mixed to mono: both on each output",
+     "values": [{"node": 0, "id": 6, "value": 1}]},
+    {"chain": "chorus_drive", "name": "Left only", "note": "The right side at level 0: the right output is silent",
+     "values": [{"node": 0, "id": 5, "value": 0}]},
+    {"chain": "chorus_drive", "name": "Right only", "note": "The left side at level 0: the left output is silent",
+     "values": [{"node": 0, "id": 4, "value": 0}]},
+    {"chain": "chorus_dry", "name": "Chorus / Dry", "note": "Chorus left, dry right"}
+  ]
+}
