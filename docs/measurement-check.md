@@ -39,6 +39,12 @@ Every pedal runs either build. For the amp build, patch the left output to the r
     6. How much a chain's figure moves between startups: turn the pedal off and on five times (unplug it, ten seconds, plug it in) and, each time, connect, set Debug and copy the `Chain` and `Cost:` lines for the ladder's chains.
     7. Put the pedal back: on the Settings and firmware tab, Check for updates and write the latest release (or the build you had; choosing it under Build first if it is the other one, as in 2), then upload the configuration and restore the sounds from Before starting, and set Start On back if you changed it.
 
+8. Heavy split chains (**changes the pedal**; protocol version 20, normal firmware). Stereo first; then amp if wanted, where these are the heaviest chains yet tried (the high ladder reached 57% there).
+    1. With DaisyControl for protocol version 20, open [configs/examples/split-ladder.json](../configs/examples/split-ladder.json) with Open file in editor: four split chains expected at about 52%, 64%, 71% and 76%, a sound each. Write down the editor's estimate for each. If one is 85% or more, delete it before uploading, as the pedal would not use the configuration with it.
+    2. Upload to pedal, keeping the Log tab open while it restarts, then set Debug and copy the `Chain …: takes N% of a block` lines (expected for the last two, at 70% or more) and the `Cost:` lines. Look for: figures near the estimates, and no error.
+    3. Play each sound for about 20 seconds with the guitar, turning K1 (the motor wah's mix), then step to the next; after the last, step once more. K5 and K6 set the two sides' levels. Copy the `Timing: … in play:` lines. Look for: `over a block 0 times`. Listen for: clicks, dropouts or a stuck output on either side.
+    4. Put the pedal back as in step 5.
+
 ## Report
 
 For each build, the copied lines, and in short:
@@ -47,6 +53,7 @@ For each build, the copied lines, and in short:
 - the heap in use and free with the built-in configuration (step 1) and the fullest one (step 4);
 - each sound's largest callback maximum in play, and the longest dry switch (step 2);
 - the heaviest chain: its measured percentage at start-up, its callback maximum in play, and whether it sounded clean (step 3).
+- each split chain's estimate, measured percentage and callback maximum in play, and whether it sounded clean (step 8);
 - whether each upload logged `first startup after an upload`, with its copy numbers, and whether the start-up after the power cycle did not (step 6).
 - for each chain of both ladders with the test build (step 7): its measured percentage at start-up, its `in play` line (callback maximum, over a block count, loop maximum), what you heard, and whether the pedal kept up; and each chain's percentage on the five start-ups.
 

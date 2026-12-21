@@ -1,0 +1,464 @@
+{
+  "name": "Split ladder",
+  "note": "For DaisyFX's measurement check, step 8: split chains (protocol version 20) expected to take about 52%, 64%, 71% and 76% of a block, one sound each, to compare the pedal's measured figure with the estimate and the callback's longest run in play. Each side runs on one channel, so the figures are sums of the amp build's measured times (2026-12-21), which run every effect that way: motor_wah 177 us, autowah_v2 154, twelve_string 119, reverb 115, autowah 75, drive 70, chorus 26, flanger 25. The reverb and 12-string cost as much on one channel as on two. No chain is meant to reach the 85% refusal: if one did, the pedal would not use the configuration at all. Uploading it replaces the configuration and the sounds: back both up first. Compile with python tools/chains/chainc.py --config configs/examples/split-ladder.json --out configs/examples/split-ladder.bin, or upload the JSON from DaisyControl.",
+  "chains": [
+    {
+      "chain": {
+        "key": "split_52",
+        "name": "Split 52",
+        "format": 2,
+        "note": "Left motor_wah + drive, right autowah_v2 + reverb: 516 us from the measured one-channel times. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "split": [
+                {
+                  "series": [
+                    {
+                      "effect": "motor_wah",
+                      "as": "motor_wah"
+                    },
+                    {
+                      "effect": "drive",
+                      "as": "drive"
+                    }
+                  ],
+                  "as": "left"
+                },
+                {
+                  "series": [
+                    {
+                      "effect": "autowah_v2",
+                      "as": "autowah_v2"
+                    },
+                    {
+                      "effect": "reverb",
+                      "as": "reverb"
+                    }
+                  ],
+                  "as": "right"
+                }
+              ],
+              "as": "sides"
+            }
+          ]
+        },
+        "start": [
+          {
+            "node": "drive",
+            "id": 5,
+            "value": -20,
+            "note": "Level, dB, as in split.json"
+          }
+        ],
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "name": "K5 Left",
+            "min": 0,
+            "max": 2,
+            "default": 1,
+            "knob": {
+              "index": 4
+            },
+            "map": [
+              {
+                "to": "sides",
+                "id": 144,
+                "note": "Left level"
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "name": "K6 Right",
+            "min": 0,
+            "max": 2,
+            "default": 1,
+            "knob": {
+              "index": 5
+            },
+            "map": [
+              {
+                "to": "sides",
+                "id": 145,
+                "note": "Right level"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "split_64",
+        "name": "Split 64",
+        "format": 2,
+        "note": "Left motor_wah + drive + twelve_string, right autowah_v2 + reverb: 635 us from the measured one-channel times. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "split": [
+                {
+                  "series": [
+                    {
+                      "effect": "motor_wah",
+                      "as": "motor_wah"
+                    },
+                    {
+                      "effect": "drive",
+                      "as": "drive"
+                    },
+                    {
+                      "effect": "twelve_string",
+                      "as": "twelve_string"
+                    }
+                  ],
+                  "as": "left"
+                },
+                {
+                  "series": [
+                    {
+                      "effect": "autowah_v2",
+                      "as": "autowah_v2"
+                    },
+                    {
+                      "effect": "reverb",
+                      "as": "reverb"
+                    }
+                  ],
+                  "as": "right"
+                }
+              ],
+              "as": "sides"
+            }
+          ]
+        },
+        "start": [
+          {
+            "node": "drive",
+            "id": 5,
+            "value": -20,
+            "note": "Level, dB, as in split.json"
+          }
+        ],
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "name": "K5 Left",
+            "min": 0,
+            "max": 2,
+            "default": 1,
+            "knob": {
+              "index": 4
+            },
+            "map": [
+              {
+                "to": "sides",
+                "id": 144,
+                "note": "Left level"
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "name": "K6 Right",
+            "min": 0,
+            "max": 2,
+            "default": 1,
+            "knob": {
+              "index": 5
+            },
+            "map": [
+              {
+                "to": "sides",
+                "id": 145,
+                "note": "Right level"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "split_71",
+        "name": "Split 71",
+        "format": 2,
+        "note": "Left motor_wah + drive + twelve_string, right autowah_v2 + autowah + reverb: 710 us from the measured one-channel times. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "split": [
+                {
+                  "series": [
+                    {
+                      "effect": "motor_wah",
+                      "as": "motor_wah"
+                    },
+                    {
+                      "effect": "drive",
+                      "as": "drive"
+                    },
+                    {
+                      "effect": "twelve_string",
+                      "as": "twelve_string"
+                    }
+                  ],
+                  "as": "left"
+                },
+                {
+                  "series": [
+                    {
+                      "effect": "autowah_v2",
+                      "as": "autowah_v2"
+                    },
+                    {
+                      "effect": "autowah",
+                      "as": "autowah"
+                    },
+                    {
+                      "effect": "reverb",
+                      "as": "reverb"
+                    }
+                  ],
+                  "as": "right"
+                }
+              ],
+              "as": "sides"
+            }
+          ]
+        },
+        "start": [
+          {
+            "node": "drive",
+            "id": 5,
+            "value": -20,
+            "note": "Level, dB, as in split.json"
+          }
+        ],
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "name": "K5 Left",
+            "min": 0,
+            "max": 2,
+            "default": 1,
+            "knob": {
+              "index": 4
+            },
+            "map": [
+              {
+                "to": "sides",
+                "id": 144,
+                "note": "Left level"
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "name": "K6 Right",
+            "min": 0,
+            "max": 2,
+            "default": 1,
+            "knob": {
+              "index": 5
+            },
+            "map": [
+              {
+                "to": "sides",
+                "id": 145,
+                "note": "Right level"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "chain": {
+        "key": "split_76",
+        "name": "Split 76",
+        "format": 2,
+        "note": "Left motor_wah + drive + twelve_string + chorus, right autowah_v2 + autowah + flanger + reverb: 761 us from the measured one-channel times. K1 moves the motor wah's mix, so turning it logs the Timing: line.",
+        "tree": {
+          "series": [
+            {
+              "split": [
+                {
+                  "series": [
+                    {
+                      "effect": "motor_wah",
+                      "as": "motor_wah"
+                    },
+                    {
+                      "effect": "drive",
+                      "as": "drive"
+                    },
+                    {
+                      "effect": "twelve_string",
+                      "as": "twelve_string"
+                    },
+                    {
+                      "effect": "chorus",
+                      "as": "chorus"
+                    }
+                  ],
+                  "as": "left"
+                },
+                {
+                  "series": [
+                    {
+                      "effect": "autowah_v2",
+                      "as": "autowah_v2"
+                    },
+                    {
+                      "effect": "autowah",
+                      "as": "autowah"
+                    },
+                    {
+                      "effect": "flanger",
+                      "as": "flanger"
+                    },
+                    {
+                      "effect": "reverb",
+                      "as": "reverb"
+                    }
+                  ],
+                  "as": "right"
+                }
+              ],
+              "as": "sides"
+            }
+          ]
+        },
+        "start": [
+          {
+            "node": "drive",
+            "id": 5,
+            "value": -20,
+            "note": "Level, dB, as in split.json"
+          }
+        ],
+        "controls": [
+          {
+            "id": 0,
+            "name": "K1 Mix",
+            "min": 0,
+            "max": 1,
+            "default": 0.6,
+            "knob": {
+              "index": 0
+            },
+            "map": [
+              {
+                "to": "motor_wah",
+                "id": 0,
+                "note": "Mix"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "name": "K5 Left",
+            "min": 0,
+            "max": 2,
+            "default": 1,
+            "knob": {
+              "index": 4
+            },
+            "map": [
+              {
+                "to": "sides",
+                "id": 144,
+                "note": "Left level"
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "name": "K6 Right",
+            "min": 0,
+            "max": 2,
+            "default": 1,
+            "knob": {
+              "index": 5
+            },
+            "map": [
+              {
+                "to": "sides",
+                "id": 145,
+                "note": "Right level"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "sounds": [
+    {
+      "chain": "split_52"
+    },
+    {
+      "chain": "split_64"
+    },
+    {
+      "chain": "split_71"
+    },
+    {
+      "chain": "split_76"
+    }
+  ]
+}
