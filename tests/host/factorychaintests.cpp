@@ -18,7 +18,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +37,7 @@
 #include "effects/reverbeffect.h"
 #include "effects/twelvestringeffect.h"
 #include "effects/delayeffect.h"
+#include "effects/moddelayeffect.h"
 #include "effects/detuneeffect.h"
 #include "effects/driveeffect.h"
 #include "effects/filtereffect.h"
@@ -75,6 +76,7 @@ Effect* CreateHostPrimitive(const char* key) {
     if (std::strcmp(key, "noise_gate") == 0) return new NoiseGateEffect();
     if (std::strcmp(key, "autowah_v2") == 0) return new AutowahV2Effect();
     if (std::strcmp(key, "delay") == 0) return new DelayEffect();
+    if (std::strcmp(key, "mod_delay") == 0) return new ModDelayEffect();
     if (std::strcmp(key, "compressor") == 0) return new CompressorEffect();
     if (std::strcmp(key, "twelve_string") == 0) return new TwelveStringEffect();
     if (std::strcmp(key, "flanger") == 0) return new FlangerEffect();
@@ -361,9 +363,36 @@ void TestParallelDelay() {
 }
 
 TempoEffect* Delay(Effect* streets, size_t which) {
-    // series[parallel[d1, d2], slapback]: nodes 2 and 3
-    Effect* split = streets->GetChild(0);
-    return split ? static_cast<TempoEffect*>(split->GetChild(which)) : nullptr;
+    // series[parallel[series[parallel[mod_delay], split], series[parallel[delay], split]], slapback]
+    Effect* node = streets->GetChild(0);
+    if (node) node = node->GetChild(which);
+    if (node) node = node->GetChild(0);
+    return node ? static_cast<TempoEffect*>(node->GetChild(0)) : nullptr;
+}
+
+// Spread puts echo 1 in the right output and echo 2 in the left, and leaves
+// the guitar in both
+void TestStreetsSpread(ChainEffect* chain) {
+    const float defaults[][2] = {{0, 0.85f}, {3, 0.3f}, {10, 0.0f}, {1, 0.0f}, {4, 0.0f}, {5, 0.0f}, {2, 2.0f}, {7, 1.125f}, {8, 1.0f}, {9, 128.0f}};
+    for (const auto& d : defaults) chain->FindParameterById(static_cast<uint8_t>(d[0]))->SetValue(d[1]);
+    const size_t echo1 = 16875, echo2 = 25312;  // 3/4 and 1.125 of a beat at 128 BPM
+    for (const float spread : {0.0f, 0.5f, 1.0f}) {
+        chain->FindParameterById(11)->SetValue(spread);
+        chain->Update();
+        std::vector<float> in(kBlock * 4000, 0.0f), left(in.size()), right(in.size());
+        // Silence first, longer than the delay lines, so nothing is left from before
+        const size_t start = kBlock * 3000;
+        for (size_t i = 0; i < 480; i++) in[start + i] = 0.5f;
+        for (size_t pos = 0; pos < in.size(); pos += kBlock) {
+            chain->ProcessStereo(&in[pos], &in[pos], &left[pos], &right[pos], kBlock);
+        }
+        const auto near = [](float a, float b) { return std::fabs(a - b) < 0.002f; };
+        CHECK(near(left[start + 240], 0.5f) && near(right[start + 240], 0.5f));
+        CHECK(near(right[start + echo1 + 240], 0.5f * 0.85f));
+        CHECK(near(left[start + echo1 + 240], 0.5f * 0.85f * (1.0f - spread)));
+        CHECK(near(left[start + echo2 + 240], 0.5f * 0.3f));
+        CHECK(near(right[start + echo2 + 240], 0.5f * 0.3f * (1.0f - spread)));
+    }
 }
 
 void TestStreets() {
@@ -373,10 +402,12 @@ void TestStreets() {
     const Setting settings[] = {
         {0, 0.0f}, {0, 1.0f}, {1, 0.0f}, {1, 0.95f}, {3, 0.0f}, {3, 1.0f},
         {4, 0.0f}, {4, 0.95f}, {5, 0.0f}, {5, 0.75f}, {0, 0.5f}, {1, 0.5f},
-        {2, 0.0f}, {2, 7.0f}, {7, 0.5f}, {7, 2.0f}, {255, 2.5f}, {8, 0.0f}, {6, 250.0f}, {6, 2000.0f},
+        {2, 0.0f}, {2, 7.0f}, {7, 0.5f}, {7, 2.0f}, {10, 0.0f}, {10, 1.0f},
+        {11, 0.0f}, {11, 1.0f}, {255, 2.5f}, {8, 0.0f}, {6, 250.0f}, {6, 2000.0f},
     };
     ChainEffect* chain = CheckChain("streets", settings, sizeof(settings) / sizeof(settings[0]));
     if (!chain) return;
+    TestStreetsSpread(chain);
 
     // Tempo mode at 125.5 BPM, 3/16, Delay 2 at 510 ms of the beat
     chain->FindParameterById(8)->SetValue(1.0f);
@@ -386,6 +417,8 @@ void TestStreets() {
     chain->Update();
     TempoEffect* d1 = Delay(chain, 0);
     TempoEffect* d2 = Delay(chain, 1);
+    CHECK(d1 && d2 && std::strcmp(d1->GetTypeKey(), "mod_delay") == 0 && std::strcmp(d2->GetTypeKey(), "delay") == 0);
+    if (!d1 || !d2) return;
     CHECK(std::fabs(d2->GetDelayTime() - 0.510f) < 1e-5f);
     // Tap tempo moves both delays in step
     chain->SetTempo(2.0f);  // 120 BPM
