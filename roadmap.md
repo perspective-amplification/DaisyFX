@@ -292,15 +292,15 @@ Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl
 
 ## Built-in configuration: Exciter and Wet/Dry/Wet
 
-- [x] Added 2026-12-22 (asked for by the owner), copied from DaisyChains, at the end of `configs/default.json` with a sound each: 26 entries. Also a second flanger sound just before Sandman, so 27 sounds. For the release after v1.6.0; a pedal with a stored configuration or sound list keeps its own until its [defaults are restored](#restore-the-defaults).
+- [x] Added 2026-12-22 (asked for by the owner), copied from DaisyChains, at the end of `configs/default.json` with a sound each: 26 entries. Also a second flanger sound just before Sandman, so 27 sounds. For v1.7.0; a pedal with a stored configuration or sound list keeps its own until its [defaults are restored](#restore-the-defaults).
 
 ## Restore the defaults
 
 Asked for by the owner 2026-12-22, who keeps no sounds of their own: going back to the built-in configuration must always give a good baseline, and updates should then bring new default chains and sounds. Planned and agreed the same day.
 
 - [x] Protocol version 22: `RESTORE_DEFAULTS`, in the [protocol](docs/protocol.md#restore_defaults-0x36), the firmware and the test page. The sound list is no longer stored at the first startup, so the built-in sounds follow the firmware until one is saved. Host tests cover the storage, a power cut between the two deletions included.
-- [ ] Try on both builds: save a sound, change a setting, restore, and see the 27 built-in sounds in order with the setting kept.
-- [ ] Release, with DaisyControl's button. Both pedals have a list stored by earlier firmware: press Restore defaults once on each after updating.
+- [x] Tried on both builds: restoring the defaults works (the owner, 2026-12-22, with the app run locally).
+- [ ] Release as v1.7.0, prepared 2026-12-22: host tests pass, and both builds from a clean copy pass the release checks. With DaisyControl's button. Both pedals have a list stored by earlier firmware: press Restore defaults once on each after updating.
 
 ## Proposal: cab impulse responses over the control link
 
