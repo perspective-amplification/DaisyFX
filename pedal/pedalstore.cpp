@@ -34,7 +34,8 @@ PedalStore::LoadResult FromStatus(storage::SlotStore::Status status) {
 PedalStore::PedalStore(storage::Flash& flash)
     : soundStore_(flash, kSoundOffset, 1, kSoundSectors),
       configStore_(flash, kConfigOffset, 1, kConfigSectors),
-      settingsStore_(flash, kSettingsOffset, 1, 1) {}
+      settingsStore_(flash, kSettingsOffset, 1, 1),
+      cabIrStore_(flash, kCabIrOffset, kCabIrSlots, kCabIrSectors) {}
 
 PedalStore::LoadResult PedalStore::LoadConfiguration(uint8_t* out, size_t& len, uint32_t* sequence) {
     len = 0;
@@ -88,6 +89,20 @@ bool PedalStore::SaveSettings(const std::vector<EffectParameter*>& settings, boo
     if (len == 0) return false;
     DryWrite write(dryFlag_, dry);
     return settingsStore_.Save(0, g_settingsBuffer, len);
+}
+
+PedalStore::LoadResult PedalStore::LoadCabIr(size_t slot, uint8_t* out, size_t& len) {
+    return FromStatus(cabIrStore_.Load(slot, out, len));
+}
+
+bool PedalStore::SaveCabIr(size_t slot, const uint8_t* record, size_t len, bool dry) {
+    DryWrite write(dryFlag_, dry);
+    return cabIrStore_.Save(slot, record, len);
+}
+
+bool PedalStore::DeleteCabIr(size_t slot, bool dry) {
+    DryWrite write(dryFlag_, dry);
+    return cabIrStore_.Delete(slot);
 }
 
 } // namespace perspective

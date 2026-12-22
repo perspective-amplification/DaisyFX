@@ -23,6 +23,7 @@ class Effect;
 class EffectBuilder;
 class EffectParameter;
 class Hardware;
+class CabIrs;
 class PedalSettings;
 class PedalStore;
 class SoundList;
@@ -60,6 +61,9 @@ public:
     // footswitch hold does. Called only when describe::FunctionAllowed()
     virtual bool ExpressionPedalIn() const = 0;
     virtual describe::TunerReading ReadTuner() const = 0;
+    // What the cab plays (protocol version 23): 0 the filters, or on the
+    // stereo build nothing, else the impulse response's slot, from 1
+    virtual uint8_t CabPlaying() const = 0;
     virtual void SetFunction(describe::Function function, bool on) = 0;
     // Applies the settings to the tuner, metronome, relay and cab sim
     virtual void ApplySettings() = 0;
@@ -74,7 +78,7 @@ public:
 class AppLink : public link::MessageHandler {
 public:
     AppLink(Hardware& hardware, PedalControl& pedal, PedalStore& store, EffectBuilder& builder,
-            SoundList& sounds, PedalSettings& settings);
+            SoundList& sounds, PedalSettings& settings, CabIrs& cabIrs);
 
     bool HandleMessage(link::Link& link, link::MessageType type, uint8_t seq, const uint8_t* payload,
                        size_t len) override;
@@ -105,6 +109,10 @@ private:
     void HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     // Protocol version 22: back to the built-in configuration and its sounds
     void HandleRestoreDefaults(link::Link& link, uint8_t seq, size_t len);
+    // Protocol version 23: the cab impulse responses
+    void HandleGetCabIrs(link::Link& link, uint8_t seq, size_t len);
+    void HandlePutCabIr(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    void HandleDeleteCabIr(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     // Protocol version 8: limits and costs
     void HandleGetLimits(link::Link& link, uint8_t seq, size_t len);
     void HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
@@ -121,6 +129,7 @@ private:
     EffectBuilder& builder_;
     SoundList& soundList_;
     PedalSettings& settings_;
+    CabIrs& cabIrs_;
     const std::vector<Effect*>& effects_;
 
     static constexpr uint32_t kSyncIntervalMs = 33;

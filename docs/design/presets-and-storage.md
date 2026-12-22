@@ -10,7 +10,8 @@ The top 512 KiB of the 8 MiB QSPI device, `0x780000`-`0x7FFFFF`, is reserved for
 
 | QSPI offset | Contents |
 | --- | --- |
-| `0x780000`-`0x7ACFFF` | Unused, reserved for global settings |
+| `0x780000`-`0x79FFFF` | The cab impulse responses ([below](#cab-impulse-responses)): eight slots, two copies of two sectors each |
+| `0x7A0000`-`0x7ACFFF` | Unused, reserved for global settings |
 | `0x7AD000`-`0x7AEFFF` | The settings menu's values ([global settings](#global-settings)): one slot, two copies of one sector |
 | `0x7AF000`-`0x7CEFFF` | The configuration ([configurations](configurations.md#storing-and-uploading)): one slot, two copies of sixteen sectors |
 | `0x7CF000`-`0x7DEFFF` | The sound list ([sounds](sounds.md)): one slot, two copies of eight sectors |
@@ -46,7 +47,7 @@ Writes switch QSPI from MEMORY_MAPPED to INDIRECT_POLLING mode and back (`storag
 
 ## Global settings
 
-The settings menu's values are stored as one slot of the slot store at `0x7AD000`, one sector a copy (`globalsettings.h/.cpp`; `PedalSettings`, which holds the settings and decides when to write them; `PedalStore`, which writes them). The record is a format byte (1), a count, then (ID u8, value f32) pairs. Each setting has a stable ID (`settings::kId...` in `globalsettings.h`): tuner reference 0, metronome level 1, metronome sound 2, bypass type 3, on the amp build cab rolloff 4, presence 5 and level 6, then on both builds Start On 7 (first or last sound), the sound to start on 8 (internal: not shown or set by the app), and the expression pedal's heel 9 and toe 10 (fractions of the input's range). Never renumber one; a new setting takes the next ID. An unknown ID is ignored, a missing one keeps its default and a value is clamped to its range, so a setting can be added without a migration and a record from the other build loads.
+The settings menu's values are stored as one slot of the slot store at `0x7AD000`, one sector a copy (`globalsettings.h/.cpp`; `PedalSettings`, which holds the settings and decides when to write them; `PedalStore`, which writes them). The record is a format byte (1), a count, then (ID u8, value f32) pairs. Each setting has a stable ID (`settings::kId...` in `globalsettings.h`): tuner reference 0, metronome level 1, metronome sound 2, bypass type 3, on the amp build cab rolloff 4, presence 5 and level 6, then on both builds Start On 7 (first or last sound), the sound to start on 8 (internal: not shown or set by the app), and the expression pedal's heel 9 and toe 10 (fractions of the input's range), and on the amp build what the cab plays through, 11 (0 the filters, else an impulse response's slot, from 1). Never renumber one; a new setting takes the next ID. An unknown ID is ignored, a missing one keeps its default and a value is clamped to its range, so a setting can be added without a migration and a record from the other build loads.
 
 Leaving the settings menu writes the record if any value changed since entering it, with the effect passing audio through dry during the write, as a sound save does. Startup reads it after building the tuner and the cab sim and applies it through `ApplySettings()`, the same code a change in the menu or from the app runs. A record that does not read is logged and the defaults apply; a failed write is logged and the values apply until the next restart. Settings belong to the pedal, so configurations do not carry them. The control app reads and sets them by ID (`GET_SETTINGS`, `SET_SETTING`, [protocol](../protocol.md#settings) version 11).
 
@@ -57,3 +58,9 @@ At startup, with Start On set to Last, the pedal starts on the stored sound if t
 ## Expression pedal calibration
 
 The expression input reads a fraction of its range; heel and toe settings map their span to 0-1 (`Knob::SetOffset()`, `SetScale()`, applied by `PedalSettings::ApplyExpressionCalibration()` with the other settings). They default to 30% and 95%, the sweep measured on the first pedal, which was fixed in code before version 11. In the settings menu, pushing encoder 1 with the `Exp Pedal` row selected starts a sweep: the title row shows `Sweep pedal` and the lowest and highest readings so far; rock the pedal from heel to toe and push encoder 1 again. The readings, with 2% trimmed off each end so the ends are reached reliably, become heel and toe (`settings::ExpSweep`). A sweep spanning less than 20% once trimmed shows `Sweep too short` and keeps the previous calibration; leaving the menu during a sweep keeps it too. The row shows the range, for example `30-95%`. The app can set heel and toe directly; it is refused a pair less than 20% apart, or either while a sweep is under way, and a stored pair like that is replaced by the defaults when applied.
+
+## Cab impulse responses
+
+Each slot holds one record as `PUT_CAB_IR` sends it ([protocol](../protocol.md#put_cab_ir-0x37)): a format byte (1), a name, a gain and up to 2048 samples of 24 bits (`core/config/cabir.h`), at most 6175 bytes of the 8172 a copy holds. `CabIrs` (`pedal/cabirs.h`) reads what the slots hold at startup, and the samples only when the cab switches to them. An upload writes the older copy, so a power cut in it leaves the slot as it was; `DELETE_CAB_IR` erases both.
+
+Both builds keep them, though only amp plays them. Restoring the defaults leaves them, as it does the settings: the pedal cannot send an IR back, so one deleted by mistake could not be backed up first.

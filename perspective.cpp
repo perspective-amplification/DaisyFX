@@ -29,6 +29,13 @@ using namespace perspective;
 
 Perspective* g_perspective = nullptr;
 
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+// The cab's impulse response, 43 KB read on every block: in the processor's own
+// memory (.bss), which needs no cache. In external RAM it takes over four
+// times as long (roadmap, "Cab impulse responses")
+static Cab::Memory g_cabMemory;
+#endif
+
 // Declared in effects/tempoeffect.h; Bass until Perspective exists
 int perspective::CurrentMetronomeMode() {
     return g_perspective ? g_perspective->GetMetronomeMode() : 0;
@@ -72,6 +79,7 @@ void Perspective::Init() {
     // System::Init starts the RNG; GetValue() can wait up to 100 ms
     soundList_.StartVersionAt(SoundListVersionStart(daisy::Random::GetValue()));
     soundList_.Load(builder_.Configuration());
+    cabIrs_.Load();
     LoadSettings();  // After the tuner and cab sim are built, before the first sound
     // The first sound, or the last one used if the settings say so and it
     // is still in the list
@@ -94,9 +102,6 @@ void Perspective::Init() {
     }
     runTiming_.Reset(System::GetTick());
 
-#if defined(PERSPECTIVE_CAB_IR_TEST)
-    cabIrTest_.Init(*cabSimEffect_, ticksPerUs_);
-#endif
 #if defined(PERSPECTIVE_CPU_LIMIT_TEST)
     // Kept until the app connects, as start-up lines are
     logging::Warn("CPU limit test build: chains are left out only at %u%%; for the measurement check, not for playing",
@@ -148,12 +153,12 @@ void Perspective::Exec() {
         if (mode_ == PerspectiveMode::SETTINGS) settings_.ServiceCalibration(System::GetNow());
         ServiceSettingsWrite();
         ServiceStaleAudio();
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+        ServiceCab();
+#endif
 
         // Control link: runs in every mode, including the tuner.
         builder_.LogCosts();
-#if defined(PERSPECTIVE_CAB_IR_TEST)
-        cabIrTest_.LogCosts(hardware.GetLink().GetLogLevel() == link::LogLevel::Debug, System::GetNow());
-#endif
         appLink_.Service();
         hardware.ServiceLink();
 
@@ -246,15 +251,7 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
     // loop insert, so bypass, tuner and invalid sounds are all about the loop —
     // muting the DI because the player reached for the tuner would cut front
     // of house mid-set.
-#if defined(PERSPECTIVE_CAB_IR_TEST)
-    if (cabIrTest_.Process(in[1], out[1], size)) {
-    } else
-#endif
-    if (cabSimEffect_) {
-        cabSimEffect_->Process(in[1], out[1], size);
-    } else {
-        for (size_t i = 0; i < size; i++) out[1][i] = in[1][i];
-    }
+    cab_.Process(in[1], out[1], size);  // Silent until ServiceCab() starts it
 #endif
 
     if (switchingEffect_) {
@@ -671,6 +668,7 @@ void Perspective::LoadEffects() {
     // Likewise the cab sim: a platform fixture on channel 2, not selectable
     cabSimEffect_ = new CabSimEffect();
     cabSimEffect_->Init(sampleRate);
+    cab_.Init(*cabSimEffect_, g_cabMemory);
     ApplyCabSettings();
 #endif
     
@@ -922,18 +920,12 @@ void Perspective::LogPlayTiming() {
                    static_cast<unsigned long>(runTiming_.callbackMaxTicks / ticksPerUs_),
                    static_cast<unsigned long>(runTiming_.overBlock),
                    static_cast<unsigned long>(runTiming_.loopMaxTicks / ticksPerUs_));
-#if defined(PERSPECTIVE_CAB_IR_TEST)
-    cabIrTest_.LogPlay(currentEffect_->GetTypeKey());
-#endif
 }
 
 // Each effect gets its own maxima
 void Perspective::ResetTiming() {
     updateMaxTicks_ = 0;
     runTiming_.Reset(System::GetTick());
-#if defined(PERSPECTIVE_CAB_IR_TEST)
-    cabIrTest_.ResetPlay();
-#endif
 }
 
 // STATE: the row E1 has selected while playing with the sound menu closed, or
@@ -1164,7 +1156,37 @@ void Perspective::ApplyCabSettings() {
     ScopedIrqBlocker holdAudio;
     cabSimEffect_->Update();
 }
+
+void Perspective::ServiceCab() {
+    const uint8_t source = CabPlaying();
+    const uint16_t version = source > 0 ? cabIrs_.Version(source - 1) : 0;
+    if (cabStarted_ && source == cabSource_ && version == cabVersion_) return;
+    if (!cab_.ReadyToSwitch()) return;  // Fading out: again next time
+
+    // Silent now, and the callback leaves it alone until this starts it
+    size_t count = 0;
+    const float* samples = source > 0 ? cabIrs_.Samples(source - 1, count) : nullptr;
+    if (samples && cab_.UseIr(samples, count)) {
+        logging::Info("Cab: IR %u, %s", static_cast<unsigned>(source), cabIrs_.Slots()[source - 1].name);
+    } else {
+        cab_.UseFilters();
+        if (cabStarted_ || source > 0) logging::Info("Cab: the filters");
+    }
+    cabStarted_ = true;
+    cabSource_ = source;
+    cabVersion_ = version;
+}
 #endif
+
+// CAB_IRS: the slot the Cab setting names, unless it is empty
+uint8_t Perspective::CabPlaying() const {
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+    const uint8_t source = settings_.CabSource();
+    return source > 0 && cabIrs_.Has(source - 1) ? source : 0;
+#else
+    return 0;
+#endif
+}
 
 // ---------------------------------------------------------------------------
 // Sounds (docs/design/sounds.md)

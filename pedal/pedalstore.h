@@ -40,6 +40,12 @@ public:
     // The settings: one slot of one sector a copy, below the configuration
     static constexpr uint32_t kSettingsOffset =
         static_cast<uint32_t>(kConfigOffset - storage::SlotStore::RegionSize(1, 1));
+    // The cab impulse responses: 8 slots of 2 sectors a copy, at the start of
+    // the reserved area
+    static constexpr size_t kCabIrSlots = 8;
+    static constexpr size_t kCabIrSectors = 2;
+    static constexpr uint32_t kCabIrOffset = 0x780000;
+    static constexpr size_t kMaxCabIrBytes = storage::SlotStore::PayloadFor(kCabIrSectors);
     // The reserved area
     static constexpr uint32_t kReservedStart = 0x780000;
     static constexpr uint32_t kOldPresetsStart = 0x7DF000;
@@ -49,6 +55,9 @@ public:
     static_assert(kSettingsOffset == 0x7AD000 && kConfigOffset == 0x7AF000,
                   "stored data is found at these addresses");
     static_assert(kSettingsOffset >= kReservedStart, "inside the reserved area");
+    static_assert(kCabIrOffset >= kReservedStart
+                      && kCabIrOffset + storage::SlotStore::RegionSize(kCabIrSlots, kCabIrSectors) <= kSettingsOffset,
+                  "the cab IRs are apart from the rest");
 
     // A configuration record is at most this long: what a configuration
     // copy holds, and what a record's 16-bit lengths allow
@@ -90,6 +99,12 @@ public:
     LoadResult LoadSettings(const std::vector<EffectParameter*>& settings);
     bool SaveSettings(const std::vector<EffectParameter*>& settings, bool dry);
 
+    // A cab impulse response's record (core/config/cabir.h), into out (at
+    // least kMaxCabIrBytes)
+    LoadResult LoadCabIr(size_t slot, uint8_t* out, size_t& len);
+    bool SaveCabIr(size_t slot, const uint8_t* record, size_t len, bool dry);
+    bool DeleteCabIr(size_t slot, bool dry);
+
 private:
     // Sets the dry flag for a write, and puts it back
     class DryWrite {
@@ -112,6 +127,7 @@ private:
     storage::SlotStore soundStore_;
     storage::SlotStore configStore_;
     storage::SlotStore settingsStore_;
+    storage::SlotStore cabIrStore_;
     bool* dryFlag_ = nullptr;
 };
 

@@ -22,7 +22,16 @@ namespace limits {
 // measurement varies by a point or two between startups: keep stops that
 // making a configuration once accepted unusable. Kept after the measurement
 // check's step 7 (2026-12-21): on stereo a chain at 92% played cleanly.
-constexpr uint16_t kWarnPerMille = 700;
+//
+// The amp build keeps room for its cab's impulse response, which runs beside
+// whatever chain is playing (protocol version 23): 128 us of a 1000 us block
+// for the longest, measured 2026-12-22 (roadmap).
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+constexpr uint16_t kCabPerMille = 130;
+#else
+constexpr uint16_t kCabPerMille = 0;
+#endif
+constexpr uint16_t kWarnPerMille = 700 - kCabPerMille;
 #if defined(PERSPECTIVE_CPU_LIMIT_TEST)
 // The measurement check's test build (make CPU_LIMIT_TEST=1, step 7): chains
 // up to 96% are built, to find where the block runs out. Never released:
@@ -30,8 +39,8 @@ constexpr uint16_t kWarnPerMille = 700;
 constexpr uint16_t kRefusePerMille = 960;
 constexpr uint16_t kKeepPerMille = 960;
 #else
-constexpr uint16_t kRefusePerMille = 850;
-constexpr uint16_t kKeepPerMille = 920;
+constexpr uint16_t kRefusePerMille = 850 - kCabPerMille;
+constexpr uint16_t kKeepPerMille = 920 - kCabPerMille;
 #endif
 // A cost not measured
 constexpr uint16_t kUnknown = 0xFFFF;

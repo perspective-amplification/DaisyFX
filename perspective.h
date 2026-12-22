@@ -11,15 +11,14 @@
 #include "ui/ui.h"
 #include "effects/tunereffect.h"
 #if defined(PERSPECTIVE_PLATFORM_AMP)
+#include "effects/cab.h"
 #include "effects/cabsimeffect.h"
-#if defined(PERSPECTIVE_CAB_IR_TEST)
-#include "pedal/cabirtest.h"
-#endif
 #endif
 #include "ui/knobpickup.h"
 #include "core/describe/description.h"
 #include "core/storage/qspiflash.h"
 #include "pedal/pedalstore.h"
+#include "pedal/cabirs.h"
 #include "pedal/pedalsettings.h"
 #include "pedal/effectbuilder.h"
 #include "pedal/soundlist.h"
@@ -119,6 +118,9 @@ protected:
     void UpdateStatusDisplay();
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     void ApplyCabSettings();
+    // Changes what the cab plays through when the Cab setting or its slot
+    // has changed: fades out, switches, fades in, over a few calls
+    void ServiceCab();
 #endif
 
     // Parameter select/edit (Encoder 2 = select + click to toggle edit, Encoder 1 = set value while editing)
@@ -158,6 +160,7 @@ protected:
     void SetBypass(bool bypassed) override;
     bool ExpressionPedalIn() const override;
     describe::TunerReading ReadTuner() const override;
+    uint8_t CabPlaying() const override;
     void SetFunction(describe::Function function, bool on) override;
     void ApplySettings() override;
     void OnAppEdit(EffectParameter* param, bool inner) override;
@@ -176,6 +179,7 @@ protected:
     // audio dry through switchingEffect_ when asked to.
     storage::QspiFlash flash_{hardware.qspi, hardware.qspi_config};
     PedalStore store_{flash_};
+    CabIrs cabIrs_{store_};
     // The settings, their menu and when they are written
     PedalSettings settings_{hardware, store_};
     volatile float audioPeak_ = 0.0f;  // Loudest sample since the foreground last read it
@@ -185,7 +189,7 @@ protected:
     // The sound list, which sound plays, the sound menu
     SoundList soundList_{hardware, store_, builder_.Effects()};
     // The control app's messages and notifications
-    AppLink appLink_{hardware, *this, store_, builder_, soundList_, settings_};
+    AppLink appLink_{hardware, *this, store_, builder_, soundList_, settings_, cabIrs_};
 
     // Metronome mode (0 = Bass, 1 = Snare, 2 = High, 3 = Click)
     int metronomeMode_ = 0;
@@ -199,12 +203,15 @@ protected:
     TunerEffect* tunerEffect_ = nullptr;
 #if defined(PERSPECTIVE_PLATFORM_AMP)
     // Channel 1 carries the mono FX chain; channel 2 carries that same signal
-    // through the cab sim, so one output can feed a real amp and the other a
+    // through the cab, so one output can feed a real amp and the other a
     // desk or interface. Not part of effects_ — it is always in circuit.
-    CabSimEffect* cabSimEffect_ = nullptr;
-#if defined(PERSPECTIVE_CAB_IR_TEST)
-    CabIrTest cabIrTest_;  // A test build only
-#endif
+    CabSimEffect* cabSimEffect_ = nullptr;  // Its filters
+    Cab cab_;                               // They or an impulse response
+    // What cab_ was last switched to: 0 the filters, else a slot from 1, and
+    // that slot's version
+    bool cabStarted_ = false;
+    uint8_t cabSource_ = 0;
+    uint16_t cabVersion_ = 0;
 #endif
     bool tunerSw1ReleasedOnce_ = false;  // true once sw1 has been released after hold-to-enter
     uint32_t lastTunerDisplayTime_ = 0;  // timestamp of last tuner display update

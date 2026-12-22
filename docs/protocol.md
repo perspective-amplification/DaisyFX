@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **22**.
+Protocol version: **23**.
 
 The protocol is independent of the transport. It is used over USB CDC serial on the Daisy Seed's built-in USB socket (micro-USB, or USB-C on the Daisy Seed 3). A browser reaches it with Web Serial, or with WebUSB where Web Serial offers no USB serial port (Chrome on Android, found 2026-12-19): the app claims the CDC data interface and uses its two bulk endpoints, as found in the device's descriptors. Baud rate and other line settings, and the control lines, are ignored, so an app need not set them.
 
@@ -37,7 +37,7 @@ The pedal sends nothing until it receives a valid frame. The app opens the port 
 
 The port appears early in the pedal's startup, before its effects and presets are loaded. Requests sent then are held (up to 1 KiB) and answered when startup finishes. Startup time has not been measured; an app should allow 2 seconds for the first `INFO`, sending `HELLO` again if none comes.
 
-The pedal handles requests one at a time, in the order they arrive, replying to each before handling the next. An app should wait for each reply before sending the next request (notifications may arrive in between). Most replies come within a few milliseconds. `SAVE_SOUND` and the last page of `PUT_SOUNDS` and `PUT_CONFIGURATION` write flash first: one sector took about 170 ms on stereo hardware, and a full list writes seven, which has not been measured, so allow 5 seconds for those. Otherwise a timeout of 1 second is suggested; on a timeout the app should send `HELLO` and start again.
+The pedal handles requests one at a time, in the order they arrive, replying to each before handling the next. An app should wait for each reply before sending the next request (notifications may arrive in between). Most replies come within a few milliseconds. `SAVE_SOUND`, `RESTORE_DEFAULTS`, `DELETE_CAB_IR` and the last page of `PUT_SOUNDS`, `PUT_CONFIGURATION` and `PUT_CAB_IR` write flash first: one sector took about 170 ms on stereo hardware, and a full list writes seven, which has not been measured, so allow 5 seconds for those. Otherwise a timeout of 1 second is suggested; on a timeout the app should send `HELLO` and start again.
 
 The pedal treats the app as gone if the USB device is no longer configured, or if it cannot transmit for 250 ms (for example, because the port was closed and nothing is reading). It then discards anything queued, sets the log level back to 2 (info) and returns to buffering log messages until the next valid frame. The app should send `HELLO` each time it opens the port.
 
@@ -66,6 +66,7 @@ Types `0x23`, `0x30`-`0x32` and `0xA0` are reserved ([retired messages](#retired
 | `0x18` | `GET_COSTS` | app → pedal | `COSTS` or `ERROR` |
 | `0x19` | `GET_SETTINGS` | app → pedal | `SETTINGS` or `ERROR` |
 | `0x1A` | `DESCRIBE_TYPE` | app → pedal | `TYPE_DESCRIPTION` or `ERROR` |
+| `0x1B` | `GET_CAB_IRS` | app → pedal | `CAB_IRS` or `ERROR` |
 | `0x20` | `SET_PARAMETER` | app → pedal | `VALUES_CHANGED` or `ERROR` |
 | `0x21` | `SELECT_EFFECT` | app → pedal | `STATE` or `ERROR` |
 | `0x22` | `SET_BYPASS` | app → pedal | `STATE` or `ERROR` |
@@ -77,6 +78,8 @@ Types `0x23`, `0x30`-`0x32` and `0xA0` are reserved ([retired messages](#retired
 | `0x34` | `SAVE_SOUND` | app → pedal | `ACK` or `ERROR` |
 | `0x35` | `PUT_CONFIGURATION` | app → pedal | `ACK`, then restart; or `ERROR` |
 | `0x36` | `RESTORE_DEFAULTS` | app → pedal | `ACK`, then restart; or `ERROR` |
+| `0x37` | `PUT_CAB_IR` | app → pedal | `ACK` or `ERROR` |
+| `0x38` | `DELETE_CAB_IR` | app → pedal | `ACK` or `ERROR` |
 | `0x80` | `ACK` | pedal → app | |
 | `0x81` | `INFO` | pedal → app | |
 | `0x82` | `PONG` | pedal → app | |
@@ -94,6 +97,7 @@ Types `0x23`, `0x30`-`0x32` and `0xA0` are reserved ([retired messages](#retired
 | `0x9A` | `SETTINGS` | pedal → app | |
 | `0x9B` | `TYPE_DESCRIPTION` | pedal → app | |
 | `0x9C` | `TUNER` | pedal → app | |
+| `0x9D` | `CAB_IRS` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
 ### `HELLO` (0x01)
@@ -683,7 +687,7 @@ Heap and CPU can only be measured by building. At startup, if the stored configu
 
 ### `RESTORE_DEFAULTS` (0x36)
 
-Payload: empty. Deletes the stored sound list and the stored configuration, so the pedal runs the configuration built into its firmware, with that configuration's sounds (protocol version 22). The settings are kept, a change waiting to be written included. An app asks the user to confirm first: everything saved in the pedal's sounds and chains goes, and the app can get it back only from a file.
+Payload: empty. Deletes the stored sound list and the stored configuration, so the pedal runs the configuration built into its firmware, with that configuration's sounds (protocol version 22). The settings are kept, a change waiting to be written included, and so are the [cab impulse responses](#cab-impulse-responses). An app asks the user to confirm first: everything saved in the pedal's sounds and chains goes, and the app can get it back only from a file.
 
 Refused with `BAD_STATE` in the tuner, in settings, with the sound menu open, or while a restart is pending. A failed write gets `STORAGE_FAILED`: the pedal stays on its configuration and sounds, and does not restart. Otherwise the pedal replies `ACK` (allow 5 seconds), passes audio through dry, and about half a second later restarts, as after `PUT_CONFIGURATION`. `CONFIGURATION`'s source is then 0, built in, and there is no configuration stored before it to fall back to. With nothing stored it does the same.
 
@@ -700,8 +704,8 @@ Messages `0x17`, `0x18`, `0x98` and `0x99` (protocol version 8) say what a confi
 | Field | Type | Notes |
 | --- | --- | --- |
 | block | u16 | Microseconds in an audio block (48 samples; 1000 at 48 kHz) |
-| warn | u16 | Per mille: a chain at or over this is logged as a warning at startup (700) |
-| refuse | u16 | Per mille: a chain at or over this is left out at startup (850) |
+| warn | u16 | Per mille: a chain at or over this is logged as a warning at startup (700; 570 on the amp build, protocol version 23) |
+| refuse | u16 | Per mille: a chain at or over this is left out at startup (850; 720 on the amp build) |
 | heap free | u32 | Bytes of heap free now, with the configuration built |
 | heap reserve | u32 | Bytes: no more effects are built once less than this is free (32768) |
 | max chains | u8 | In a configuration (48) |
@@ -710,7 +714,7 @@ Messages `0x17`, `0x18`, `0x98` and `0x99` (protocol version 8) say what a confi
 | max nodes | u8 | In a chain record (32) |
 | max mappings | u8 | In a chain record (64) |
 | max configuration bytes | u16 | The longest configuration record the pedal stores |
-| keep | u16 | Per mille: on a startup other than the first after an upload, a chain at or over this is left out (920; protocol version 18) |
+| keep | u16 | Per mille: on a startup other than the first after an upload, a chain at or over this is left out (920; 790 on the amp build; protocol version 18) |
 
 The warn, refuse and keep levels apply to each built chain's own measurement at startup, as `COSTS` table 1 reports it, and take the larger of its two figures: a chain is warned of when `max(default, max)` is at or over warn. It is left out when that is at or over refuse on the first startup after `PUT_CONFIGURATION` stored the configuration, and when it is at or over keep on any other startup (protocol version 18; before, refuse applied at every startup). A chain's measurement varies by a point or two between startups, so a configuration once accepted is kept unless a chain has grown well past refuse; a chain between refuse and keep on a later startup is kept, with a warning in the log. The built-in configuration is never uploaded, so keep applies to it. In practice that is usually the cost at maximum. Adding up the figures of a chain's effect types (`COSTS` table 0) gives only the app's estimate. A single effect is measured in the same way as a chain.
 
@@ -755,6 +759,56 @@ An entry of table 1, one for each chain the pedal built, in effect index order (
 
 To estimate a chain being edited, the app can add up the entries of the effect types it uses, taking the mono figures for effects inside a split block (some effects cost nearly as much in mono as in stereo, such as the reverb, so half the stereo figure would be wrong): chains add little of their own, but the figure is an estimate, and the pedal measures the chain when it builds it. Heap and external RAM are needed for every chain at once, as all are built at startup; CPU only for each chain alone.
 
+## Cab impulse responses
+
+The amp build's cab simulator, on the right output, plays through its filters or through a recorded cabinet impulse response (IR). The pedal keeps up to 8 IRs, in numbered slots, and the Cab setting (ID 11, [settings](#get_settings-0x19-and-settings-0x9a)) chooses one for the whole pedal, whatever sound is playing (protocol version 23). With an IR, Cab level still applies; Cab rolloff and Cab presence are the filters' and do nothing. While the chosen slot is empty the filters play, and the setting stays as it is.
+
+The stereo build has no cab simulator and no Cab setting, but keeps IRs and answers these messages, so switching builds loses none. An IR is stored on the pedal and cannot be read back.
+
+### `GET_CAB_IRS` (0x1B) and `CAB_IRS` (0x9D)
+
+`GET_CAB_IRS`: empty. `CAB_IRS`:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| slots | u8 | 8 |
+| max samples | u16 | The longest IR a slot holds (2048) |
+| playing | u8 | What the cab plays now: 0 the filters, else the slot, from 1. 0 on the stereo build |
+| records | | One for each slot, in order: samples u16 (0 for an empty slot), then name, string with u8 length |
+
+It always fits one message. The slots change only by the messages below, and what is playing also with the Cab setting.
+
+### `PUT_CAB_IR` (0x37)
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| slot | u8 | From 0; the same on every page |
+| start | u16 | Byte offset of this page in the record |
+| total | u16 | Bytes in the whole record |
+| bytes | | At least 1, filling the rest of the payload |
+
+Stores an IR in a slot, replacing what is there. Pages go in order, as for `PUT_SOUNDS`: the pedal replies `ACK` to each, and a page that does not continue the record in progress, for its slot, gets `BAD_PAYLOAD` and discards it. The record:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| format | u8 | 1 |
+| name | string with u8 length | Up to 23 bytes, no control characters |
+| gain | f32 | Multiplies the samples: above 0, up to 16 |
+| sample count | u16 | 1 to max samples |
+| samples | i24 × count | Signed, little-endian, one channel at 48 kHz: the value divided by 2^23 |
+
+The pedal does nothing to the samples but apply the gain: converting the sample rate, trimming the silence before the sound, fading the end and evening out the level are the app's. It adds no delay of its own.
+
+When the last page arrives the pedal checks the record and refuses one that is not as above, or whose samples are all 0, with `BAD_PAYLOAD`. It refuses with `BAD_STATE` in the tuner, in settings, with the sound menu open, or while a restart is pending. Otherwise it writes the slot to flash, with the effects passing audio through dry, and replies `ACK` once it is stored (allow 5 seconds). A failed write gets `STORAGE_FAILED` and the slot keeps what it had, as it does if the power is cut. If the slot is the one playing, the cab changes to the new IR.
+
+### `DELETE_CAB_IR` (0x38)
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| slot | u8 | From 0 |
+
+Empties a slot. An empty one is not an error. The refusals are `PUT_CAB_IR`'s. If the slot was playing, the cab goes to the filters.
+
 ## Retired messages
 
 Types `0x23` (`LOAD_PRESET`), `0x30`-`0x32` (`GET_PRESET`, `PUT_PRESET`, `DELETE_PRESET`) and `0xA0` (`PRESET`) read and wrote the 16 preset slots of firmware before sounds (protocol version 4). From version 6 the pedal replied `NOT_SUPPORTED` to them; from version 17 they are retired, the pedal answers them with `UNKNOWN_TYPE` as any type it does not handle, and the numbers stay reserved: no later version reuses them.
@@ -788,6 +842,7 @@ Read on from `start + count` until `total`. A `start` past the end gets `BAD_PAY
 | 7 | Start On | First, Last: the sound the pedal starts on |
 | 9 | Expression pedal heel | 0-1, the fraction of the input's range read at the heel |
 | 10 | Expression pedal toe | 0-1, read at the toe |
+| 11 | Cab (amp only) | Filter, IR 1 to IR 8: what the cab simulator plays through (protocol version 23; [cab impulse responses](#cab-impulse-responses)) |
 
 ID 8, the sound to start on, is internal and not listed. A later version may add settings; an app shows what the records describe.
 
@@ -858,6 +913,7 @@ The protocol version increases when a change would break an existing app or firm
 | 20 | Split blocks: chain node kind 3 and routing 3, which run different effects on the left and right channels in mono, with their settings (mix to mono, a level for each side) and an empty series block as a dry side. `COSTS` table 0 entries end with the mono figures |
 | 21 | `SET_FUNCTION`: the app turns the tuner, the metronome and expression pedal volume on and off. `TUNER`: what the tuner reads. `STATE` ends with what those functions can do now |
 | 22 | `RESTORE_DEFAULTS`: back to the configuration built into the firmware, and its sounds. The pedal stores a sound list only once a sound is saved or the list changed, not at its first startup, so until then the built-in sounds follow the firmware |
+| 23 | Cab impulse responses: `GET_CAB_IRS`, `CAB_IRS`, `PUT_CAB_IR` and `DELETE_CAB_IR`, and the Cab setting (ID 11) on the amp build, whose `LIMITS` levels come down to leave room for one |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
 

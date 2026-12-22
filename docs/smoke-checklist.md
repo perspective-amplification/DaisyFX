@@ -58,6 +58,7 @@ The right side is a separate path: the right input goes through the cab simulato
 | A2 | Guitar in the right input only; listen to the right output, then the left | The guitar on the right, duller for the cab simulator; nothing on the left |
 | A3 | As A2, listening to the right output: change sound, bypass with `Bypass Type` at Pass, and open the tuner | The right output carries on unchanged through all three |
 | A4 | As A2: in the settings, turn K3 (`K3 Cab Roll`), K4 (`K4 Cab Pres`) and K5 (`K5 Cab Vol`), then leave the settings (**changes the pedal**) | The right output's brightness, presence and level change as each knob turns, once it has reached the setting's value. Set them back |
+| A4a | As A2, with an impulse response stored in slot 1 (protocol version 23): in the settings, turn `Cab` from `Filter` to `IR 1`, then `IR 2` (empty), then back (**changes the pedal**) | `IR 1` changes the sound and `IR 2` is as `Filter`, with no click. With `IR 1`, K5 still changes the level; K3 and K4 do nothing |
 | A5 | Patch the left output to the right input, guitar in the left input, right output to the amplifier | The current sound, through the cab simulator. The tuner now silences the right output too, as nothing reaches the right input |
 
 What A3 does with `Bypass Type` at True depends on how the relay is wired, which the firmware does not establish: try it, and write down what is heard.

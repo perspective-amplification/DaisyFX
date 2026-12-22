@@ -308,8 +308,22 @@ Asked by the owner 2026-12-15; planned and agreed 2026-12-22 (below). The amp bu
 
 The plan:
 
-1. [ ] **Measure the cost** on the pedal before building the rest, with a test firmware ([measurement check](docs/measurement-check.md) step 9): made-up IRs of 1024 and 2048 samples. The aim is 10% of a block or less; if 2048 costs too much, 1024. Written 2026-12-22 and checked on a PC (the convolver matches direct convolution, with no added delay); not yet run on a pedal. An IR of 2048 samples needs 43 KB read on every block, more than the processor's cache holds, so which memory it is in matters as much as the arithmetic: the test compares three.
-2. [ ] **Protocol version 23 and the firmware**: the document first (listing, uploading and deleting IRs), then storage (8 slots of up to 2048 samples, two copies each, 128 KB at `0x780000`), a Cab setting for the whole pedal (Filters, or IR 1 to 8) and switching without a click. With an IR, the cab level still applies; the filters do not run. The filters stay the default. The amp build's chain limits come down by what step 1 measures. The stereo build keeps stored IRs and does not use them.
+1. [x] **Measure the cost** on the pedal before building the rest, with a test firmware ([measurement check](docs/measurement-check.md) step 9): made-up IRs of 1024 and 2048 samples. The aim is 10% of a block or less; if 2048 costs too much, 1024. Written 2026-12-22 and checked on a PC (the convolver matches direct convolution, with no added delay). An IR of 2048 samples needs 43 KB read on every block, more than the processor's cache holds, so which memory it is in matters as much as the arithmetic: the test compares three.
+   Run by the owner on the amp build 2026-12-22, measured at startup, mean (longest) of a 1000 µs block:
+
+   | Memory | 1024 samples | 2048 samples |
+   | --- | --- | --- |
+   | DTCM | 79.7 (80.3) µs | 128.4 (128.9) µs |
+   | RAM_D2 | 94.1 (95.9) µs | 179.1 (182.8) µs |
+   | External RAM | 192.8 (231.9) µs | 589.4 (636.5) µs |
+
+   So the IR in use belongs in DTCM, which holds the 43 KB. There 1024 samples meet the aim and 2048 miss it at 12.9%. The heaviest chain in that pedal's configuration costs 499 µs (Mysterious). The owner chose 2048 samples the same day: 5% of a block more than 1024, for twice the length. The test build is gone, replaced by step 2's firmware; the figures in play and how it sounds are checked with that (measurement check step 9).
+2. [ ] **Protocol version 23 and the firmware**. Written 2026-12-22, both builds compiled and host tests passing; **not yet tried on a pedal**.
+   - Messages to list, upload and delete IRs ([protocol](docs/protocol.md#cab-impulse-responses)), 24-bit samples with a gain and a name. The test page can list, delete, and send a made-up one.
+   - Storage: 8 slots of up to 2048 samples, two copies each, 128 KB at `0x780000`. Restoring the defaults leaves them. The stereo build keeps them and does not use them.
+   - A Cab setting for the whole pedal: the filters, the default, or IR 1 to 8. With an IR the cab level still applies; the filters do not run. Switching fades out and in ([design](docs/design/audio-and-effects.md#the-amp-builds-cab)).
+   - The amp build's chain levels are 13% lower: warned at 57%, left out at 72% on the first startup after an upload and 79% on any other. The heaviest built-in chain, Mysterious, measured 499 us of a 1000 us block, so it is under all three.
+   - [ ] On a pedal: measurement check step 9 and smoke check A4a.
 3. [ ] **DaisyControl**: reading a `.wav`, converting its sample rate, one channel of a stereo file, trimming the start, fading a long one, evening out the level, and uploading after a confirmation. No IRs come with the app, as most are licensed; the pedal does not send them back.
 4. [ ] **Listening** by the owner against the filters, on headphones, an interface or a full-range speaker, then release both together.
 

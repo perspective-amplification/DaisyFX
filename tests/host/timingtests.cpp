@@ -98,6 +98,13 @@ void TestLevels() {
     CHECK(limits::CheckChainCpu(950, true) == limits::CpuCheck::Warn);
     CHECK(limits::CheckChainCpu(960, true) == limits::CpuCheck::LeftOut);
     CHECK(limits::CheckChainCpu(960, false) == limits::CpuCheck::LeftOut);
+#elif defined(PERSPECTIVE_PLATFORM_AMP)
+    // Room kept for the cab's impulse response (protocol version 23)
+    CHECK(limits::kWarnPerMille == 570);
+    CHECK(limits::kRefusePerMille == 720);
+    CHECK(limits::kKeepPerMille == 790);
+    CHECK(limits::CheckChainCpu(720, true) == limits::CpuCheck::LeftOut);
+    CHECK(limits::CheckChainCpu(720, false) == limits::CpuCheck::KeptOverRefuse);
 #else
     CHECK(limits::kWarnPerMille == 700);
     CHECK(limits::kRefusePerMille == 850);

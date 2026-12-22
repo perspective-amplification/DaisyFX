@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 22;
+constexpr uint16_t kProtocolVersion = 23;
 
 // The oldest app protocol version this firmware works with, sent at the end of
 // INFO: this firmware's own version, as there is no backwards compatibility
@@ -49,6 +49,7 @@ enum class MessageType : uint8_t {
     GetCosts        = 0x18,
     GetSettings     = 0x19,
     DescribeType    = 0x1A,
+    GetCabIrs       = 0x1B,
     SetParameter    = 0x20,
     SelectEffect    = 0x21,
     SetBypass       = 0x22,
@@ -60,6 +61,8 @@ enum class MessageType : uint8_t {
     SaveSound       = 0x34,
     PutConfiguration = 0x35,
     RestoreDefaults  = 0x36,
+    PutCabIr         = 0x37,
+    DeleteCabIr      = 0x38,
 
     // Pedal to app
     Ack               = 0x80,
@@ -79,6 +82,7 @@ enum class MessageType : uint8_t {
     Settings          = 0x9A,
     TypeDescription   = 0x9B,
     Tuner             = 0x9C,
+    CabIrs            = 0x9D,
     Error = 0xFF,
 };
 

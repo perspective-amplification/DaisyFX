@@ -48,6 +48,8 @@ public:
     float CabRolloff() const;
     float CabPresence() const;
     float CabLevel() const;
+    // What the cab plays through: 0 the filters, else an IR slot, from 1
+    uint8_t CabSource() const;
 #endif
     // Start on the last sound used, rather than the first
     bool StartOnLast() const;
@@ -136,6 +138,7 @@ private:
     EffectParameter* cabRolloff_ = nullptr;
     EffectParameter* cabPresence_ = nullptr;
     EffectParameter* cabLevel_ = nullptr;
+    EffectParameter* cabSource_ = nullptr;
 #endif
     EffectParameter* startOn_ = nullptr;
     EffectParameter* lastSound_ = nullptr;

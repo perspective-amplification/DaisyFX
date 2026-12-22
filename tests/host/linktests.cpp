@@ -277,7 +277,7 @@ void TestHelloInfoThenHeldLogs() {
     CHECK(p.size() >= 36 && p[35] == 32);
     // DaisyFX v1.0.0: the oldest app version, last; from version 19 the
     // firmware's own (no backwards compatibility)
-    CHECK(kProtocolVersion == 22 && kOldestAppVersion == 22);
+    CHECK(kProtocolVersion == 23 && kOldestAppVersion == 23);
     CHECK(p.size() == 38 && (p[36] | (p[37] << 8)) == kOldestAppVersion);
     // Decoded by length, as an app before the field reads it: each field is
     // found from the strings and the role count, and every earlier field is
@@ -586,7 +586,11 @@ void TestBackPressureSplitsAcrossStages() {
 void TestErrorCodes() {
     CHECK(static_cast<uint8_t>(ErrorCode::StorageFailed) == 7);
     CHECK(static_cast<uint8_t>(ErrorCode::Changed) == 8);  // Protocol version 15, PUT_CONFIGURATION from 16
-    CHECK(kProtocolVersion == 22);  // Protocol version 22: RESTORE_DEFAULTS
+    CHECK(kProtocolVersion == 23);  // Protocol version 23: the cab impulse responses
+    CHECK(static_cast<uint8_t>(MessageType::GetCabIrs) == 0x1B);
+    CHECK(static_cast<uint8_t>(MessageType::PutCabIr) == 0x37);
+    CHECK(static_cast<uint8_t>(MessageType::DeleteCabIr) == 0x38);
+    CHECK(static_cast<uint8_t>(MessageType::CabIrs) == 0x9D);
     CHECK(static_cast<uint8_t>(MessageType::RestoreDefaults) == 0x36);
 }
 

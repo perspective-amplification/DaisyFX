@@ -88,6 +88,12 @@ void CabSimEffect::Update() {
     level_lin_ = std::powf(10.0f, parameters_[kParamLevel]->GetValue() / 20.0f);
 }
 
+void CabSimEffect::Reset() {
+    for (Channel& c : channels_) {
+        for (Biquad* b : {&c.lowCut, &c.resonance, &c.presence, &c.rolloffA, &c.rolloffB}) b->Reset();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Process (mono)
 // ---------------------------------------------------------------------------

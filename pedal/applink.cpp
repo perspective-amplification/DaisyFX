@@ -9,6 +9,7 @@
 #include "../hardware.h"
 #include "../sounds.h"
 #include "../core/chain/chain.h"
+#include "../core/config/cabir.h"
 #include "../core/config/uploadmarker.h"
 #include "../core/link/log.h"
 #include "../core/link/pages.h"
@@ -17,6 +18,7 @@
 #include "../effects/innerparameters.h"
 #include "../effects/primitivefactory.h"
 #include "../parameters/enumparameter.h"
+#include "cabirs.h"
 #include "effectbuilder.h"
 #include "pedalsettings.h"
 #include "pedalstore.h"
@@ -45,12 +47,17 @@ uint8_t DSY_SDRAM_BSS g_soundReadBuffer[config::kMaxSoundListBytes + 256];
 uint8_t DSY_SDRAM_BSS g_soundUploadBuffer[config::kMaxSoundListBytes + 256];
 link::PagedUpload g_soundUpload(g_soundUploadBuffer, config::kMaxSoundListBytes);
 
+// The cab impulse response PUT_CAB_IR is sending, and the slot it is for
+uint8_t DSY_SDRAM_BSS g_cabIrUploadBuffer[config::kCabIrMaxBytes];
+link::PagedUpload g_cabIrUpload(g_cabIrUploadBuffer, config::kCabIrMaxBytes);
+uint8_t g_cabIrUploadSlot = 0;
+
 } // namespace
 
 AppLink::AppLink(Hardware& hardware, PedalControl& pedal, PedalStore& store, EffectBuilder& builder,
-                 SoundList& sounds, PedalSettings& settings)
+                 SoundList& sounds, PedalSettings& settings, CabIrs& cabIrs)
     : hardware_(hardware), pedal_(pedal), store_(store), builder_(builder), soundList_(sounds),
-      settings_(settings), effects_(builder.Effects()) {}
+      settings_(settings), cabIrs_(cabIrs), effects_(builder.Effects()) {}
 
 describe::State AppLink::ReadState() const {
     describe::State s;
@@ -264,6 +271,15 @@ bool AppLink::HandleMessage(link::Link& link, link::MessageType type, uint8_t se
             return true;
         case MessageType::RestoreDefaults:
             HandleRestoreDefaults(link, seq, len);
+            return true;
+        case MessageType::GetCabIrs:
+            HandleGetCabIrs(link, seq, len);
+            return true;
+        case MessageType::PutCabIr:
+            HandlePutCabIr(link, seq, payload, len);
+            return true;
+        case MessageType::DeleteCabIr:
+            HandleDeleteCabIr(link, seq, payload, len);
             return true;
         case MessageType::SelectSound: {
             if (len != 1 || payload[0] >= soundList_.Count()) break;
@@ -567,6 +583,82 @@ void AppLink::HandleRestoreDefaults(link::Link& link, uint8_t seq, size_t len) {
     logging::Info("Defaults restored: the stored sounds and configuration are deleted; restarting");
     restartPending_ = true;
     restartRequestedMs_ = System::GetNow();
+    link.Send(link::MessageType::Ack, seq, nullptr, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Cab impulse responses (protocol version 23)
+
+void AppLink::HandleGetCabIrs(link::Link& link, uint8_t seq, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::GetCabIrs);
+    static uint8_t reply[link::kMaxPayload];
+    static_assert(4 + CabIrs::kSlots * (3 + config::kCabIrNameLen - 1) <= sizeof(reply), "one message holds them");
+    if (len != 0) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    size_t n = config::WriteCabIrs(cabIrs_.Slots(), static_cast<uint8_t>(CabIrs::kSlots), pedal_.CabPlaying(), reply,
+                                   sizeof(reply));
+    link.Send(link::MessageType::CabIrs, seq, reply, n);
+}
+
+void AppLink::HandlePutCabIr(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::PutCabIr);
+    // slot, start, total, bytes. A page for another slot than the record in
+    // progress does not continue it
+    link::PagedUpload::Result result = link::PagedUpload::Result::Bad;
+    if (len > 5 && payload[0] < CabIrs::kSlots) {
+        const uint16_t start = ReadU16(payload + 1);
+        if (start == 0) g_cabIrUploadSlot = payload[0];
+        if (payload[0] == g_cabIrUploadSlot) {
+            result = g_cabIrUpload.Accept(start, ReadU16(payload + 3), payload + 5, len - 5);
+        }
+    }
+    if (result == link::PagedUpload::Result::Bad) {
+        g_cabIrUpload.Reset();
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (result == link::PagedUpload::Result::More) {
+        link.Send(link::MessageType::Ack, seq, nullptr, 0);
+        return;
+    }
+
+    // The last page. The buffer keeps the record until the next upload
+    const size_t size = g_cabIrUpload.Size();
+    g_cabIrUpload.Reset();
+    config::CabIr ir;
+    if (!config::DecodeCabIr(g_cabIrUploadBuffer, size, ir)) {
+        logging::Warn("Cab IR %u: upload refused, the record is not a usable IR",
+                      static_cast<unsigned>(g_cabIrUploadSlot + 1));
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (!pedal_.Playing() || soundList_.MenuOpen() || restartPending_) {
+        link.SendError(link::ErrorCode::BadState, type, seq);
+        return;
+    }
+    if (!cabIrs_.Put(g_cabIrUploadSlot, g_cabIrUploadBuffer, size, true)) {
+        link.SendError(link::ErrorCode::StorageFailed, type, seq);
+        return;
+    }
+    link.Send(link::MessageType::Ack, seq, nullptr, 0);
+}
+
+void AppLink::HandleDeleteCabIr(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::DeleteCabIr);
+    if (len != 1 || payload[0] >= CabIrs::kSlots) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (!pedal_.Playing() || soundList_.MenuOpen() || restartPending_) {
+        link.SendError(link::ErrorCode::BadState, type, seq);
+        return;
+    }
+    if (!cabIrs_.Delete(payload[0], true)) {
+        link.SendError(link::ErrorCode::StorageFailed, type, seq);
+        return;
+    }
     link.Send(link::MessageType::Ack, seq, nullptr, 0);
 }
 

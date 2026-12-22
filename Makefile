@@ -3,7 +3,7 @@ TARGET = Perspective
 APP_TYPE = BOOT_SRAM
 
 # Sources
-CPP_SOURCES = application.cpp hardware.cpp ui/knob.cpp ui/switch.cpp ui/encoder.cpp ui/uieventhandler.cpp ui/ui.cpp perspective.cpp sounds.cpp configlimits.cpp globalsettings.cpp pedal/pedalstore.cpp pedal/pedalsettings.cpp pedal/effectbuilder.cpp pedal/soundlist.cpp pedal/applink.cpp pedal/uploadmarkerram.cpp
+CPP_SOURCES = application.cpp hardware.cpp ui/knob.cpp ui/switch.cpp ui/encoder.cpp ui/uieventhandler.cpp ui/ui.cpp perspective.cpp sounds.cpp configlimits.cpp globalsettings.cpp pedal/pedalstore.cpp pedal/pedalsettings.cpp pedal/effectbuilder.cpp pedal/soundlist.cpp pedal/applink.cpp pedal/cabirs.cpp pedal/uploadmarkerram.cpp
 CPP_SOURCES += effects/effect.cpp effects/tempoeffect.cpp effects/compoundeffect.cpp
 CPP_SOURCES += parameters/effectparameter.cpp parameters/valueparameter.cpp parameters/enumparameter.cpp parameters/timeparameter.cpp parameters/integerparameter.cpp
 CPP_SOURCES += effects/choruseffect.cpp effects/delayeffect.cpp effects/moddelayeffect.cpp effects/flangereffect.cpp effects/reverbeffect.cpp effects/waheffect.cpp
@@ -13,7 +13,7 @@ CPP_SOURCES += version.cpp
 CPP_SOURCES += core/link/cobs.cpp core/link/crc16.cpp core/link/link.cpp core/link/log.cpp core/link/usbport.cpp
 CPP_SOURCES += core/describe/description.cpp
 CPP_SOURCES += core/storage/crc32.cpp core/storage/slotstore.cpp core/storage/qspiflash.cpp
-CPP_SOURCES += core/chain/chain.cpp core/config/config.cpp effects/blockeffect.cpp effects/chaineffect.cpp effects/primitivefactory.cpp
+CPP_SOURCES += core/chain/chain.cpp core/config/config.cpp core/config/cabir.cpp effects/blockeffect.cpp effects/chaineffect.cpp effects/primitivefactory.cpp
 CPP_SOURCES += dependencies/DaisySeedGFX2/TFT_SPI.cpp dependencies/DaisySeedGFX2/GFX.cpp dependencies/DaisySeedGFX2/cDisplay.cpp
 
 OPT = -O3
@@ -32,8 +32,8 @@ $(error PLATFORM must be 'stereo' or 'amp', got '$(PLATFORM)')
 endif
 
 # Each platform gets its own build directory, so switching PLATFORM cannot
-# leave objects from the other one behind (and the test builds their own,
-# build-<platform>-cputest and build-amp-cabirtest).
+# leave objects from the other one behind (and the test build its own,
+# build-<platform>-cputest).
 #
 # BUILD_DIR has to arrive as a command-line assignment: the core makefile sets
 # it with '=' (which would clobber anything we set before the include) and uses
@@ -46,7 +46,7 @@ PERSPECTIVE_GOALS := $(or $(MAKECMDGOALS),all)
 
 .PHONY: $(PERSPECTIVE_GOALS)
 $(PERSPECTIVE_GOALS):
-	@$(MAKE) --no-print-directory PLATFORM=$(PLATFORM) BUILD_DIR=build-$(PLATFORM)$(if $(filter 1,$(CPU_LIMIT_TEST)),-cputest)$(if $(filter 1,$(CAB_IR_TEST)),-cabirtest) $@
+	@$(MAKE) --no-print-directory PLATFORM=$(PLATFORM) BUILD_DIR=build-$(PLATFORM)$(if $(filter 1,$(CPU_LIMIT_TEST)),-cputest) $@
 
 else
 
@@ -62,17 +62,10 @@ C_DEFS += -DPERSPECTIVE_CPU_LIMIT_TEST
 PERSPECTIVE_GIT_DESCRIBE := $(PERSPECTIVE_GIT_DESCRIBE)-cputest
 endif
 
-# CAB_IR_TEST=1, amp only: the measurement check's other test build (step 9),
-# which times convolution with a cab impulse response and plays it. Its
-# version ends in -cabirtest. CMSIS-DSP is compiled only here: just the files
-# a 128-point real FFT needs.
-ifeq ($(CAB_IR_TEST),1)
-ifneq ($(PLATFORM),amp)
-$(error CAB_IR_TEST needs PLATFORM=amp: only the amp build has a cab)
-endif
-C_DEFS += -DPERSPECTIVE_CAB_IR_TEST
-PERSPECTIVE_GIT_DESCRIBE := $(PERSPECTIVE_GIT_DESCRIBE)-cabirtest
-CPP_SOURCES += effects/cabconvolver.cpp pedal/cabirtest.cpp
+# The amp build's cab and its impulse responses, with just the CMSIS-DSP files a
+# 128-point real FFT needs.
+ifeq ($(PLATFORM),amp)
+CPP_SOURCES += effects/cab.cpp effects/cabconvolver.cpp
 CMSIS_SOURCES = TransformFunctions/arm_rfft_fast_f32.c TransformFunctions/arm_rfft_fast_init_f32.c
 CMSIS_SOURCES += TransformFunctions/arm_cfft_f32.c TransformFunctions/arm_cfft_init_f32.c
 CMSIS_SOURCES += TransformFunctions/arm_cfft_radix8_f32.c TransformFunctions/arm_bitreversal2.c

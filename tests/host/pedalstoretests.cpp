@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Oliver Gardiner
 //
-// Host tests for PedalStore: the configuration, the sound list and the
-// settings at their fixed addresses, against a fake 8 MiB NOR flash, and
+// Host tests for PedalStore: the configuration, the sound list, the
+// settings and the cab impulse responses at their fixed addresses, against a fake 8 MiB NOR flash, and
 // the flag that passes audio through dry during a write. Build and run on
 // a PC with MSVC, for example:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\pedalstoretests.cpp pedal\pedalstore.cpp core\storage\crc32.cpp core\storage\slotstore.cpp core\config\config.cpp core\chain\chain.cpp globalsettings.cpp parameters\*.cpp core\link\*.cpp /Fe:pedalstoretests.exe && pedalstoretests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\pedalstoretests.cpp pedal\pedalstore.cpp pedal\cabirs.cpp core\config\cabir.cpp core\storage\crc32.cpp core\storage\slotstore.cpp core\config\config.cpp core\chain\chain.cpp globalsettings.cpp parameters\*.cpp core\link\*.cpp /Fe:pedalstoretests.exe && pedalstoretests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -18,6 +18,8 @@
 #include "parameters/valueparameter.h"
 #include "configlimits.h"
 #include "core/config/uploadmarker.h"
+#include "core/config/cabir.h"
+#include "pedal/cabirs.h"
 #include "pedal/pedalstore.h"
 
 using namespace perspective;
@@ -384,6 +386,130 @@ void TestDryFlag() {
     for (EffectParameter* p : settings) delete p;
 }
 
+// A PUT_CAB_IR record: sample i is first + i, of 2^23
+std::vector<uint8_t> MakeIr(const char* name, size_t samples, int32_t first, float gain = 1.0f) {
+    std::vector<uint8_t> r{config::kCabIrFormat, static_cast<uint8_t>(std::strlen(name))};
+    r.insert(r.end(), name, name + std::strlen(name));
+    uint8_t g[4];
+    std::memcpy(g, &gain, 4);
+    r.insert(r.end(), g, g + 4);
+    r.push_back(static_cast<uint8_t>(samples & 0xFF));
+    r.push_back(static_cast<uint8_t>(samples >> 8));
+    for (size_t i = 0; i < samples; i++) {
+        const uint32_t v = static_cast<uint32_t>(first + static_cast<int32_t>(i));
+        for (int b = 0; b < 3; b++) r.push_back(static_cast<uint8_t>(v >> (8 * b)));
+    }
+    return r;
+}
+
+void TestCabIrRecord() {
+    config::CabIr ir;
+    std::vector<uint8_t> r = MakeIr("4x12", 3, -1, 2.0f);
+    CHECK(config::DecodeCabIr(r.data(), r.size(), ir));
+    CHECK(std::strcmp(ir.name, "4x12") == 0 && ir.gain == 2.0f && ir.samples == 3);
+    CHECK(config::CabIrSample(ir, 0) == -1.0f / 8388608.0f);
+    CHECK(config::CabIrSample(ir, 1) == 0.0f);
+    CHECK(config::CabIrSample(ir, 2) == 1.0f / 8388608.0f);
+    r = MakeIr("", 1, -8388608);
+    CHECK(config::DecodeCabIr(r.data(), r.size(), ir) && config::CabIrSample(ir, 0) == -1.0f);
+
+    // Every cut-off length, and a byte too many
+    r = MakeIr("4x12", 3, 1);
+    for (size_t len = 0; len < r.size(); len++) CHECK(!config::DecodeCabIr(r.data(), len, ir) && ir.samples == 0);
+    r.push_back(0);
+    CHECK(!config::DecodeCabIr(r.data(), r.size(), ir));
+
+    auto refused = [&](std::vector<uint8_t> bad) { return !config::DecodeCabIr(bad.data(), bad.size(), ir); };
+    CHECK(refused(MakeIr("a", 0, 1)));
+    CHECK(refused(MakeIr("a", config::kCabIrMaxSamples + 1, 1)));
+    CHECK(!refused(MakeIr("a", config::kCabIrMaxSamples, 1)));
+    CHECK(refused(MakeIr("a", 1, 0)));  // Silent
+    CHECK(refused(MakeIr("a\n", 1, 1)));
+    CHECK(!refused(MakeIr("12345678901234567890123", 1, 1)));
+    CHECK(refused(MakeIr("123456789012345678901234", 1, 1)));
+    for (float gain : {0.0f, -1.0f, 16.5f, NAN, INFINITY}) CHECK(refused(MakeIr("a", 1, 1, gain)));
+    r = MakeIr("a", 1, 1);
+    r[0] = 2;
+    CHECK(refused(r));
+
+    // CAB_IRS
+    config::CabIr slots[2];
+    std::strcpy(slots[1].name, "ab");
+    slots[1].samples = 0x0102;
+    uint8_t buf[12];
+    const uint8_t expected[] = {2, 0x00, 0x08, 2, 0, 0, 0, 0x02, 0x01, 2, 'a', 'b'};
+    CHECK(config::WriteCabIrs(slots, 2, 2, buf, sizeof(buf)) == sizeof(expected));
+    CHECK(std::memcmp(buf, expected, sizeof(expected)) == 0);
+    CHECK(config::WriteCabIrs(slots, 2, 2, buf, sizeof(buf) - 1) == 0);
+}
+
+void TestCabIrs() {
+    WatchedFlash flash;
+    PedalStore store(flash);
+    bool dry = false;
+    store.SetDryFlag(&dry);
+    CabIrs irs(store);
+    irs.Load();
+    for (size_t i = 0; i < CabIrs::kSlots; i++) CHECK(!irs.Has(i));
+    size_t count = 1;
+    CHECK(irs.Samples(0, count) == nullptr && count == 0);
+
+    // The longest record fits, in the area's first 128 KB, clear of the
+    // settings; audio passes dry during the write
+    const std::vector<uint8_t> longest = MakeIr("12345678901234567890123", config::kCabIrMaxSamples, 1000, 0.5f);
+    CHECK(longest.size() == config::kCabIrMaxBytes);
+    flash.flag = &dry;
+    flash.Watch();
+    for (size_t i = 0; i < CabIrs::kSlots; i++) {
+        CHECK(irs.Put(i, longest.data(), longest.size(), true));
+        CHECK(irs.Put(i, longest.data(), longest.size(), true));  // The other copy
+    }
+    CHECK(flash.lowest == 0x780000 && flash.highest <= 0x7A0000);
+    CHECK(flash.sawDry && !flash.sawLive && !dry);
+    const float* samples = irs.Samples(7, count);
+    CHECK(samples && count == config::kCabIrMaxSamples);
+    CHECK(samples[0] == 500.0f / 8388608.0f && samples[2047] == 1523.5f / 8388608.0f);
+
+    // Replacing one changes its version only, and is there after a restart
+    const uint16_t version = irs.Version(2), other = irs.Version(3);
+    const std::vector<uint8_t> second = MakeIr("Second", 5, 7);
+    CHECK(irs.Put(2, second.data(), second.size(), true));
+    CHECK(irs.Version(2) != version && irs.Version(3) == other);
+    CabIrs again(store);
+    again.Load();
+    CHECK(again.Has(2) && std::strcmp(again.Slots()[2].name, "Second") == 0 && again.Slots()[2].samples == 5);
+
+    // The power cut anywhere in an upload: the slot keeps what it had
+    for (long budget : {0L, 10L, 2000L, 4096L, 6000L}) {
+        flash.programBudget = budget;
+        CHECK(!irs.Put(2, longest.data(), longest.size(), true));
+        flash.programBudget = -1;
+        CabIrs after(store);
+        after.Load();
+        CHECK(after.Has(2) && std::strcmp(after.Slots()[2].name, "Second") == 0);
+        CHECK(std::strcmp(irs.Slots()[2].name, "Second") == 0);
+        samples = after.Samples(2, count);
+        CHECK(samples && count == 5 && samples[0] == 7.0f / 8388608.0f);
+    }
+
+    // A record it does not read, and slots that are not there
+    CHECK(!irs.Put(2, second.data(), second.size() - 1, true) && irs.Has(2));
+    CHECK(!irs.Put(CabIrs::kSlots, second.data(), second.size(), true));
+    CHECK(!irs.Delete(CabIrs::kSlots, true) && !irs.Has(CabIrs::kSlots));
+
+    // Deleting: the older copy does not come back; an empty slot writes nothing
+    CHECK(irs.Delete(2, true) && !irs.Has(2) && irs.Has(1) && irs.Has(3));
+    again.Load();
+    CHECK(!again.Has(2) && again.Has(1) && again.Has(3));
+    const int erases = flash.erases;
+    CHECK(irs.Delete(2, true) && flash.erases == erases);
+
+    // Restore defaults leaves them alone
+    CHECK(store.DeleteSounds() && store.DeleteConfiguration());
+    again.Load();
+    CHECK(again.Has(0) && again.Has(7));
+}
+
 } // namespace
 
 int main() {
@@ -394,6 +520,8 @@ int main() {
     TestRestoreDefaults();
     TestSettings();
     TestDryFlag();
+    TestCabIrRecord();
+    TestCabIrs();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

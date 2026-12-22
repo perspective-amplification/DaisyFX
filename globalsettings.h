@@ -23,8 +23,8 @@ namespace settings {
 
 constexpr uint8_t kFormat = 1;
 
-// Stable IDs. Never renumber one; a new setting takes the next. 4-6 are the
-// amp's cab settings, absent on the stereo build.
+// Stable IDs. Never renumber one; a new setting takes the next. 4-6 and 11
+// are the amp's cab settings, absent on the stereo build.
 constexpr uint8_t kIdTuningReference = 0;
 constexpr uint8_t kIdMetronomeLevel  = 1;
 constexpr uint8_t kIdMetronomeMode   = 2;
@@ -36,6 +36,7 @@ constexpr uint8_t kIdStartOn         = 7;   // 0 the first sound, 1 the last one
 constexpr uint8_t kIdLastSound       = 8;   // Internal: the sound to start on
 constexpr uint8_t kIdExpHeel         = 9;   // Expression pedal heel, as a fraction of the input
 constexpr uint8_t kIdExpToe          = 10;  // ...and toe
+constexpr uint8_t kIdCabSource       = 11;  // 0 the filters, else a cab IR's slot, from 1
 
 // The setting with this ID, or nullptr
 EffectParameter* Find(const std::vector<EffectParameter*>& settings, uint8_t id);

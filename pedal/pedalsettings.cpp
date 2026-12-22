@@ -66,6 +66,17 @@ PedalSettings::PedalSettings(Hardware& hardware, PedalStore& store) : hardware_(
     // takes the next.
     for (size_t i = 0; i < settings_.size(); i++) settings_[i]->SetId(static_cast<uint8_t>(i));
 
+#if defined(PERSPECTIVE_PLATFORM_AMP)
+    // The filters or a stored impulse response (pedal/cabirs.h), on the row
+    // after the cab's knobs. An empty slot plays the filters
+    static const char* kCabLabels[] = {"Filter", "IR 1", "IR 2", "IR 3", "IR 4", "IR 5", "IR 6", "IR 7", "IR 8"};
+    static_assert(sizeof(kCabLabels) / sizeof(kCabLabels[0]) == PedalStore::kCabIrSlots + 1, "one for each slot");
+    cabSource_ = new EnumParameter("Cab", kCabLabels, static_cast<int>(PedalStore::kCabIrSlots) + 1, 0,
+                                   static_cast<int>(settings_.size()));
+    cabSource_->SetId(settings::kIdCabSource);
+    settings_.push_back(cabSource_);
+#endif
+
     // Start on the first sound or the last one used
     static const char* kStartOnLabels[] = {"First", "Last"};
     startOn_ = new EnumParameter("Start On", kStartOnLabels, 2, 0, static_cast<int>(settings_.size()));
@@ -102,6 +113,7 @@ void PedalSettings::SetTrueBypass(bool trueBypass) { bypassType_->SetValue(trueB
 float PedalSettings::CabRolloff() const { return cabRolloff_->GetValue(); }
 float PedalSettings::CabPresence() const { return cabPresence_->GetValue(); }
 float PedalSettings::CabLevel() const { return cabLevel_->GetValue(); }
+uint8_t PedalSettings::CabSource() const { return static_cast<uint8_t>(cabSource_->GetValue()); }
 #endif
 bool PedalSettings::StartOnLast() const { return startOn_->GetValue() >= 0.5f; }
 size_t PedalSettings::LastSound() const { return static_cast<size_t>(lastSound_->GetValue()); }

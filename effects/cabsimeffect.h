@@ -25,6 +25,11 @@ public:
     void ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) override;
     void Update() override;
 
+    // Forgets the audio so far, so nothing old is played
+    void Reset();
+    // The Level parameter as a factor
+    float LevelGain() const { return level_lin_; }
+
 private:
     enum ParamIndex {
         kParamLowCut = 0,

@@ -161,8 +161,6 @@ def cmd_release(args):
             problems.append(f"name is {name!r}")
         if version.endswith("-cputest"):
             problems.append("it is the CPU limit test build (make CPU_LIMIT_TEST=1), never released")
-        elif version.endswith("-cabirtest"):
-            problems.append("it is the cab IR test build (make CAB_IR_TEST=1), never released")
         elif version != args.version:
             problems.append(f"version is {version!r}, expected {args.version!r} (build from a clean checkout of the tag)")
         if not 0 < len(data) <= MAX_APP_SIZE:

@@ -96,7 +96,8 @@ Every pedal runs either build, stereo or amp: they differ in routing, not hardwa
 Stored data has one format on both builds, so a switch keeps it:
 
 - The sounds and the configuration are kept and used as they are. Each chain is measured again at the next start, now on the new build, whose figures differ (the amp build runs a chain in mono); a chain at or over the keep level is left out, as at any startup ([configurations](design/configurations.md)).
-- The settings are kept by ID ([global settings](design/presets-and-storage.md#global-settings)). The stereo build ignores the amp build's cab settings (IDs 4 to 6), and drops them the next time it writes its settings; the amp build then starts its cab from the defaults.
+- The settings are kept by ID ([global settings](design/presets-and-storage.md#global-settings)). The stereo build ignores the amp build's cab settings (IDs 4 to 6 and 11), and drops them the next time it writes its settings; the amp build then starts its cab from the defaults.
+- The cab impulse responses are kept by both builds, though only amp plays them.
 
 Recovery, which cannot ask the pedal, already has the user choose the build.
 

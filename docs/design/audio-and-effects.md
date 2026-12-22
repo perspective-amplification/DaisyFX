@@ -11,12 +11,21 @@ Channel numbers below are zero-based software buffer indices.
 | Main processing | `ProcessStereo(in[0], rightIn, out[0], out[1])` | Mono `Process(in[0], out[0])` |
 | Right input absent | Substitute input 0 for input 1 | No substitution |
 | Right output absent | Average both output channels onto output 0 | No fold-down |
-| Channel 1 | Part of selected stereo effect | Independent `CabSimEffect::Process(in[1], out[1])` before main mode handling |
+| Channel 1 | Part of selected stereo effect | Independent `Cab::Process(in[1], out[1])` before main mode handling ([the cab](#the-amp-builds-cab)) |
 | Tuner | Mute both outputs | Mute output 0; cab path continues |
 | Bypass, or an invalid sound (no current effect) | Pass both inputs through | Pass input 0 through; cab path continues |
 | Expression volume | Multiply both outputs | Multiply output 0 only |
 
 The amp's input 1 comes from the analogue power amp simulator and produces a cab-filtered DI feed. It is not the output of the software FX chain. Older comments in `platform.h`/`perspective.h` describe different routing; the callback implements the independent path above.
+
+### The amp build's cab
+
+`Cab` (`effects/cab.h`) plays channel 2 through the filters (`CabSimEffect`) or through a cabinet impulse response (IR) stored on the pedal (`CabConvolver`), as the Cab setting says (protocol version 23, [messages](../protocol.md#cab-impulse-responses)). With an IR only the filters' Level still applies. An empty slot plays the filters.
+
+- **Convolution**: uniformly partitioned overlap-save in the audio callback's own blocks of 48, with CMSIS-DSP's 128-point real FFT, so it adds no delay. An IR is at most 2048 samples (43 ms).
+- **Memory**: the IR's spectra and the input's, 43 KB in all, are read on every block, more than the processor's cache holds, so they are in DTCM. Measured on the pedal 2026-12-22, 2048 samples took 128 us of a 1000 us block there, 179 us in RAM_D2 and 589 us in external RAM.
+- **Switching** (`Perspective::ServiceCab()`, from the foreground loop): the callback fades the cab out over 5 ms, the foreground reads the new IR from flash and transforms it while the callback leaves the cab alone, and the callback fades it in. There is no room in DTCM for two, so it is a short gap, not a crossfade.
+- **CPU levels**: the cab runs beside whatever chain is playing, so the amp build's levels are 13% lower than the stereo build's (`limits::kCabPerMille`), whether or not an IR is in use, so choosing one never makes a chain too heavy.
 
 Main-path branch precedence is switching, tuner, the current effect while not bypassed, then passthrough, which covers bypass and an invalid sound. `switchingEffect_` produces dry passthrough rather than silence, despite comments referring to muting. Stereo fold-down follows every branch; volume follows fold-down. Last, the callback keeps the loudest input or output sample since the foreground last read it, so settings writes wait for a quiet moment ([storage](presets-and-storage.md#global-settings)). The physical relay is separately driven active-low for true bypass. Software routing alone cannot establish what external analogue relay wiring does.
 

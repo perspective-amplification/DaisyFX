@@ -202,6 +202,17 @@
   <div id="settingsOut"></div>
 </fieldset>
 
+<fieldset>
+  <legend>Cab impulse responses</legend>
+  <div class="row">
+    <button id="cabShow" disabled>Show slots</button>
+    <label>Slot <select id="cabSlot"></select></label>
+    <button id="cabSend" disabled>Send a test IR</button>
+    <button id="cabDelete" disabled>Delete</button>
+  </div>
+  <div id="cabOut"></div>
+</fieldset>
+
 <div id="log"></div>
 </main>
 
@@ -214,16 +225,16 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 22;
+const PROTOCOL_VERSION = 23;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
-  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18, GET_SETTINGS: 0x19, DESCRIBE_TYPE: 0x1A,
+  GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18, GET_SETTINGS: 0x19, DESCRIBE_TYPE: 0x1A, GET_CAB_IRS: 0x1B,
   SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25, SET_SETTING: 0x26, SET_FUNCTION: 0x27,
-  PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35, RESTORE_DEFAULTS: 0x36,
+  PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35, RESTORE_DEFAULTS: 0x36, PUT_CAB_IR: 0x37, DELETE_CAB_IR: 0x38,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A, TYPE_DESCRIPTION: 0x9B, TUNER: 0x9C,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A, TYPE_DESCRIPTION: 0x9B, TUNER: 0x9C, CAB_IRS: 0x9D,
   ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -504,7 +515,7 @@ function setConnected(on) {
   document.getElementById("level").disabled = !on;
   for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn", "typeKey", "typeBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("liveOn").disabled = !on;
-  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload", "restoreDefaults", "limitsShow", "settingsShow"]) {
+  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload", "restoreDefaults", "limitsShow", "settingsShow", "cabShow", "cabSend", "cabDelete"]) {
     document.getElementById(id).disabled = !on;
   }
   if (!on) stopLive();
@@ -1464,6 +1475,64 @@ $("limitsShow").onclick = async () => {
     ];
     limitsOut.textContent = lines.join("\n");
   } catch (err) { limitsOut.textContent = `Failed: ${err.message}`; }
+};
+
+// ---- Cab impulse responses (protocol version 23) ---------------------------
+//
+// For testing the messages: the IR sent is made up here, not a cabinet's.
+// DaisyControl reads recorded ones.
+
+const CAB_SLOTS = 8;
+for (let i = 0; i < CAB_SLOTS; i++) $("cabSlot").add(new Option(String(i + 1), i));
+
+async function showCabIrs() {
+  const r = new PayloadReader((await request(T.GET_CAB_IRS)).payload);
+  const slots = r.u8(), maxSamples = r.u16(), playing = r.u8();
+  const lines = [`${slots} slots of up to ${maxSamples} samples; playing ${playing ? `IR ${playing}` : "no IR"}`];
+  for (let i = 0; i < slots; i++) {
+    const samples = r.u16(), name = r.str();
+    lines.push(`IR ${i + 1}  ${samples ? `${name}, ${samples} samples` : "empty"}`);
+  }
+  $("cabOut").textContent = lines.join("\n");
+}
+
+// 2048 samples: a click, then an echo of it at half the level 20 ms later, so
+// it is easy to tell from the filters
+function testIrRecord() {
+  const name = textEncoder.encode("Test echo"), count = 2048;
+  const record = new Uint8Array(2 + name.length + 6 + 3 * count);
+  const view = new DataView(record.buffer);
+  record.set([1, name.length]);
+  record.set(name, 2);
+  const pos = 2 + name.length;
+  view.setFloat32(pos, 1, true);
+  view.setUint16(pos + 4, count, true);
+  const set = (i, v) => { const n = Math.round(v * 0x7FFFFF); record.set([n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF], pos + 6 + 3 * i); };
+  set(0, 0.6);
+  set(960, 0.3);
+  return record;
+}
+
+$("cabShow").onclick = async () => {
+  try { await showCabIrs(); } catch (err) { $("cabOut").textContent = `Failed: ${err.message}`; }
+};
+
+$("cabSend").onclick = async () => {
+  const slot = Number($("cabSlot").value);
+  if (!confirm(`Store the test IR in slot ${slot + 1}, replacing what is there?`)) return;
+  try {
+    await putRecord(T.PUT_CAB_IR, testIrRecord(), [slot]);
+    await showCabIrs();
+  } catch (err) { $("cabOut").textContent = `Failed: ${err.message}`; }
+};
+
+$("cabDelete").onclick = async () => {
+  const slot = Number($("cabSlot").value);
+  if (!confirm(`Delete the IR in slot ${slot + 1}? The pedal cannot send it back.`)) return;
+  try {
+    await request(T.DELETE_CAB_IR, Uint8Array.of(slot), 5000);
+    await showCabIrs();
+  } catch (err) { $("cabOut").textContent = `Failed: ${err.message}`; }
 };
 
 // ---- Settings (protocol version 11) ----------------------------------------
