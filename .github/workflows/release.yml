@@ -109,6 +109,22 @@ jobs:
           path: site
           name: github-pages-${{ github.run_attempt }}
 
+      # GitHub may not list an artifact for a moment after it is uploaded, and
+      # deploy-pages looks once and fails (v1.6.0, twice): wait for up to a
+      # minute until it is listed
+      - name: Wait for the site to be listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: github-pages-${{ github.run_attempt }}
+        run: |
+          for attempt in $(seq 12); do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" --jq .total_count || echo 0)
+            if [ "$count" = 1 ]; then sleep 5; exit 0; fi
+            sleep 5
+          done
+          echo "::error::$ARTIFACT was uploaded but is still not listed"
+          exit 1
+
       - id: deploy
         uses: actions/deploy-pages@v5
         with:
