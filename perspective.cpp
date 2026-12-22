@@ -94,6 +94,9 @@ void Perspective::Init() {
     }
     runTiming_.Reset(System::GetTick());
 
+#if defined(PERSPECTIVE_CAB_IR_TEST)
+    cabIrTest_.Init(*cabSimEffect_, ticksPerUs_);
+#endif
 #if defined(PERSPECTIVE_CPU_LIMIT_TEST)
     // Kept until the app connects, as start-up lines are
     logging::Warn("CPU limit test build: chains are left out only at %u%%; for the measurement check, not for playing",
@@ -148,6 +151,9 @@ void Perspective::Exec() {
 
         // Control link: runs in every mode, including the tuner.
         builder_.LogCosts();
+#if defined(PERSPECTIVE_CAB_IR_TEST)
+        cabIrTest_.LogCosts(hardware.GetLink().GetLogLevel() == link::LogLevel::Debug, System::GetNow());
+#endif
         appLink_.Service();
         hardware.ServiceLink();
 
@@ -240,6 +246,10 @@ void Perspective::AudioCallbackImpl(AudioHandle::InputBuffer in, AudioHandle::Ou
     // loop insert, so bypass, tuner and invalid sounds are all about the loop —
     // muting the DI because the player reached for the tuner would cut front
     // of house mid-set.
+#if defined(PERSPECTIVE_CAB_IR_TEST)
+    if (cabIrTest_.Process(in[1], out[1], size)) {
+    } else
+#endif
     if (cabSimEffect_) {
         cabSimEffect_->Process(in[1], out[1], size);
     } else {
@@ -912,12 +922,18 @@ void Perspective::LogPlayTiming() {
                    static_cast<unsigned long>(runTiming_.callbackMaxTicks / ticksPerUs_),
                    static_cast<unsigned long>(runTiming_.overBlock),
                    static_cast<unsigned long>(runTiming_.loopMaxTicks / ticksPerUs_));
+#if defined(PERSPECTIVE_CAB_IR_TEST)
+    cabIrTest_.LogPlay(currentEffect_->GetTypeKey());
+#endif
 }
 
 // Each effect gets its own maxima
 void Perspective::ResetTiming() {
     updateMaxTicks_ = 0;
     runTiming_.Reset(System::GetTick());
+#if defined(PERSPECTIVE_CAB_IR_TEST)
+    cabIrTest_.ResetPlay();
+#endif
 }
 
 // STATE: the row E1 has selected while playing with the sound menu closed, or

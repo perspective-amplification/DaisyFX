@@ -32,6 +32,8 @@ make PLATFORM=amp program-dfu
 
 `make PLATFORM=stereo CPU_LIMIT_TEST=1` (or `amp`) builds the [measurement check](../measurement-check.md)'s test firmware into `build-<platform>-cputest/`: chains are left out only at 96% (`configlimits.h`), and its version ends in `-cputest`, which `tools/release/make_release.py` refuses. It is for step 7 of the check only, never for release or playing.
 
+`make PLATFORM=amp CAB_IR_TEST=1` builds the check's other test firmware (step 9) into `build-amp-cabirtest/`: it times convolution with a cab impulse response (`effects/cabconvolver.h`, `pedal/cabirtest.h`) and plays one in the cab simulator's place. Its version ends in `-cabirtest`, which the release tool refuses too. The convolver and CMSIS-DSP's FFT are compiled only into this build. `tests/host/cabconvolvertests.cpp` checks the convolver on a PC.
+
 These are hardware-changing commands, not verification steps. Enter the installed bootloader's programming mode first. The vendored core Makefile rejects its `program` (OpenOCD) target for this application type; older README/ST-Link task descriptions are therefore not a working deployment recipe. Bootloader installation is a separate board provisioning action, not an ordinary application update.
 
 ## Validation strategy

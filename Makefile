@@ -32,8 +32,8 @@ $(error PLATFORM must be 'stereo' or 'amp', got '$(PLATFORM)')
 endif
 
 # Each platform gets its own build directory, so switching PLATFORM cannot
-# leave objects from the other one behind (and the CPU limit test build its
-# own, build-<platform>-cputest).
+# leave objects from the other one behind (and the test builds their own,
+# build-<platform>-cputest and build-amp-cabirtest).
 #
 # BUILD_DIR has to arrive as a command-line assignment: the core makefile sets
 # it with '=' (which would clobber anything we set before the include) and uses
@@ -46,7 +46,7 @@ PERSPECTIVE_GOALS := $(or $(MAKECMDGOALS),all)
 
 .PHONY: $(PERSPECTIVE_GOALS)
 $(PERSPECTIVE_GOALS):
-	@$(MAKE) --no-print-directory PLATFORM=$(PLATFORM) BUILD_DIR=build-$(PLATFORM)$(if $(filter 1,$(CPU_LIMIT_TEST)),-cputest) $@
+	@$(MAKE) --no-print-directory PLATFORM=$(PLATFORM) BUILD_DIR=build-$(PLATFORM)$(if $(filter 1,$(CPU_LIMIT_TEST)),-cputest)$(if $(filter 1,$(CAB_IR_TEST)),-cabirtest) $@
 
 else
 
@@ -60,6 +60,26 @@ PERSPECTIVE_GIT_DESCRIBE := $(strip $(shell git describe --tags --match "v*" --a
 ifeq ($(CPU_LIMIT_TEST),1)
 C_DEFS += -DPERSPECTIVE_CPU_LIMIT_TEST
 PERSPECTIVE_GIT_DESCRIBE := $(PERSPECTIVE_GIT_DESCRIBE)-cputest
+endif
+
+# CAB_IR_TEST=1, amp only: the measurement check's other test build (step 9),
+# which times convolution with a cab impulse response and plays it. Its
+# version ends in -cabirtest. CMSIS-DSP is compiled only here: just the files
+# a 128-point real FFT needs.
+ifeq ($(CAB_IR_TEST),1)
+ifneq ($(PLATFORM),amp)
+$(error CAB_IR_TEST needs PLATFORM=amp: only the amp build has a cab)
+endif
+C_DEFS += -DPERSPECTIVE_CAB_IR_TEST
+PERSPECTIVE_GIT_DESCRIBE := $(PERSPECTIVE_GIT_DESCRIBE)-cabirtest
+CPP_SOURCES += effects/cabconvolver.cpp pedal/cabirtest.cpp
+CMSIS_SOURCES = TransformFunctions/arm_rfft_fast_f32.c TransformFunctions/arm_rfft_fast_init_f32.c
+CMSIS_SOURCES += TransformFunctions/arm_cfft_f32.c TransformFunctions/arm_cfft_init_f32.c
+CMSIS_SOURCES += TransformFunctions/arm_cfft_radix8_f32.c TransformFunctions/arm_bitreversal2.c
+CMSIS_SOURCES += CommonTables/arm_common_tables.c CommonTables/arm_const_structs.c
+C_SOURCES += $(addprefix dependencies/CMSIS-DSP/Source/,$(CMSIS_SOURCES))
+# Before libDaisy's include paths: it has a CMSIS-DSP of its own
+C_INCLUDES = -Idependencies/CMSIS-DSP/Include -Idependencies/CMSIS-DSP/PrivateInclude
 endif
 C_DEFS += -DFIRMWARE_GIT_DESCRIBE=\"$(or $(PERSPECTIVE_GIT_DESCRIBE),unknown)\"
 

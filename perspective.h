@@ -12,6 +12,9 @@
 #include "effects/tunereffect.h"
 #if defined(PERSPECTIVE_PLATFORM_AMP)
 #include "effects/cabsimeffect.h"
+#if defined(PERSPECTIVE_CAB_IR_TEST)
+#include "pedal/cabirtest.h"
+#endif
 #endif
 #include "ui/knobpickup.h"
 #include "core/describe/description.h"
@@ -199,6 +202,9 @@ protected:
     // through the cab sim, so one output can feed a real amp and the other a
     // desk or interface. Not part of effects_ — it is always in circuit.
     CabSimEffect* cabSimEffect_ = nullptr;
+#if defined(PERSPECTIVE_CAB_IR_TEST)
+    CabIrTest cabIrTest_;  // A test build only
+#endif
 #endif
     bool tunerSw1ReleasedOnce_ = false;  // true once sw1 has been released after hold-to-enter
     uint32_t lastTunerDisplayTime_ = 0;  // timestamp of last tuner display update

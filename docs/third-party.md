@@ -7,7 +7,7 @@ All are pinned as git submodules under `dependencies/` and are not modified here
 | [libDaisy](https://github.com/electro-smith/libDaisy) | Daisy Seed hardware abstraction | MIT | `9498417add4a4c76bc10737d5e9f43750a4da639` |
 | [DaisySP](https://github.com/electro-smith/DaisySP) | DSP modules (including DaisySP-LGPL) | MIT; DaisySP-LGPL is LGPL | `599511b740f8f3a9b8db72a0642aa45b8a23c3a3` |
 | [DaisySeedGFX2](https://github.com/DADDesign-Projects/DaisySeedGFX2) | TFT display layers | MIT (Copyright 2024 DADDesign-Projects) | `5bf52132ca6fc22baa34c7defadd7f32ecfea509` |
-| [CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP) | DSP headers | Apache-2.0 | `83a2d7bc98c81b4bbe4a6f48b1f2ecf179868a0b` |
+| [CMSIS-DSP](https://github.com/ARM-software/CMSIS-DSP) | DSP headers; its real FFT in the cab IR test build | Apache-2.0 | `83a2d7bc98c81b4bbe4a6f48b1f2ecf179868a0b` |
 
 These licences are compatible with distributing the combined firmware under GPL-3.0-or-later (Apache-2.0 is compatible with GPLv3; LGPL components may be combined with GPLv3 code).
 

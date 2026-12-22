@@ -45,6 +45,12 @@ Every pedal runs either build. For the amp build, patch the left output to the r
     3. Play each sound for about 20 seconds with the guitar, turning K1 (the motor wah's mix), then step to the next; after the last, step once more. K5 and K6 set the two sides' levels. Copy the `Timing: … in play:` lines. Look for: `over a block 0 times`. Listen for: clicks, dropouts or a stuck output on either side.
     4. Put the pedal back as in step 5.
 
+9. Cab impulse response (amp build only; **changes the pedal**: a test firmware, never released, whose version ends in `-cabirtest`). It times convolution with an IR of 1024 and 2048 samples in three memories, and plays the 2048-sample one in place of the cab simulator's filters. That IR is made at startup from the filters themselves, with the stored cab settings, so the DI should sound as it normally does.
+    1. Build it from DaisyFX: `make PLATFORM=amp CAB_IR_TEST=1`, which writes `build-amp-cabirtest/Perspective.bin`. Back up the sounds. Patch the left output to the right input and listen to the right output.
+    2. On the Settings and firmware tab, Choose a .bin file, pick that file and write it (choosing the amp build first if the pedal runs stereo). Connect, open the Log tab and set Pedal log level to Debug. Look for: `Cab IR test build` and six `Cab IR: … samples in …` lines. Copy them.
+    3. Play a light sound (Delay), then the heaviest (Mysterious), for about 20 seconds each, turning a knob or two and changing sound after each. Copy the `Timing: … in play:` and `Cab IR: with … in play:` lines. Look for: `over a block 0 times`. Listen for: clicks, dropouts, noise, or a tone unlike the usual cab. Changing the cab settings does nothing until the pedal restarts.
+    4. Put the pedal back: Check for updates and write the latest release.
+
 ## Report
 
 For each build, the copied lines, and in short:
@@ -56,5 +62,6 @@ For each build, the copied lines, and in short:
 - each split chain's estimate, measured percentage and callback maximum in play, and whether it sounded clean (step 8);
 - whether each upload logged `first startup after an upload`, with its copy numbers, and whether the start-up after the power cycle did not (step 6).
 - for each chain of both ladders with the test build (step 7): its measured percentage at start-up, its `in play` line (callback maximum, over a block count, loop maximum), what you heard, and whether the pedal kept up; and each chain's percentage on the five start-ups.
+- the cab IR lines (step 9), and how the DI sounded.
 
 What to do with them is decided afterwards: the levels, from step 7, as the highest measured figure that played with no callback over a block and the pedal keeping up, less what play adds and what a figure moves between start-ups, for each build (the pedal reports its levels in `LIMITS`, so the app follows them); whether the 70% and 85% thresholds stand (a chain measured under 85% whose callback maximum in play nears the block would say they are too high), how large the pools should be, and whether the robustness items in the roadmap (the parameter handoff, buffers allocated in advance) need more headroom than the figures leave.
