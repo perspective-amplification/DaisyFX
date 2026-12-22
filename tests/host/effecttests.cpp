@@ -428,6 +428,45 @@ void TestModDelay() {
     CheckKeptOnSelection<ModDelayEffect>("mod delay");
 }
 
+// The beat, for the LED and the metronome, in both the mono path (the amp
+// build, and a split block's sides) and the stereo one. Up to v1.5.0 the mono
+// path had neither.
+void TestBeat(Effect& e, uint8_t toggleId, const char* name) {
+    EffectParameter* toggle = nullptr;
+    for (size_t i = 0; i < e.GetParameterCount(); i++) {
+        if (e.GetParameter(i)->GetId() == toggleId) toggle = e.GetParameter(i);
+    }
+    CHECK(toggle != nullptr);
+    if (!toggle) return;
+    const std::vector<float> in = Silence(kBlock);
+    std::vector<float> outL(kBlock), outR(kBlock);
+    for (bool stereo : {true, false}) {
+        for (bool tempo : {false, true}) {
+            for (bool metronome : {false, true}) {
+                toggle->SetValue(tempo ? 1.0f : 0.0f);
+                e.SetTempo(2.0f);  // 120 BPM
+                e.SetMetronomeEnabled(metronome);
+                e.SetMetronomeLevel(0.7f);
+                e.Update();
+                int beats = 0;
+                float last = 0.0f, peak = 0.0f;
+                for (int block = 0; block < 2000; block++) {  // 2 s
+                    if (stereo) e.ProcessStereo(in.data(), in.data(), outL.data(), outR.data(), kBlock);
+                    else e.Process(in.data(), outL.data(), kBlock);
+                    const float pulse = e.GetTempoPulseBrightness();
+                    if (pulse > last + 0.5f) beats++;
+                    last = pulse;
+                    peak = std::fmax(peak, Peak(outL));
+                }
+                CHECK(e.MakesClick() == tempo);
+                CHECK(tempo ? beats >= 3 && beats <= 5 : beats == 0);
+                CHECK((peak > 0.001f) == (tempo && metronome));
+                if (tempo && metronome) std::printf("%s %s: %d beats in 2 s, click peak %.2f\n", name, stereo ? "stereo" : "mono", beats, peak);
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -439,6 +478,8 @@ int main() {
     TestModDelay();
     TestDelayPool();
     TestDelayTone();
+    TestBeat(*Make<DelayEffect>(), 4, "delay");
+    TestBeat(*Make<ModDelayEffect>(), 7, "mod delay");
     TestDetune();
     TestChorusAndFlanger();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

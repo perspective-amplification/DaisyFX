@@ -168,7 +168,8 @@ void ModDelayEffect::Process(const float* in, float* out, size_t size) {
         float delayed = lines_->left.Read();
         lines_->left.Write(in[i] + delayed * feedback);
         
-        out[i] = wetOnly_ ? (delayed * mix) : (in[i] + delayed * mix);
+        // With the metronome, whose beat the LED shows too, as in stereo
+        out[i] = (wetOnly_ ? (delayed * mix) : (in[i] + delayed * mix)) + ProcessMetronome();
     }
 }
 

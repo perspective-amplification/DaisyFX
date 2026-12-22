@@ -189,7 +189,8 @@ void DelayEffect::Process(const float* in, float* out, size_t size) {
         if (tone != kToneOff) delayed = toneL_.Process(delayed, tone);
         delayL_->Write(in[i] + delayed * feedback);
         
-        out[i] = wetOnly_ ? (delayed * mix) : (in[i] + delayed * mix);
+        // With the metronome, whose beat the LED shows too, as in stereo
+        out[i] = (wetOnly_ ? (delayed * mix) : (in[i] + delayed * mix)) + ProcessMetronome();
     }
     // Off, it follows the signal, so that turning it on does not click
     if (tone == kToneOff) toneL_.state = delayed;

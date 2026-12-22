@@ -284,7 +284,9 @@ Left out for now: level and pan (blocks have levels), a lighter overdrive (wait 
 Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl's Pedal tab could bypass but not open the tuner or turn on the metronome or expression volume.
 
 - [x] Protocol version 21: `SET_FUNCTION`, `TUNER` and the functions byte of `STATE`, in the [protocol](docs/protocol.md#set_function-0x27), the firmware and the test page. Host tests cover the rules and the bytes; both builds compile.
-- [ ] Check on both pedals: each function from the app, and the tuner's reading. Then release as v1.6.0, before the DaisyControl that needs it.
+- [x] Fixed: in mono, Delay and Mod Delay ran neither the metronome nor the tempo LED, so the amp build (and a split block's sides) had neither. Found by the owner 2026-12-22 while trying this; it was so from the first commit. A host test now runs the beat in mono and stereo.
+- [x] Tried on the amp build (the owner, 2026-12-22, with the app run locally): the functions from the app and the tuner work, and with the fix the tempo LED flashes and the metronome clicks.
+- [ ] Check on the stereo build. Then release as v1.6.0, before the DaisyControl that needs it.
 
 ## Proposal: cab impulse responses over the control link
 

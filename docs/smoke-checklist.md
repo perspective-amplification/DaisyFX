@@ -33,6 +33,7 @@ On the amp build, listen to the left output with nothing patched, except where a
 | 12 | Watch the display while changing sound, turning E1 through the parameters, pushing E1 to edit and back, opening and closing the sound menu (hold footswitch 1), the settings and the tuner, and going between a sound with a scroll bar and one without | Every row, the status line and the scroll bar are right each time, with nothing left over from the screen before |
 | 13 | Open the tuner. Play strings of different notes, bend one slowly sharp and flat, let it die away, then leave. Open it again | The note and the bar follow without lag, with nothing left over from the note or bar before; the bar turns orange when sharp and the bottom line dims with no note; it opens clean the second time |
 | 14 | In the tuner, then the settings, then the sound menu: tap footswitch 1, then hold it, and let go | The tap does nothing; the hold leaves after about a second, to the same sound, and letting go does nothing more |
+| 15 | On Delay, select `Time` with E1 and push E2, so that it shows `Tempo`. Tap footswitch 4 in time, then hold it for the metronome, then hold it again | The tempo LED flashes on the beat and follows the taps; the click is heard only while `Met` is on the display. On the amp build neither worked up to v1.5.0 |
 
 These steps are for firmware with protocol version 19 or later (DaisyControl's firmware details show it). Before it, the settings menu had `E2 Bypass` on encoder 2 and `E2 Btn Start` on its push.
 
