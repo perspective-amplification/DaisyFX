@@ -27,7 +27,11 @@ public:
     void ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) override;
     void Update() override;
     // Retained audio (retainedaudio.h), cleared once the effect is left
-    void MarkAudioStale() override { retained_.MarkStale(); }
+    void MarkAudioStale() override {
+        retained_.MarkStale();
+        toneL_.state = 0.0f;
+        toneR_.state = 0.0f;
+    }
     size_t StaleAudioBytes() const override { return retained_.StaleBytes(); }
     size_t ClearStaleAudio(size_t budget) override { return retained_.Clear(budget); }
     void OnSelected() override;
@@ -42,6 +46,26 @@ private:
         kParamTime,
         kParamTempoMode
     };
+
+    static constexpr uint8_t kToneId = 7;  // Its ID, not its position
+
+    // Darkens the repeats: one pole on what is read from a line, so inside the
+    // feedback, where each repeat passes through it once more. Its gain is at
+    // most 1, so it never makes the feedback build up.
+    struct Tone {
+        float state = 0.0f;
+        inline float Process(float x, float gain) {
+            const float v = (x - state) * gain;
+            const float low = state + v;
+            state = low + v;
+            return low;
+        }
+    };
+    Tone toneL_, toneR_;
+    float toneHz_ = 0.0f;         // What toneGain_ is for
+    float toneGain_ = kToneOff;
+    static constexpr float kToneOff = 1.0f;  // No other setting gives 1
+    EffectParameter* toneParam_ = nullptr;
 
     float currentDelaySamples_ = 0.0f;  // Cache current delay time in samples
     

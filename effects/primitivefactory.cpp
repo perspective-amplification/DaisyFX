@@ -9,7 +9,9 @@
 #include "choruseffect.h"
 #include "compressoreffect.h"
 #include "delayeffect.h"
+#include "detuneeffect.h"
 #include "driveeffect.h"
+#include "filtereffect.h"
 #include "flangereffect.h"
 #include "moddelayeffect.h"
 #include "motorwaheffect.h"
@@ -53,7 +55,9 @@ const Entry kPrimitives[] = {
     {"chorus", Make<ChorusEffect>, 8},
     {"compressor", Make<CompressorEffect>, kNoPool},
     {"delay", Make<DelayEffect>, MAX_DELAY_INSTANCES},
+    {"detune", Make<DetuneEffect>, 8},
     {"drive", Make<DriveEffect>, kNoPool},
+    {"filter", Make<FilterEffect>, kNoPool},
     {"flanger", Make<FlangerEffect>, 8},
     {"mod_delay", Make<ModDelayEffect>, 2},
     {"motor_wah", Make<MotorWahEffect>, kNoPool},

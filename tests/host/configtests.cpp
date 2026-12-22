@@ -59,11 +59,11 @@ int g_checks   = 0;
         }                                                                    \
     } while (0)
 
-// The pedal's list before configurations: the built-in one keeps it
+// The built-in configuration, in the order the pedal lists it
 const char* const kExpectedOrder[] = {
     "delay", "mod_delay", "slapback", "reverb", "parallel_delay", "chorus", "flanger",
     "phaser", "tremolo", "autowah", "autowah_v2", "motor_wah", "wah", "twelve_string",
-    "drive", "compressor", "noise_gate", "tone_stack", "streets", "fly", "mysterious", "sandman",
+    "drive", "compressor", "noise_gate", "tone_stack", "filter", "detune", "streets", "fly", "mysterious", "sandman",
 };
 constexpr size_t kExpectedCount = sizeof(kExpectedOrder) / sizeof(kExpectedOrder[0]);
 
@@ -81,7 +81,7 @@ void TestDefaultDecodes() {
     // The factory chains are chain records, the rest single effects
     CHECK(c.chains[0].kind == config::ChainKind::Effect);
     CHECK(c.chains[4].kind == config::ChainKind::Chain && c.chains[4].recordSize > 0);
-    CHECK(c.chains[21].kind == config::ChainKind::Chain);
+    CHECK(c.chains[23].kind == config::ChainKind::Chain);
 
     // Encodes back to the bytes the compiler wrote
     std::vector<uint8_t> buf(sizeof(kDefaultConfiguration) + 16);
@@ -135,7 +135,7 @@ void TestDefaultBuilds() {
     // ...and a sound with values is checked
     config::Sound sound;
     std::strcpy(sound.chain, "sandman");
-    sound.schemaVersion = effects[21]->GetSchemaVersion();
+    sound.schemaVersion = effects[23]->GetSchemaVersion();
     sound.values.push_back({0, 2, -24.0f});  // Gate threshold
     CHECK(CheckSound(sound, effects) == SoundCheck::Ok);
     sound.values[0].value = 5.0f;  // Above the -10 maximum
@@ -194,12 +194,12 @@ void TestSoundHelpers() {
     std::vector<Effect*> effects;
     PopulateEffects(&effects, 48000.0f, c, nullptr);
     Effect* delay = effects[0];
-    Effect* sandman = effects[21];
+    Effect* sandman = effects[23];
 
     // A sound on a chain that is not built, or saved with another schema, is invalid
     config::Sound sound;
     std::strcpy(sound.chain, "sandman");
-    CHECK(FindChainForSound(sound, effects) == 21);
+    CHECK(FindChainForSound(sound, effects) == 23);
     CHECK(SoundIsPlayable(sound, effects));
     CHECK(std::strcmp(SoundDisplayName(sound, effects), sandman->GetName()) == 0);
     std::strcpy(sound.name, "Solo");
@@ -239,8 +239,8 @@ void TestSoundHelpers() {
     // none where children hold the tempo (Fly) or there is no tempo. A
     // sound's tempo carries over through SetTempo(), which reaches both.
     CHECK(delay->GetTempoParameter() != nullptr);
-    CHECK(effects[18]->GetTempoParameter() != nullptr);  // Streets
-    CHECK(effects[19]->GetTempoParameter() == nullptr && effects[19]->HasTempoMode());  // Fly
+    CHECK(effects[20]->GetTempoParameter() != nullptr);  // Streets
+    CHECK(effects[21]->GetTempoParameter() == nullptr && effects[21]->HasTempoMode());  // Fly
     CHECK(sandman->GetTempoParameter() == nullptr && !sandman->HasTempoMode());
     CHECK(effects[14]->GetTempoParameter() == nullptr && !effects[14]->HasTempoMode());  // Drive
     delay->SetTempo(2.0f);
@@ -336,7 +336,7 @@ void TestSoundTransfer() {
     // A list larger than a page, as the pedal stores it
     std::vector<config::Sound> sounds = c.sounds;
     config::Sound saved;
-    CaptureSound(effects[21], saved);  // Every value of Sandman
+    CaptureSound(effects[23], saved);  // Every value of Sandman
     for (int i = 0; i < 30; i++) sounds.push_back(saved);
     std::vector<uint8_t> record(config::kMaxSoundListBytes);
     record.resize(config::EncodeSoundList(sounds, record.data(), record.size()));
@@ -609,8 +609,8 @@ std::vector<uint8_t> Encoded(const config::Configuration& c) {
 // Each primitive's instance limit is its pool's size: that many claim
 // buffers, one more does not, and deleting them gives the buffers back
 void TestInstanceLimits() {
-    const char* const keys[] = {"autowah", "autowah_v2", "chorus", "compressor", "delay", "drive",
-                                "flanger", "mod_delay", "motor_wah", "noise_gate", "phaser", "reverb",
+    const char* const keys[] = {"autowah", "autowah_v2", "chorus", "compressor", "delay", "detune", "drive",
+                                "filter", "flanger", "mod_delay", "motor_wah", "noise_gate", "phaser", "reverb",
                                 "slapback", "tone_stack", "tremolo", "twelve_string", "wah"};
     for (const char* key : keys) {
         size_t limit = PrimitiveInstanceLimit(key);
@@ -711,8 +711,8 @@ void TestWritePage() {
 void TestLimits() {
     // Uses: every primitive in key order; the default's single effects and
     // the effects inside its chains
-    CHECK(PrimitiveCount() == 17);
-    CHECK(std::strcmp(PrimitiveKey(0), "autowah") == 0 && PrimitiveKey(17) == nullptr);
+    CHECK(PrimitiveCount() == 19);
+    CHECK(std::strcmp(PrimitiveKey(0), "autowah") == 0 && PrimitiveKey(19) == nullptr);
     for (size_t t = 1; t < PrimitiveCount(); t++) CHECK(std::strcmp(PrimitiveKey(t - 1), PrimitiveKey(t)) < 0);
     config::Configuration c;
     config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c);
@@ -1199,8 +1199,8 @@ void TestInnerParameters() {
         editableTotal += editable;
     }
     CHECK(editableTotal > 0);
-    CHECK(FindInnerParameter(effects[21], 0, 0) == nullptr);   // Node 0 is not inner
-    CHECK(FindInnerParameter(effects[21], 40, 0) == nullptr);  // No such node
+    CHECK(FindInnerParameter(effects[23], 0, 0) == nullptr);   // Node 0 is not inner
+    CHECK(FindInnerParameter(effects[23], 40, 0) == nullptr);  // No such node
 
     // A chain that maps only a delay's time: its mix, feedback and the rest
     // are editable; its time and tempo are not

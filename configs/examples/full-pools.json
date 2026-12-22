@@ -1,6 +1,6 @@
 {
   "name": "Full pools",
-  "note": "For DaisyFX's measurement check, step 4: the fullest configuration, every effect type once as a single effect and chains that use up the rest of each pool (32 delays, 4 reverbs, 4 12-strings, 4 slapbacks, 2 mod delays, 8 choruses, 8 flangers; docs/design/audio-and-effects.md), with a sound for each, to read the heap and external RAM it leaves. It is about memory: each chain alone needs well under 70% of the processor. Uploading it replaces the configuration and the sounds: back both up first. Upload the JSON from DaisyControl, or compile it with python tools/chains/chainc.py --config configs/examples/full-pools.json --out full-pools.bin.",
+  "note": "For DaisyFX's measurement check, step 4: the fullest configuration, every effect type once as a single effect and chains that use up the rest of each pool (32 delays, 4 reverbs, 4 12-strings, 4 slapbacks, 2 mod delays, 8 choruses, 8 flangers, 8 detunes; docs/design/audio-and-effects.md), with a sound for each, to read the heap and external RAM it leaves. It is about memory: each chain alone needs well under 70% of the processor. Uploading it replaces the configuration and the sounds: back both up first. Upload the JSON from DaisyControl, or compile it with python tools/chains/chainc.py --config configs/examples/full-pools.json --out full-pools.bin.",
   "chains": [
     {
       "effect": "autowah"
@@ -18,7 +18,13 @@
       "effect": "delay"
     },
     {
+      "effect": "detune"
+    },
+    {
       "effect": "drive"
+    },
+    {
+      "effect": "filter"
     },
     {
       "effect": "flanger"
@@ -368,6 +374,46 @@
           ]
         }
       }
+    },
+    {
+      "chain": {
+        "key": "fill_detune",
+        "name": "Fill Detunes",
+        "schema": 1,
+        "note": "Measurement check step 4: 7 detune in series, filling its pool with the single detune.",
+        "tree": {
+          "series": [
+            {
+              "effect": "detune",
+              "as": "detune_1"
+            },
+            {
+              "effect": "detune",
+              "as": "detune_2"
+            },
+            {
+              "effect": "detune",
+              "as": "detune_3"
+            },
+            {
+              "effect": "detune",
+              "as": "detune_4"
+            },
+            {
+              "effect": "detune",
+              "as": "detune_5"
+            },
+            {
+              "effect": "detune",
+              "as": "detune_6"
+            },
+            {
+              "effect": "detune",
+              "as": "detune_7"
+            }
+          ]
+        }
+      }
     }
   ],
   "sounds": [
@@ -387,7 +433,13 @@
       "chain": "delay"
     },
     {
+      "chain": "detune"
+    },
+    {
       "chain": "drive"
+    },
+    {
+      "chain": "filter"
     },
     {
       "chain": "flanger"
@@ -445,6 +497,9 @@
     },
     {
       "chain": "fill_flanger"
+    },
+    {
+      "chain": "fill_detune"
     }
   ]
 }

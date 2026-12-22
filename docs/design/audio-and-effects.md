@@ -24,7 +24,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 
 ## Effect registration and lifecycle
 
-`PopulateEffects()` builds the selectable effects from the configuration ([configurations](configurations.md)); the built-in one gives the same 22 on both platforms, in this order. The index is the selection order on the pedal and in the control protocol's effect list; presets and the protocol identify an effect type by its key, which must never change.
+`PopulateEffects()` builds the selectable effects from the configuration ([configurations](configurations.md)); the built-in one gives the same 24 on both platforms, in this order. The index is the selection order on the pedal and in the control protocol's effect list; presets and the protocol identify an effect type by its key, which must never change.
 
 | Index | Class | Key |
 | --- | --- | --- |
@@ -46,10 +46,12 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 15 | `CompressorEffect` | `compressor` |
 | 16 | `NoiseGateEffect` | `noise_gate` |
 | 17 | `ToneStackEffect` | `tone_stack` |
-| 18 | `ChainEffect` (standard chain `streets`, from DaisyChains) | `streets` |
-| 19 | `ChainEffect` (standard chain `fly`, from DaisyChains) | `fly` |
-| 20 | `ChainEffect` (standard chain `mysterious`, from DaisyChains) | `mysterious` |
-| 21 | `ChainEffect` (standard chain `sandman`, from DaisyChains) | `sandman` |
+| 18 | `FilterEffect` | `filter` |
+| 19 | `DetuneEffect` | `detune` |
+| 20 | `ChainEffect` (standard chain `streets`, from DaisyChains) | `streets` |
+| 21 | `ChainEffect` (standard chain `fly`, from DaisyChains) | `fly` |
+| 22 | `ChainEffect` (standard chain `mysterious`, from DaisyChains) | `mysterious` |
+| 23 | `ChainEffect` (standard chain `sandman`, from DaisyChains) | `sandman` |
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 
@@ -58,6 +60,12 @@ Effects initialize before audio starts. Selection calls the previous effect's `O
 Each effect class passes its type key and display name to the `Effect` constructor, and gives every parameter a stable ID in `AddParameter(id, param)`, unique within that effect. A compound effect and each of its children have their own ID spaces. `Effect::GetChildCount()`, `GetChild()` and `GetRoutingMode()` expose a compound's structure without a cast; the control protocol's effect description uses them.
 
 `Init(sampleRate)` creates parameters and DSP resources; do not call it twice on an existing instance without explicit reinitialization support. `Update()` applies current parameter values. `SetTempo()` takes Hz, whereas `TimeParameter` stores milliseconds and can present BPM. Keep these units explicit.
+
+`FilterEffect` (a building block for chains: high-pass, low-pass, band-pass, notch, peak or shelf) uses state variable filters (`effects/svfilter.h`), not the biquads (`effects/biquad.h`) of the other effects. Their responses are the same, but a biquad redesigned while it plays can burst loudly, and this effect is made to be swept. Use a biquad where the design is fixed or moves little. The filter's cost is not yet measured on a pedal.
+
+`DelayEffect`'s Tone (ID 7, 1000 to 20000 Hz) is a one-pole low-pass on what is read from the delay line, inside the feedback loop, so each repeat is darker than the last. At its maximum, the default, it is off and the output is bit for bit what it was before the parameter existed, so the schema version did not change. Mod delay and slapback do not have it.
+
+`DetuneEffect` shifts by a few cents with one tap a side, sliding along a short delay line. After sliding across its window (twice the set delay, within 10 to 30 ms) the tap jumps back with a 15 ms fade: about every 4 s at 9 cents and 10 ms, more often at larger shifts. A note whose cycles do not fit the jump dips during the fade (by 1 dB on average over a guitar's notes and 2 dB at worst, wet only, in 20 ms windows, in the host tests). The right side starts a quarter of the window from the left, so the two do not dip together. With Sides at Opposite the right shifts the other way. Mono uses the left's shift. Its cost is not yet measured on a pedal.
 
 ## Stereo and composition
 
@@ -69,7 +77,7 @@ Children added before compound initialization are initialized by `CompoundEffect
 
 ## Memory and deadlines
 
-Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never sets up a buffer, and clears one only if it is selected again before the foreground has finished clearing it ([leaving an effect](#leaving-an-effect)): `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter` and chorus buffers), slapback, mod delay, chorus and flanger (left/right delay lines) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
+Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never sets up a buffer, and clears one only if it is selected again before the foreground has finished clearing it ([leaving an effect](#leaving-an-effect)): `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter` and chorus buffers), slapback, mod delay, chorus, flanger and detune (left/right delay lines) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
 
 | Pool | Instances | Each | Total |
 | --- | --- | --- | --- |
@@ -79,10 +87,11 @@ Large buffers live in static SDRAM pools. Each instance claims its own during `I
 | 12-string chorus | 4 | 32 KB | 128 KB |
 | Chorus (8192 samples stereo) | 8 | 64 KB | 512 KB |
 | Flanger (2048 samples stereo) | 8 | 16 KB | 128 KB |
+| Detune (4096 samples stereo) | 8 | 32 KB | 256 KB |
 | Slapback (1 s stereo) | 4 | 384 KB | 1.5 MB |
 | Mod delay (2 s stereo) | 2 | 768 KB | 1.5 MB |
 
-The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 31.5 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
+The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 32 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
 
 ### Leaving an effect
 

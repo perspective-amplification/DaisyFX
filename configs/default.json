@@ -92,6 +92,8 @@
     {"effect": "compressor"},
     {"effect": "noise_gate"},
     {"effect": "tone_stack"},
+    {"effect": "filter"},
+    {"effect": "detune"},
     {"chain": {
       "key": "streets",
       "name": "Streets",
@@ -342,6 +344,8 @@
     {"chain": "compressor"},
     {"chain": "noise_gate"},
     {"chain": "tone_stack"},
+    {"chain": "filter"},
+    {"chain": "detune"},
     {"chain": "streets"},
     {"chain": "fly"},
     {"chain": "mysterious"},

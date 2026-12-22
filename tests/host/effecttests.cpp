@@ -10,7 +10,7 @@
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
 // with the same includes:
-//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\detuneeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
 
 #include <cmath>
 #include <cstdint>
@@ -21,6 +21,7 @@
 
 #include "effects/choruseffect.h"
 #include "effects/delayeffect.h"
+#include "effects/detuneeffect.h"
 #include "effects/flangereffect.h"
 #include "effects/instancepool.h"
 #include "effects/moddelayeffect.h"
@@ -263,6 +264,16 @@ void TestSlapback() {
     CHECK(std::fabs(outA[7200]) < 0.5f);
 }
 
+void TestDetune() {
+    CheckIndependent<DetuneEffect>("detune");
+    CheckKeptOnSelection<DetuneEffect>("detune", kBlock, 2400);
+    CheckClearedAfterLeaving<DetuneEffect>("detune", kBlock, 2400);
+    size_t before = ExternalBytesClaimed();
+    auto detune = Make<DetuneEffect>();
+    CHECK(ExternalBytesClaimed() - before == 2 * DetuneEffect::kLineSamples * sizeof(float));
+    CHECK(sizeof(DetuneEffect) < 1024);
+}
+
 void TestChorusAndFlanger() {
     CheckIndependent<ChorusEffect>("chorus");
     CheckKeptOnSelection<ChorusEffect>("chorus");
@@ -296,6 +307,121 @@ void TestDelayPool() {
     CheckClearedAfterLeaving<DelayEffect>("delay");
 }
 
+// The delay's gain at a frequency for its nth repeat, wet only: a windowed
+// burst in, and each repeat's own spectrum against the burst's
+double RepeatGain(DelayEffect& e, double freq, int repeat) {
+    constexpr size_t kBurst = 4800, kDelay = 9600;
+    std::vector<float> in(kDelay * 5, 0.0f);
+    for (size_t i = 0; i < kBurst; i++) {
+        const double window = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979 * i / kBurst);
+        in[i] = static_cast<float>(0.5 * window * std::sin(2.0 * 3.14159265358979 * freq * i / kSampleRate));
+    }
+    const std::vector<float> out = Run(e, in);
+    auto size = [&](const std::vector<float>& x, size_t from) {
+        double re = 0.0, im = 0.0;
+        for (size_t i = 0; i < kDelay; i++) {
+            const double a = 2.0 * 3.14159265358979 * freq * i / kSampleRate;
+            re += x[from + i] * std::cos(a);
+            im += x[from + i] * std::sin(a);
+        }
+        return std::sqrt(re * re + im * im);
+    };
+    return size(out, kDelay * repeat) / size(in, 0);
+}
+
+void TestDelayTone() {
+    // Off, the default: bit for bit the delay as it was before it had a Tone,
+    // in stereo and in mono, with the dry signal and without
+    std::vector<float> inL(48000), inR(48000);
+    uint32_t seed = 1;
+    for (size_t i = 0; i < inL.size(); i++) {
+        inL[i] = static_cast<float>(seed = seed * 1664525u + 1013904223u) / 4294967296.0f - 0.5f;
+        inR[i] = static_cast<float>(seed = seed * 1664525u + 1013904223u) / 4294967296.0f - 0.5f;
+    }
+    static DelayLine<float, MAX_DELAY> lineL, lineR;
+    for (bool wetOnly : {false, true}) {
+        for (bool stereo : {false, true}) {
+            auto e = Make<DelayEffect>();
+            e->FindParameterById(3)->SetValue(37.0f);
+            e->SetWetOnly(wetOnly);
+            e->Update();
+            CHECK(e->FindParameterById(7)->GetValue() == e->FindParameterById(7)->GetMax());
+            lineL.Init();
+            lineR.Init();
+            lineL.SetDelay(kSampleRate * (37.0f / 1000.0f));
+            lineR.SetDelay(kSampleRate * (37.0f / 1000.0f));
+            const float mix = e->FindParameterById(0)->GetValue(), feedback = e->FindParameterById(1)->GetValue();
+            bool same = true;
+            float outL[kBlock], outR[kBlock];
+            for (size_t p = 0; p < inL.size(); p += kBlock) {
+                if (stereo) e->ProcessStereo(&inL[p], &inR[p], outL, outR, kBlock);
+                else e->Process(&inL[p], outL, kBlock);
+                for (size_t i = 0; i < kBlock; i++) {
+                    const float l = lineL.Read(), r = lineR.Read();
+                    lineL.Write(inL[p + i] + l * feedback);
+                    lineR.Write(inR[p + i] + r * feedback);
+                    same = same && outL[i] == (wetOnly ? l * mix : inL[p + i] + l * mix);
+                    if (stereo) same = same && outR[i] == (wetOnly ? r * mix : inR[p + i] + r * mix);
+                }
+            }
+            CHECK(same);
+        }
+    }
+
+    // On: 3 dB down at its frequency for the first repeat, 6 for the second,
+    // and the lows left alone
+    for (float hz : {1000.0f, 3000.0f, 8000.0f}) {
+        for (int repeat : {1, 2, 3}) {
+            for (double freq : {100.0, static_cast<double>(hz), 12000.0}) {
+                auto e = Make<DelayEffect>();
+                e->FindParameterById(0)->SetValue(1.0f);
+                e->FindParameterById(1)->SetValue(0.8f);
+                e->FindParameterById(3)->SetValue(200.0f);
+                e->FindParameterById(7)->SetValue(hz);
+                e->SetWetOnly(true);
+                e->Update();
+                const double ratio = std::tan(3.14159265358979 * freq / kSampleRate) / std::tan(3.14159265358979 * hz / kSampleRate);
+                const double want = -10.0 * repeat * std::log10(1.0 + ratio * ratio) + 20.0 * (repeat - 1) * std::log10(0.8);
+                const double got = 20.0 * std::log10(RepeatGain(*e, freq, repeat));
+                if (std::fabs(got - want) > 0.2) std::printf("  tone %g Hz, repeat %d at %g Hz: %.2f dB, not %.2f\n", hz, repeat, freq, got, want);
+                CHECK(std::fabs(got - want) <= 0.2);
+            }
+        }
+    }
+
+    // Jumping between 1 kHz and off as a low note plays steps only by what the
+    // filter changes in the note (about 0.05 of 0.5, its lag at 100 Hz), never
+    // by something old in the filter
+    auto e = Make<DelayEffect>();
+    e->FindParameterById(0)->SetValue(1.0f);
+    e->FindParameterById(1)->SetValue(0.0f);
+    e->FindParameterById(3)->SetValue(50.0f);
+    e->SetWetOnly(true);
+    std::vector<float> in(48000), out(48000), right(48000);
+    for (size_t i = 0; i < in.size(); i++) in[i] = static_cast<float>(0.5 * std::sin(2.0 * 3.14159265358979 * 100.0 * i / kSampleRate));
+    for (size_t p = 0; p < in.size(); p += kBlock) {
+        e->FindParameterById(7)->SetValue((p / 4800) % 2 ? 1000.0f : 20000.0f);
+        e->Update();
+        e->ProcessStereo(&in[p], &in[p], &out[p], &right[p], kBlock);
+    }
+    float step = 0.0f;
+    for (size_t i = 4800; i < out.size(); i++) step = std::fmax(step, std::fabs(out[i] - out[i - 1]));
+    std::printf("delay tone on and off: largest step %.4f (the note's own is 0.0065)\n", step);
+    CHECK(out == right);
+    CHECK(step < 0.06f);
+
+    // Left with Tone on, it plays nothing old when selected again
+    e = Make<DelayEffect>();
+    e->FindParameterById(7)->SetValue(1000.0f);
+    e->Update();
+    Run(*e, Impulse(25008));
+    e->OnDeselected();
+    e->MarkAudioStale();
+    e->ClearStaleAudio(SIZE_MAX);
+    e->OnSelected();
+    CHECK(Peak(Run(*e, Silence(48000))) == 0.0f);
+}
+
 void TestModDelay() {
     CheckClearedAfterLeaving<ModDelayEffect>("mod delay");
     CheckIndependent<ModDelayEffect>("mod delay");
@@ -312,6 +438,8 @@ int main() {
     TestSlapback();
     TestModDelay();
     TestDelayPool();
+    TestDelayTone();
+    TestDetune();
     TestChorusAndFlanger();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

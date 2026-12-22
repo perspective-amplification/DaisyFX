@@ -14,6 +14,10 @@ using namespace daisysp;
 // Epsilon for delay time comparison (0.5 samples is imperceptible)
 static constexpr float DELAY_EPSILON = 0.5f;
 
+// Tone at its maximum, the default, is off: the repeats are left as they are
+static constexpr float kToneMinHz = 1000.0f;
+static constexpr float kToneMaxHz = 20000.0f;
+
 // Static pool of delay lines in SDRAM (supports up to MAX_DELAY_INSTANCES)
 static DelayLine<float, MAX_DELAY> DSY_SDRAM_BSS delayPoolL_[MAX_DELAY_INSTANCES];
 static DelayLine<float, MAX_DELAY> DSY_SDRAM_BSS delayPoolR_[MAX_DELAY_INSTANCES];
@@ -155,6 +159,10 @@ void DelayEffect::Init(float sampleRate) {
     // Ratio (ID 5) and Tempo (ID 6): see TempoEffect
     AddTempoParameters(5, 6, timeParam);
 
+    toneParam_ = new ValueParameter("Tone Hz", kToneMinHz, kToneMaxHz, kToneMaxHz);
+    toneParam_->SetStepSize(50.0f);  // E2 steps it when editing
+    AddParameter(kToneId, toneParam_);
+
     // Set default delay parameters
     Update();
 }
@@ -172,13 +180,19 @@ void DelayEffect::Process(const float* in, float* out, size_t size) {
     float mix = parameters_.size() > 0 ? parameters_[kParamMix]->GetValue() : 0.5f;
     float feedback = parameters_.size() > 1 ? parameters_[kParamFeedback]->GetValue() : 0.5f;
     
+    const float tone = toneGain_;
+
     // Process with wet/dry blend
+    float delayed = toneL_.state;
     for (size_t i = 0; i < size; i++) {
-        float delayed = delayL_->Read();
+        delayed = delayL_->Read();
+        if (tone != kToneOff) delayed = toneL_.Process(delayed, tone);
         delayL_->Write(in[i] + delayed * feedback);
         
         out[i] = wetOnly_ ? (delayed * mix) : (in[i] + delayed * mix);
     }
+    // Off, it follows the signal, so that turning it on does not click
+    if (tone == kToneOff) toneL_.state = delayed;
 }
 
 void DelayEffect::ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) {
@@ -195,10 +209,18 @@ void DelayEffect::ProcessStereo(const float* inL, const float* inR, float* outL,
     float mix = parameters_.size() > 0 ? parameters_[kParamMix]->GetValue() : 0.5f;
     float feedback = parameters_.size() > 1 ? parameters_[kParamFeedback]->GetValue() : 0.5f;
     
+    const float tone = toneGain_;
+
     // Process stereo signal with independent delays
+    float delayedL = toneL_.state;
+    float delayedR = toneR_.state;
     for (size_t i = 0; i < size; i++) {
-        float delayedL = delayL_->Read();
-        float delayedR = delayR_->Read();
+        delayedL = delayL_->Read();
+        delayedR = delayR_->Read();
+        if (tone != kToneOff) {
+            delayedL = toneL_.Process(delayedL, tone);
+            delayedR = toneR_.Process(delayedR, tone);
+        }
         
         delayL_->Write(inL[i] + delayedL * feedback);
         delayR_->Write(inR[i] + delayedR * feedback);
@@ -212,6 +234,10 @@ void DelayEffect::ProcessStereo(const float* inL, const float* inR, float* outL,
         // Add metronome to both channels
         outL[i] += metronome;
         outR[i] += metronome;
+    }
+    if (tone == kToneOff) {
+        toneL_.state = delayedL;
+        toneR_.state = delayedR;
     }
 }
 
@@ -247,6 +273,16 @@ void DelayEffect::Update() {
                 delayL_->SetDelay(delaySamples);
                 delayR_->SetDelay(delaySamples);
             }
+        }
+    }
+
+    if (toneParam_ && toneParam_->GetValue() != toneHz_) {
+        toneHz_ = toneParam_->GetValue();
+        if (toneHz_ >= kToneMaxHz) {
+            toneGain_ = kToneOff;
+        } else {
+            const float g = std::tanf(3.14159265358979f * toneHz_ / sampleRate_);
+            toneGain_ = g / (1.0f + g);
         }
     }
 }
