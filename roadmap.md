@@ -294,7 +294,7 @@ Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl
 
 - [x] Added 2026-12-22 (asked for by the owner), copied from DaisyChains, at the end of `configs/default.json` with a sound each: 26 entries. Also a second flanger sound just before Sandman, so 27 sounds. Released in v1.7.0; a pedal with a stored configuration or sound list keeps its own until its [defaults are restored](#restore-the-defaults).
 - [x] Streets reworked in DaisyChains and copied here (2026-12-22): the dotted eighth forward, fewer repeats, and a Spread control. The owner found it definitely better on a pedal, loaded from the app. It has a new schema version, so sounds saved from the old one are invalid.
-- [x] Released 2026-12-22 as v1.8.1, with DaisyControl v1.18.1; the published files checked against the index, the GitHub release and the rehearsal build. The protocol is unchanged (version 23).
+- [x] Released 2026-12-22 as v1.8.1, with DaisyControl v1.18.1; the published files checked against the index, the GitHub release and the rehearsal build. The protocol is unchanged (version 23). Both pedals updated and working (the owner, 2026-12-22).
 
 ## Restore the defaults
 
@@ -328,7 +328,7 @@ The plan:
    - [x] On a pedal: the owner found it all good on the amp build (2026-12-22, v1.7.0-2-gca68e56), with DaisyControl run locally. The `in play` figures with an IR were not written down, so the amp levels rest on the startup timings.
 3. [x] **DaisyControl** (2026-12-22): reading a `.wav`, converting its sample rate, one channel of a stereo file, trimming the start, fading a long one, evening out the level, and uploading after a confirmation. No IRs come with the app, as most are licensed; the pedal does not send them back.
 4. [x] **Listening** by the owner on the amp build: all good (2026-12-22).
-5. [x] **Release**: 2026-12-22 as v1.8.0, with DaisyControl v1.18.0; the published files checked against the index, the GitHub release and the rehearsed build. Not yet run on the stereo build.
+5. [x] **Release**: 2026-12-22 as v1.8.0, with DaisyControl v1.18.0; the published files checked against the index, the GitHub release and the rehearsed build. Both pedals have since been updated to v1.8.1 and work (the owner, 2026-12-22).
 
 The notes it was planned from, where the plan above decides otherwise it holds:
 
