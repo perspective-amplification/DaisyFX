@@ -1,6 +1,6 @@
 # Configurations
 
-Status: roadmap phase 7, in progress (December 2026). In place: the configuration record (`core/config/`), the built-in default (`configs/default.json`, compiled into `effects/defaultconfiguration.h`), building the effect list from it at startup, with CPU limits and sound checks, and storing, uploading and downloading a configuration (protocol version 7), with fallback at startup, and reporting limits and costs to the app (protocol version 8). Its sounds start the pedal's [sound list](sounds.md) when none is stored. DaisyControl does not upload configurations yet. The plan is in the [roadmap](../../roadmap.md).
+Status: roadmap phase 7 (December 2026). In place: the configuration record (`core/config/`), the built-in default (`configs/default.json`, compiled into `effects/defaultconfiguration.h`), building the effect list from it at startup, with CPU limits and sound checks, and storing, uploading and downloading a configuration (protocol version 7), with fallback at startup, and reporting limits and costs to the app (protocol version 8). Its sounds start the pedal's [sound list](sounds.md) when none is stored. DaisyControl downloads, edits and uploads configurations. The plan is in the [roadmap](../../roadmap.md).
 
 ## Model
 

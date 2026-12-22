@@ -1,6 +1,6 @@
 # Sounds
 
-Status: roadmap phase 7. Sounds on the pedal and in the control app (protocol version 6) are in place (December 2026). DaisyControl, in its own repository, does not use them yet.
+Status: roadmap phase 7. Sounds on the pedal and in the control app (protocol version 6) are in place (December 2026), and DaisyControl, in its own repository, uses them.
 
 Sources: `sounds.h/.cpp`, `pedal/soundlist.h/.cpp` (the list, which sound plays, edits, storing and the sound menu), `Perspective::SelectSound()` (switching to a sound), `core/config/` (the sound and sound list records) and `core/storage/slotstore.*`.
 
