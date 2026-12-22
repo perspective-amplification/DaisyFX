@@ -262,6 +262,9 @@ bool AppLink::HandleMessage(link::Link& link, link::MessageType type, uint8_t se
         case MessageType::PutConfiguration:
             HandlePutConfiguration(link, seq, payload, len);
             return true;
+        case MessageType::RestoreDefaults:
+            HandleRestoreDefaults(link, seq, len);
+            return true;
         case MessageType::SelectSound: {
             if (len != 1 || payload[0] >= soundList_.Count()) break;
             if (!pedal_.Playing() || soundList_.MenuOpen()) {
@@ -509,7 +512,10 @@ void AppLink::HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_
     // Audio passes through dry from here until the restart
     pedal_.HoldDry(true);
     uint32_t sequence = 0;
-    if (!store_.SaveConfiguration(record, size, false, &sequence)) {
+    // Without sounds it leaves the list as it is, which the restart would
+    // lose if the list is not stored (protocol version 22)
+    if ((incoming.sounds.empty() && !soundList_.EnsureStored())
+        || !store_.SaveConfiguration(record, size, false, &sequence)) {
         pedal_.HoldDry(false);
         logging::Error("Configuration %s: storing it failed", incoming.name);
         link.SendError(link::ErrorCode::StorageFailed, type, seq);
@@ -530,6 +536,35 @@ void AppLink::HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_
                   static_cast<unsigned>(size), static_cast<unsigned>(incoming.chains.size()),
                   static_cast<unsigned>(incoming.sounds.size()));
     // Audio stays dry until the restart
+    restartPending_ = true;
+    restartRequestedMs_ = System::GetNow();
+    link.Send(link::MessageType::Ack, seq, nullptr, 0);
+}
+
+void AppLink::HandleRestoreDefaults(link::Link& link, uint8_t seq, size_t len) {
+    constexpr uint8_t type = static_cast<uint8_t>(link::MessageType::RestoreDefaults);
+    if (len != 0) {
+        link.SendError(link::ErrorCode::BadPayload, type, seq);
+        return;
+    }
+    if (!pedal_.Playing() || soundList_.MenuOpen() || restartPending_) {
+        link.SendError(link::ErrorCode::BadState, type, seq);
+        return;
+    }
+    // Audio passes through dry from here until the restart
+    pedal_.HoldDry(true);
+    settings_.WriteHeld(soundList_.Current());  // The settings are kept
+    // The sounds first: a power cut between the two leaves the stored
+    // configuration with its own sounds, not sounds on missing chains
+    const bool forgotten = soundList_.Forget();
+    if (!forgotten || !store_.DeleteConfiguration()) {
+        if (forgotten) soundList_.UndoForget();
+        pedal_.HoldDry(false);
+        logging::Error("Restoring the defaults failed: could not write to flash");
+        link.SendError(link::ErrorCode::StorageFailed, type, seq);
+        return;
+    }
+    logging::Info("Defaults restored: the stored sounds and configuration are deleted; restarting");
     restartPending_ = true;
     restartRequestedMs_ = System::GetNow();
     link.Send(link::MessageType::Ack, seq, nullptr, 0);

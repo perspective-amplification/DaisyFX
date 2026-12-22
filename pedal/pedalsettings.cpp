@@ -312,7 +312,7 @@ void PedalSettings::ServiceWrite(uint32_t now, float peak, bool playing, size_t 
     Write(true);
 }
 
-void PedalSettings::WriteBeforeTuner(size_t currentSound) {
+void PedalSettings::WriteHeld(size_t currentSound) {
     if (!write_.Wanted() && !(StartOnLast() && currentSound != LastSound())) return;
     write_.Cancel();
     if (StartOnLast()) lastSound_->SetValue(static_cast<float>(currentSound));

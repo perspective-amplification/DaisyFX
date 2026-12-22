@@ -257,6 +257,58 @@ void TestSounds() {
     CHECK(error != config::Error::None);
 }
 
+// RESTORE_DEFAULTS (protocol version 22): sounds, then the configuration
+void TestRestoreDefaults() {
+    WatchedFlash flash;
+    PedalStore store(flash);
+    static uint8_t out[PedalStore::kMaxConfigBytes];
+    size_t len = 0;
+    std::vector<config::Sound> sounds;
+    config::Error error = config::Error::None;
+    std::vector<EffectParameter*> settings = MakeSettings();
+    const std::vector<uint8_t> a(700, 0xA1), b(5000, 0xB2);
+
+    // Nothing stored: still fine, and still nothing
+    CHECK(store.DeleteSounds() && store.DeleteConfiguration());
+    CHECK(store.LoadConfiguration(out, len) == PedalStore::LoadResult::Absent && len == 0);
+    CHECK(store.LoadSounds(sounds, error) == PedalStore::LoadResult::Absent && error == config::Error::None);
+
+    settings[0]->SetValue(430.0f);
+    CHECK(store.SaveSettings(settings, false));
+    CHECK(store.SaveConfiguration(a.data(), a.size(), false));
+    CHECK(store.SaveConfiguration(b.data(), b.size(), false));
+    CHECK(store.SaveSounds({MakeSound("delay", 3)}, false));
+
+    // Cut between the two: the stored configuration, with no list of its own
+    CHECK(store.DeleteSounds());
+    {
+        PedalStore restarted(flash);
+        CHECK(restarted.LoadSounds(sounds, error) == PedalStore::LoadResult::Absent);
+        CHECK(restarted.LoadConfiguration(out, len) == PedalStore::LoadResult::Loaded && len == b.size());
+    }
+
+    // Both gone, and the configuration beside the deletion is not a previous one
+    CHECK(store.DeleteConfiguration());
+    {
+        PedalStore restarted(flash);
+        CHECK(restarted.LoadConfiguration(out, len) == PedalStore::LoadResult::Absent && len == 0);
+        CHECK(restarted.LoadPreviousConfiguration(out, len) == PedalStore::LoadResult::Absent && len == 0);
+        CHECK(restarted.LoadSounds(sounds, error) == PedalStore::LoadResult::Absent);
+        settings[0]->SetValue(440.0f);
+        CHECK(restarted.LoadSettings(settings) == PedalStore::LoadResult::Loaded);
+        CHECK(std::fabs(settings[0]->GetValue() - 430.0f) < 0.01f);  // Kept
+    }
+
+    // An upload after it works as the first one does
+    CHECK(store.SaveConfiguration(a.data(), a.size(), false));
+    CHECK(store.LoadConfiguration(out, len) == PedalStore::LoadResult::Loaded && len == a.size());
+    CHECK(store.LoadPreviousConfiguration(out, len) == PedalStore::LoadResult::Absent);
+    CHECK(store.SaveSounds({MakeSound("chorus", 2)}, false));
+    CHECK(store.LoadSounds(sounds, error) == PedalStore::LoadResult::Loaded && sounds.size() == 1);
+
+    for (EffectParameter* p : settings) delete p;
+}
+
 void TestSettings() {
     WatchedFlash flash;
     PedalStore store(flash);
@@ -339,6 +391,7 @@ int main() {
     TestConfiguration();
     TestUploadMarker();
     TestSounds();
+    TestRestoreDefaults();
     TestSettings();
     TestDryFlag();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

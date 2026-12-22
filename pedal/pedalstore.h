@@ -74,6 +74,9 @@ public:
     // Stores a record in the copy not in use, so the one before stays.
     // sequence, if given, is set to the new copy's sequence number
     bool SaveConfiguration(const uint8_t* record, size_t len, bool dry, uint32_t* sequence = nullptr);
+    // Deletes it: Load and LoadPrevious then find none (protocol version 22:
+    // RESTORE_DEFAULTS)
+    bool DeleteConfiguration();
     // The longest record a copy holds
     size_t MaxConfigurationBytes() const { return configStore_.MaxPayload(); }
 
@@ -81,6 +84,7 @@ public:
     // says why it did not decode
     LoadResult LoadSounds(std::vector<config::Sound>& sounds, config::Error& error);
     bool SaveSounds(const std::vector<config::Sound>& sounds, bool dry);
+    bool DeleteSounds();
 
     // The settings, applied onto the given parameters (globalsettings.h)
     LoadResult LoadSettings(const std::vector<EffectParameter*>& settings);

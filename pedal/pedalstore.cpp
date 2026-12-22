@@ -24,8 +24,7 @@ static_assert(PedalStore::kMaxConfigBytes >= storage::SlotStore::PayloadFor(Peda
 uint8_t g_settingsBuffer[storage::SlotStore::kMaxPayload];
 
 PedalStore::LoadResult FromStatus(storage::SlotStore::Status status) {
-    // Missing covers both copies damaged; a slot store slot is never
-    // deleted here
+    // Missing covers both copies damaged; Deleted is RESTORE_DEFAULTS
     return status == storage::SlotStore::Status::Present ? PedalStore::LoadResult::Loaded
                                                          : PedalStore::LoadResult::Absent;
 }
@@ -44,8 +43,17 @@ PedalStore::LoadResult PedalStore::LoadConfiguration(uint8_t* out, size_t& len, 
 
 PedalStore::LoadResult PedalStore::LoadPreviousConfiguration(uint8_t* out, size_t& len, uint32_t* sequence) {
     len = 0;
+    // The copy beside a deletion is what was deleted, not one to go back to
+    if (configStore_.Load(0, out, len) == storage::SlotStore::Status::Deleted) {
+        len = 0;
+        return LoadResult::Absent;
+    }
     return FromStatus(configStore_.LoadPrevious(0, out, len, sequence));
 }
+
+bool PedalStore::DeleteConfiguration() { return configStore_.Delete(0); }
+
+bool PedalStore::DeleteSounds() { return soundStore_.Delete(0); }
 
 bool PedalStore::SaveConfiguration(const uint8_t* record, size_t len, bool dry, uint32_t* sequence) {
     DryWrite write(dryFlag_, dry);

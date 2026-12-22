@@ -64,18 +64,25 @@ const char* const kExpectedOrder[] = {
     "delay", "mod_delay", "slapback", "reverb", "parallel_delay", "chorus", "flanger",
     "phaser", "tremolo", "autowah", "autowah_v2", "motor_wah", "wah", "twelve_string",
     "drive", "compressor", "noise_gate", "tone_stack", "filter", "detune", "streets", "fly", "mysterious", "sandman",
+    "exciter", "wet_dry_wet",
 };
 constexpr size_t kExpectedCount = sizeof(kExpectedOrder) / sizeof(kExpectedOrder[0]);
+constexpr size_t kSandman = 23;
 
 void TestDefaultDecodes() {
     config::Configuration c;
     CHECK(config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c) == config::Error::None);
     CHECK(std::strcmp(c.name, "Default") == 0);
     CHECK(c.chains.size() == kExpectedCount);
-    CHECK(c.sounds.size() == kExpectedCount);
+    CHECK(c.sounds.size() == kExpectedCount + 1);
     for (size_t i = 0; i < c.chains.size() && i < kExpectedCount; i++) {
         CHECK(std::strcmp(c.chains[i].key, kExpectedOrder[i]) == 0);
-        CHECK(std::strcmp(c.sounds[i].chain, kExpectedOrder[i]) == 0);
+    }
+    // A sound for each at its defaults, and the flanger again before Sandman
+    CHECK(std::strcmp(kExpectedOrder[kSandman], "sandman") == 0);
+    for (size_t i = 0; i < c.sounds.size() && i < kExpectedCount + 1; i++) {
+        const char* expected = i == kSandman ? "flanger" : kExpectedOrder[i < kSandman ? i : i - 1];
+        CHECK(std::strcmp(c.sounds[i].chain, expected) == 0);
         CHECK(c.sounds[i].values.empty());
     }
     // The factory chains are chain records, the rest single effects

@@ -180,6 +180,7 @@
     <button id="configShow" disabled>Show configuration</button>
     <button id="configDownload" disabled>Download to file</button>
     <label>Upload file <input type="file" id="configUpload" accept=".bin" disabled></label>
+    <button id="restoreDefaults" disabled>Restore defaults</button>
   </div>
   <div id="configOut"></div>
 </fieldset>
@@ -213,14 +214,14 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 21;
+const PROTOCOL_VERSION = 22;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
   GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18, GET_SETTINGS: 0x19, DESCRIBE_TYPE: 0x1A,
   SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25, SET_SETTING: 0x26, SET_FUNCTION: 0x27,
-  PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35,
+  PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35, RESTORE_DEFAULTS: 0x36,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
   STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A, TYPE_DESCRIPTION: 0x9B, TUNER: 0x9C,
   ERROR: 0xFF,
@@ -503,7 +504,7 @@ function setConnected(on) {
   document.getElementById("level").disabled = !on;
   for (const id of ["stateBtn", "listBtn", "describeBtn", "valuesBtn", "chainBtn", "typeKey", "typeBtn"]) document.getElementById(id).disabled = !on;
   document.getElementById("liveOn").disabled = !on;
-  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload", "limitsShow", "settingsShow"]) {
+  for (const id of ["soundList", "soundBackup", "soundRestore", "configShow", "configDownload", "configUpload", "restoreDefaults", "limitsShow", "settingsShow"]) {
     document.getElementById(id).disabled = !on;
   }
   if (!on) stopLive();
@@ -1684,6 +1685,15 @@ $("configUpload").onchange = async (e) => {
         "the configuration included. Upload again to read the new version."
       : `Upload failed: ${err.message}; the pedal keeps its configuration (the log says why)`;
   }
+};
+
+$("restoreDefaults").onclick = async () => {
+  if (!confirm("Delete the pedal's stored sounds and configuration, and go back to the ones built into its firmware? " +
+               "The settings stay. The pedal restarts.")) return;
+  try {
+    await request(T.RESTORE_DEFAULTS, new Uint8Array(0), 5000);
+    configOut.textContent = "Restored. The pedal restarts now: connect again to see the built-in configuration.";
+  } catch (err) { configOut.textContent = `Restore failed: ${err.message}; the pedal keeps its sounds and configuration`; }
 };
 
 $("liveSound").onchange = (e) => liveRequest(T.SELECT_SOUND, Uint8Array.of(Number(e.target.value)));

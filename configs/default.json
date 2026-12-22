@@ -1,6 +1,6 @@
 {
   "name": "Default",
-  "note": "The built-in configuration, used when no valid one is stored: the single effects and the standard chains in the order the pedal has always listed them, each with one sound at its defaults. DaisyControl offers it as a starting point. A chain entry is an effect by type key or a chain written out in full, as in DaisyControl's files; the standard chains come from the DaisyChains library (https://github.com/perspective-amplification/DaisyChains), with their authors' credits, and chainc.py checks these copies match it.",
+  "note": "The built-in configuration, used when no valid one is stored: the single effects and the standard chains in the order the pedal has always listed them, newer ones last, each with one sound at its defaults, and a second flanger sound just before Sandman, to step between the two. DaisyControl offers it as a starting point. A chain entry is an effect by type key or a chain written out in full, as in DaisyControl's files; the standard chains come from the DaisyChains library (https://github.com/perspective-amplification/DaisyChains), with their authors' credits, and chainc.py checks these copies match it.",
   "chains": [
     {"effect": "delay"},
     {"effect": "mod_delay"},
@@ -361,6 +361,118 @@
          "note": "3 for the album grind, 2 if it feels too compressed",
          "map": [{"to": "drive", "id": 1, "note": "Stages"}]}
       ]
+    }},
+    {"chain": {
+      "key": "exciter",
+      "name": "Exciter",
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "requires": "1.5.0",
+      "note": "Adds sparkle that turning up the treble cannot: new harmonics above the notes played, in the manner of a studio exciter. The guitar passes through untouched; beside it a quiet copy keeps only its highs, drives them into new harmonics, and cuts again whatever the drive made lower down. K3 sets how high the effect starts, K2 how hard the copy is driven, K1 how much of it is heard. Start with K1 at 0 and raise it until you just miss it when it goes. It brings up hiss with the highs, so turn K1 or K2 down for a noisy guitar.",
+      "tree": {"series": [
+        {"parallel": [
+          {"series": [
+            {"effect": "filter", "as": "highs"},
+            {"effect": "drive", "as": "drive"},
+            {"effect": "filter", "as": "tidy"}
+          ], "as": "excite"}
+        ], "as": "blend"}
+      ]},
+      "fixed": [
+        {"node": "blend", "id": 128, "value": 1, "note": "Dry level: the guitar as it is"},
+        {"node": "highs", "id": 0, "value": 0, "note": "Type: high-pass"},
+        {"node": "tidy", "id": 0, "value": 0, "note": "Type: high-pass"},
+        {"node": "drive", "id": 1, "value": 0, "note": "Stages: 2, the mildest"},
+        {"node": "drive", "id": 3, "value": 0, "note": "Scoop: none, as the highs are all there is"}
+      ],
+      "start": [
+        {"node": "tidy", "id": 4, "value": 1, "note": "Slope: 24 dB, to clear what the drive makes lower down"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Amount", "min": 0, "max": 1, "default": 0.25, "row": 0, "scale": 100,
+         "knob": {"index": 0}, "macro": "mix",
+         "map": [{"to": "blend", "id": 144, "note": "Level of the new harmonics"}]},
+        {"id": 1, "name": "K2 Drive", "min": 12, "max": 48, "default": 36, "row": 1, "step": 0.5,
+         "knob": {"index": 1}, "macro": "depth",
+         "note": "Gain, dB",
+         "map": [{"to": "drive", "id": 0, "note": "Gain, dB"},
+                 {"to": "drive", "id": 5, "scale": -0.5, "offset": 0, "note": "Level, dB"}]},
+        {"id": 2, "name": "K3 Tune", "min": 700, "max": 6000, "default": 2500, "row": 2, "step": 10,
+         "knob": {"index": 2, "curve": "log"},
+         "note": "Hz: where the effect starts",
+         "map": [{"to": "highs", "id": 1, "note": "Freq, Hz"},
+                 {"to": "tidy", "id": 1, "note": "Freq, Hz"}]},
+        {"id": 3, "name": "K4 Even", "min": 0, "max": 1, "default": 0.45, "row": 3, "scale": 100,
+         "knob": {"index": 3},
+         "note": "How uneven the drive is: up for more even harmonics, which sound sweeter",
+         "map": [{"to": "drive", "id": 2, "note": "Asym"}]}
+      ]
+    }},
+    {"chain": {
+      "key": "wet_dry_wet",
+      "name": "Wet/Dry/Wet",
+      "schema": 2,
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 2,
+      "requires": "1.5.0",
+      "note": "A dry centre with a detuned copy on each side, for two amplifiers or headphones. A compressor and a light drive feed everything. The dry signal goes to both outputs; beside it the left output has a copy a little flat and about 12 ms late, and the right one a little sharp and about 18 ms late, by K2's cents, each with its bass cut, and a stereo reverb sits behind. K1 sets how loud the sides are, K6 the centre. Use both outputs: with one, the copies mix with the centre and it sounds like a chorus.",
+      "tree": {"series": [
+        {"effect": "compressor", "as": "comp"},
+        {"effect": "drive", "as": "drive"},
+        {"parallel": [
+          {"split": [
+            {"series": [{"effect": "filter", "as": "filter_l"}, {"effect": "detune", "as": "detune_l"}], "as": "left"},
+            {"series": [{"effect": "filter", "as": "filter_r"}, {"effect": "detune", "as": "detune_r"}], "as": "right"}
+          ], "as": "sides"},
+          {"effect": "reverb", "as": "reverb"}
+        ], "as": "blend"}
+      ]},
+      "fixed": [
+        {"node": "drive", "id": 1, "value": 0, "note": "Stages: 2, the mildest"},
+        {"node": "filter_l", "id": 0, "value": 0, "note": "Type: high-pass"},
+        {"node": "filter_r", "id": 0, "value": 0, "note": "Type: high-pass"},
+        {"node": "detune_l", "id": 0, "value": 1, "note": "Mix: wet only"},
+        {"node": "detune_r", "id": 0, "value": 1, "note": "Mix: wet only"},
+        {"node": "reverb", "id": 0, "value": 1, "note": "Mix: wet only"}
+      ],
+      "start": [
+        {"node": "comp", "id": 0, "value": -24, "note": "Threshold, dB"},
+        {"node": "comp", "id": 1, "value": 3, "note": "Ratio"},
+        {"node": "comp", "id": 2, "value": 15, "note": "Attack, ms"},
+        {"node": "comp", "id": 3, "value": 150, "note": "Release, ms"},
+        {"node": "comp", "id": 4, "value": 4, "note": "Makeup, dB"},
+        {"node": "drive", "id": 3, "value": 3, "note": "Scoop, dB"},
+        {"node": "filter_l", "id": 1, "value": 150, "note": "Freq, Hz: keeps the lows in the centre"},
+        {"node": "filter_r", "id": 1, "value": 150, "note": "Freq, Hz"},
+        {"node": "detune_l", "id": 2, "value": 12, "note": "Delay, ms"},
+        {"node": "detune_r", "id": 2, "value": 18, "note": "Delay, ms: not the left's, so the two copies stay apart"},
+        {"node": "reverb", "id": 2, "value": 5000, "note": "Cutoff, Hz"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Width", "min": 0, "max": 1, "default": 0.3, "row": 0, "scale": 100,
+         "knob": {"index": 0}, "macro": "mix",
+         "map": [{"to": "blend", "id": 144, "note": "Level of the two sides"}]},
+        {"id": 1, "name": "K2 Detune", "min": 0, "max": 25, "default": 9, "row": 1, "step": 0.5,
+         "knob": {"index": 1}, "macro": "depth",
+         "note": "Cents: the left this much flat, the right this much sharp",
+         "map": [{"to": "detune_l", "id": 1, "scale": -1, "note": "Cents"},
+                 {"to": "detune_r", "id": 1, "note": "Cents"}]},
+        {"id": 2, "name": "K3 Drive", "min": 0, "max": 24, "default": 9, "row": 2, "step": 0.5,
+         "knob": {"index": 2},
+         "note": "Gain, dB; the level comes down with it to keep the loudness about even",
+         "map": [{"to": "drive", "id": 0, "note": "Gain, dB"},
+                 {"to": "drive", "id": 5, "scale": -0.85, "offset": 1.5, "note": "Level, dB"}]},
+        {"id": 3, "name": "K4 Reverb Time", "min": 0, "max": 0.95, "default": 0.7, "row": 3, "scale": 100,
+         "knob": {"index": 3}, "macro": "feedback",
+         "map": [{"to": "reverb", "id": 1, "note": "Feedback"}]},
+        {"id": 4, "name": "K5 Reverb", "min": 0, "max": 1, "default": 0.2, "row": 4, "scale": 100,
+         "knob": {"index": 4}, "macro": "mix", "primary": false,
+         "map": [{"to": "blend", "id": 145, "note": "Level of the reverb"}]},
+        {"id": 5, "name": "K6 Centre", "min": 0, "max": 1, "default": 1, "row": 5, "scale": 100,
+         "knob": {"index": 5},
+         "map": [{"to": "blend", "id": 128, "note": "Dry level"}]}
+      ]
     }}
   ],
   "sounds": [
@@ -387,6 +499,9 @@
     {"chain": "streets"},
     {"chain": "fly"},
     {"chain": "mysterious"},
-    {"chain": "sandman"}
+    {"chain": "flanger"},
+    {"chain": "sandman"},
+    {"chain": "exciter"},
+    {"chain": "wet_dry_wet"}
   ]
 }

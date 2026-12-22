@@ -13,7 +13,7 @@ A sound saved from the pedal stores every parameter of its chain except internal
 ## Startup
 
 1. If the stored list (below) is valid, the pedal uses it. A sound whose chain is not built, or whose values were saved with another schema version, is kept and shows as invalid. So, from protocol version 15, is a sound whose chain is built with the same schema version but whose values do not fit it (`CheckSound()`: a parameter ID the chain lacks, or a value it cannot take), which only an uploaded configuration can store, since `PUT_SOUNDS` refuses one; before, such a sound was played with whatever its values did. `SoundList::LogInvalid()` logs each invalid sound, its position, name and why, and the count.
-2. Otherwise it stores the configuration's sounds as the list, the last of them dropped if there are more than 64.
+2. Otherwise it uses the configuration's sounds as the list, the last of them dropped if there are more than 64, without storing them. The list is stored the first time it changes (a save, the sound menu, `PUT_SOUNDS`), or when a configuration without sounds is uploaded, which must leave the list as it is (`SoundList::EnsureStored()`). So a pedal whose sounds nobody has changed gets a new firmware's built-in sounds with its chains; before protocol version 22 the first startup stored them, and they stayed. `RESTORE_DEFAULTS` deletes a stored list ([configurations](configurations.md#storing-and-uploading)).
 3. The pedal starts at sound 1, or with the Start On setting at Last, the last sound used, if the list still has it ([storage](presets-and-storage.md#global-settings)).
 
 ## Switching

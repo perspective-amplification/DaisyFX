@@ -1061,7 +1061,7 @@ void Perspective::EnterTunerMode() {
 
     // A settings write waiting for a quiet moment goes now: the tuner mutes
     // the output, so the audio is not passed through dry for it
-    settings_.WriteBeforeTuner(soundList_.Current());
+    settings_.WriteHeld(soundList_.Current());
 
     // Init direct-poll state for exit detection
     tunerSw1ReleasedOnce_ = false;

@@ -96,9 +96,9 @@ public:
     // Settings written at a quiet moment. Call often with the loudest
     // sample since the last call; playing is false in the menu and the tuner
     void ServiceWrite(uint32_t now, float peak, bool playing, size_t currentSound);
-    // Writes a held change now, without passing audio dry, on entering the
-    // tuner (which mutes the output)
-    void WriteBeforeTuner(size_t currentSound);
+    // Writes a held change now, without passing audio dry itself: on entering
+    // the tuner (which mutes the output), and before RESTORE_DEFAULTS restarts
+    void WriteHeld(size_t currentSound);
     // The sound the pedal started on, so it is not written again
     void NoteStartSound(size_t sound) { trackedSound_ = sound; }
 

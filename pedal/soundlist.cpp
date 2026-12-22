@@ -20,17 +20,19 @@ SoundList::SoundList(Hardware& hardware, PedalStore& store, const std::vector<Ef
 void SoundList::Load(const config::Configuration& configuration) {
     config::Error error = config::Error::None;
     PedalStore::LoadResult result = store_.LoadSounds(sounds_, error);
-    if (result == PedalStore::LoadResult::Loaded) {
+    stored_ = result == PedalStore::LoadResult::Loaded;
+    if (stored_) {
         logging::Info("Sounds: %u loaded", static_cast<unsigned>(sounds_.size()));
         LogInvalid();
         return;
     }
     if (result == PedalStore::LoadResult::Unreadable) {
-        logging::Error("Sounds: the stored list does not decode (%s); making one again",
+        logging::Error("Sounds: the stored list does not decode (%s); not used",
                        config::ErrorName(error));
     }
 
-    // None stored: the configuration's sounds, at most a list's worth
+    // None stored: the configuration's sounds, at most a list's worth. Not
+    // stored until they change, so a firmware update's new ones are used
     sounds_ = configuration.sounds;
     if (sounds_.size() > config::kMaxSounds) sounds_.resize(config::kMaxSounds);
     if (sounds_.empty() && !effects_.empty()) {
@@ -38,9 +40,8 @@ void SoundList::Load(const config::Configuration& configuration) {
         std::strncpy(sound.chain, effects_[0]->GetTypeKey(), config::kKeyLen - 1);
         sounds_.push_back(sound);
     }
-    logging::Info("Sounds: made %u from the configuration", static_cast<unsigned>(sounds_.size()));
+    logging::Info("Sounds: %u from the configuration", static_cast<unsigned>(sounds_.size()));
     LogInvalid();
-    Save(false);  // At startup, as before: not passed dry
 }
 
 // Each sound that cannot be played, and why: it shows Invalid and passes
@@ -61,11 +62,18 @@ void SoundList::LogInvalid() const {
 bool SoundList::Save(bool dry) {
     bool ok = store_.SaveSounds(sounds_, dry);
     if (ok) {
+        stored_ = true;
         logging::Info("Sounds: saved (%u sounds)", static_cast<unsigned>(sounds_.size()));
     } else {
         logging::Error("Sounds: saving the list failed");
     }
     return ok;
+}
+
+bool SoundList::Forget() {
+    if (!store_.DeleteSounds()) return false;
+    pendingSave_ = false;
+    return true;
 }
 
 const config::Sound& SoundList::Select(size_t index) {

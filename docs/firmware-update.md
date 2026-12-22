@@ -85,6 +85,7 @@ Needs Chrome or Edge (WebUSB and Web Serial). On Windows, see the driver step be
 
 The storage area is never written by an update, so the stored sounds, configuration and settings stay where they are. What the new firmware makes of them:
 
+- With no stored configuration, the pedal runs the new firmware's built-in one, and with no stored sound list (none is stored until a sound is saved or the list changed, from protocol version 22), its sounds. DaisyControl's Restore defaults returns a pedal to that.
 - A newer release keeps them if it can still read them. While the only pedals are the owner's (decided 2026-12-15; [compatibility](protocol.md#compatibility)), a release may instead change a stored format with a deliberate reset, as its notes say ([storage compatibility rules](design/presets-and-storage.md#compatibility-rules)), so back up the sounds and the configuration in DaisyControl before updating. DaisyFX v1.0.0 to v1.1.0 kept them, migrating where a format changed.
 - Going back to an older release is not promised to read what a newer one stored. Back up the sounds and the configuration first; nothing is erased, so updating forward again finds them.
 

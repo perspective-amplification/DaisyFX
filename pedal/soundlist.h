@@ -48,8 +48,8 @@ public:
     // (protocol version 16; SoundListVersionStart())
     void StartVersionAt(uint16_t start) { version_ = start; }
 
-    // Loads the stored list, or makes one from the configuration's sounds
-    // and stores it
+    // Loads the stored list, or makes one from the configuration's sounds,
+    // which is stored only once it changes (protocol version 22)
     void Load(const config::Configuration& configuration);
     // Makes index the current sound (in range), not edited, and returns it
     const config::Sound& Select(size_t index);
@@ -59,6 +59,13 @@ public:
 
     // Writes the list if the menu changed it, outside event handling
     void ServicePendingSave();
+    // Stores the list if it is still the configuration's own, before an
+    // upload without sounds, which must leave the list as it is
+    bool EnsureStored() { return stored_ || Save(false); }
+    // Deletes the stored list, for RESTORE_DEFAULTS; the one in use stays
+    // until the restart. UndoForget() stores it again, if one was stored
+    bool Forget();
+    void UndoForget() { if (stored_) Save(false); }
     // Drops a write the menu queued: the list is being replaced
     void CancelPendingSave() { pendingSave_ = false; }
     // Replaces the list with incoming and stores it; incoming gets the old
@@ -97,6 +104,7 @@ private:
     std::vector<config::Sound> sounds_;
     size_t current_ = 0;
     bool edited_ = false;
+    bool stored_ = false;       // Flash holds a list; if not, this is the configuration's own
     bool pendingSave_ = false;  // Write the list from ServicePendingSave()
     uint16_t version_ = 1;
 

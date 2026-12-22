@@ -18,7 +18,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <algorithm>
 #include <cmath>
@@ -37,7 +37,9 @@
 #include "effects/reverbeffect.h"
 #include "effects/twelvestringeffect.h"
 #include "effects/delayeffect.h"
+#include "effects/detuneeffect.h"
 #include "effects/driveeffect.h"
+#include "effects/filtereffect.h"
 #include "effects/noisegateeffect.h"
 #include "effects/tonestackeffect.h"
 #include "effects/slapbackdelayeffect.h"
@@ -78,6 +80,8 @@ Effect* CreateHostPrimitive(const char* key) {
     if (std::strcmp(key, "flanger") == 0) return new FlangerEffect();
     if (std::strcmp(key, "reverb") == 0) return new ReverbEffect();
     if (std::strcmp(key, "slapback") == 0) return new SlapbackDelayEffect();
+    if (std::strcmp(key, "filter") == 0) return new FilterEffect();
+    if (std::strcmp(key, "detune") == 0) return new DetuneEffect();
     return nullptr;
 }
 
@@ -462,8 +466,17 @@ void TestMysterious() {
     delete chain;
 }
 
+// Built in from December 2026. Each control at both ends, in both paths.
+void TestExciterAndWetDryWet() {
+    const Setting exciter[] = {{0, 0.0f}, {0, 1.0f}, {1, 12.0f}, {1, 48.0f}, {2, 700.0f}, {2, 6000.0f}, {3, 0.0f}, {3, 1.0f}};
+    delete CheckChain("exciter", exciter, sizeof(exciter) / sizeof(exciter[0]));
+    const Setting wet[] = {{0, 0.0f}, {0, 1.0f}, {1, 0.0f}, {1, 25.0f}, {2, 0.0f}, {2, 24.0f},
+                           {3, 0.0f}, {3, 0.95f}, {4, 0.0f}, {4, 1.0f}, {5, 0.0f}, {5, 1.0f}};
+    delete CheckChain("wet_dry_wet", wet, sizeof(wet) / sizeof(wet[0]));
+}
+
 void TestRecords() {
-    CHECK(FactoryChains().size() == 5);  // The five standard chains of the built-in configuration
+    CHECK(FactoryChains().size() == 7);  // The seven standard chains of the built-in configuration
     for (const Record& r : FactoryChains()) {
         chain::Spec spec;
         chain::Error e = chain::Decode(r.data, r.size, spec);
@@ -526,14 +539,18 @@ std::vector<float> RunStereo(Effect* e, const std::vector<float>& in) {
 }
 
 void TestLeavingClears() {
-    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman"};
+    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet"};
     const std::vector<float> in = TestSignal(48000, 4);
     const std::vector<float> silence(48000, 0.0f);
     for (const char* key : keys) {
+        // Sandman and Exciter have no delay or reverb: nothing to keep
+        const bool keepsNothing = std::strcmp(key, "sandman") == 0 || std::strcmp(key, "exciter") == 0;
         for (int mode = 0; mode < 3; ++mode) {  // Stay, cleared in passes, selected again mid-clear
             ChainEffect* chain = MakeChain(key);
+            CHECK(chain != nullptr);
             if (!chain) continue;
             chain->Init(kSampleRate);
+            CHECK(chain->IsValid());  // An invalid one passes audio through
             chain->OnSelected();
             chain->Update();
             RunStereo(chain, in);
@@ -572,8 +589,7 @@ void TestLeavingClears() {
             const float tail = Peak(after);
             if (mode == 0) {
                 std::printf("  %s: stays, tail %.3g\n", key, tail);
-                // Sandman has no delay or reverb: nothing to keep
-                if (std::strcmp(key, "sandman") != 0) CHECK(tail > 0.01f);
+                if (!keepsNothing) CHECK(tail > 0.01f);
             } else {
                 std::printf("  %s: %s, %zu KB, %zu passes, %zu KB in the switch, then %.3g\n", key,
                             mode == 1 ? "cleared" : "selected again mid-clear", total / 1024, passes,
@@ -581,7 +597,7 @@ void TestLeavingClears() {
                 CHECK(chain->StaleAudioBytes() == 0);
                 if (mode == 1) CHECK(inSwitch == 0 && passes == (total + kPassBytes - 1) / kPassBytes);
                 if (mode == 2 && total > kPassBytes) CHECK(inSwitch == total - kPassBytes);
-                if (std::strcmp(key, "sandman") == 0) {
+                if (keepsNothing) {
                     CHECK(total == 0);  // Nothing kept, nothing cleared
                 } else {
                     CHECK(total > 0 && !kept.empty());
@@ -604,6 +620,7 @@ int main() {
     TestRecords();
     TestSandman();
     TestFly();
+    TestExciterAndWetDryWet();
     TestMysterious();
     TestParallelDelay();
     TestStreets();

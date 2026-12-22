@@ -83,7 +83,7 @@ public:
     // kSyncIntervalMs: SETTINGS, STATE, TUNER and VALUES_CHANGED
     void Service();
 
-    // After PUT_CONFIGURATION: restart once the reply has gone
+    // After PUT_CONFIGURATION or RESTORE_DEFAULTS: restart once the reply has gone
     bool RestartPending() const { return restartPending_; }
     bool RestartDue(uint32_t now) const { return restartPending_ && now - restartRequestedMs_ >= kRestartDelayMs; }
 
@@ -103,6 +103,8 @@ private:
     // Protocol version 7: the configuration
     void HandleGetConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
     void HandlePutConfiguration(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
+    // Protocol version 22: back to the built-in configuration and its sounds
+    void HandleRestoreDefaults(link::Link& link, uint8_t seq, size_t len);
     // Protocol version 8: limits and costs
     void HandleGetLimits(link::Link& link, uint8_t seq, size_t len);
     void HandleGetCosts(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);

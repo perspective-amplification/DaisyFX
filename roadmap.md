@@ -290,9 +290,30 @@ Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl
 - [x] Tried on the stereo build: all good (the owner, 2026-12-22).
 - [x] Released 2026-12-22 as v1.6.0, with DaisyControl v1.16.0; the published files checked against the index and the GitHub release. The site's deploy failed twice, as GitHub had not yet listed the upload; the release workflow now waits for it.
 
+## Built-in configuration: Exciter and Wet/Dry/Wet
+
+- [x] Added 2026-12-22 (asked for by the owner), copied from DaisyChains, at the end of `configs/default.json` with a sound each: 26 entries. Also a second flanger sound just before Sandman, so 27 sounds. For the release after v1.6.0; a pedal with a stored configuration or sound list keeps its own until its [defaults are restored](#restore-the-defaults).
+
+## Restore the defaults
+
+Asked for by the owner 2026-12-22, who keeps no sounds of their own: going back to the built-in configuration must always give a good baseline, and updates should then bring new default chains and sounds. Planned and agreed the same day.
+
+- [x] Protocol version 22: `RESTORE_DEFAULTS`, in the [protocol](docs/protocol.md#restore_defaults-0x36), the firmware and the test page. The sound list is no longer stored at the first startup, so the built-in sounds follow the firmware until one is saved. Host tests cover the storage, a power cut between the two deletions included.
+- [ ] Try on both builds: save a sound, change a setting, restore, and see the 27 built-in sounds in order with the setting kept.
+- [ ] Release, with DaisyControl's button. Both pedals have a list stored by earlier firmware: press Restore defaults once on each after updating.
+
 ## Proposal: cab impulse responses over the control link
 
-Asked by the owner 2026-12-15, parked until the measurement check's step 7 and split blocks are done; not planned in detail or started. The amp build's cab simulator (`effects/cabsimeffect.cpp`, on channel 1, never part of a chain) is a set of filters: low cut, resonance and presence peaks, a fourth-order rolloff and level. A recorded cab impulse response (IR) would sound closer to a real cabinet. It matters only for the DI output (to a desk or PA); a rig that plays through a real speaker has no use for it. The hardware has no SD card, so the IRs would come from the control app.
+Asked by the owner 2026-12-15; planned and agreed 2026-12-22 (below). The amp build's cab simulator (`effects/cabsimeffect.cpp`, on channel 1, never part of a chain) is a set of filters: low cut, resonance and presence peaks, a fourth-order rolloff and level. A recorded cab impulse response (IR) would sound closer to a real cabinet. It matters only for the DI output (to a desk or PA); a rig that plays through a real speaker has no use for it. The hardware has no SD card, so the IRs would come from the control app.
+
+The plan:
+
+1. [ ] **Measure the cost** on the pedal before building the rest, with a test firmware ([measurement check](docs/measurement-check.md) step 9): made-up IRs of 1024 and 2048 samples. The aim is 10% of a block or less; if 2048 costs too much, 1024. Written 2026-12-22 and checked on a PC (the convolver matches direct convolution, with no added delay); not yet run on a pedal. An IR of 2048 samples needs 43 KB read on every block, more than the processor's cache holds, so which memory it is in matters as much as the arithmetic: the test compares three.
+2. [ ] **Protocol version 23 and the firmware**: the document first (listing, uploading and deleting IRs), then storage (8 slots of up to 2048 samples, two copies each, 128 KB at `0x780000`), a Cab setting for the whole pedal (Filters, or IR 1 to 8) and switching without a click. With an IR, the cab level still applies; the filters do not run. The filters stay the default. The amp build's chain limits come down by what step 1 measures. The stereo build keeps stored IRs and does not use them.
+3. [ ] **DaisyControl**: reading a `.wav`, converting its sample rate, one channel of a stereo file, trimming the start, fading a long one, evening out the level, and uploading after a confirmation. No IRs come with the app, as most are licensed; the pedal does not send them back.
+4. [ ] **Listening** by the owner against the filters, on headphones, an interface or a full-range speaker, then release both together.
+
+The notes it was planned from, where the plan above decides otherwise it holds:
 
 - **Upload**: a new message, for example `PUT_CAB_IR`, paged as `PUT_CONFIGURATION` is, checked page by page and written to flash on the last, then `ACK`. It changes the pedal, so the app sends it only when the user acts, with a confirmation. It takes a protocol version of its own, after split blocks (version 20). The protocol document comes first.
 - **Size**: a cab IR is typically 1024 to 2048 samples at 48 kHz (21 to 43 ms): 4 to 8 KB as 32-bit floats, half as 16-bit. Which length, sample format and sample rates to accept is to decide; the app would convert a `.wav` file to it.
