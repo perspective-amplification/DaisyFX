@@ -326,7 +326,7 @@ The plan:
    - [x] On a pedal: the owner found it all good on the amp build (2026-12-22, v1.7.0-2-gca68e56), with DaisyControl run locally. The `in play` figures with an IR were not written down, so the amp levels rest on the startup timings.
 3. [x] **DaisyControl** (2026-12-22): reading a `.wav`, converting its sample rate, one channel of a stereo file, trimming the start, fading a long one, evening out the level, and uploading after a confirmation. No IRs come with the app, as most are licensed; the pedal does not send them back.
 4. [x] **Listening** by the owner on the amp build: all good (2026-12-22).
-5. [ ] **Release** both, the firmware first: v1.8.0, prepared 2026-12-22, with DaisyControl v1.18.0.
+5. [x] **Release**: 2026-12-22 as v1.8.0, with DaisyControl v1.18.0; the published files checked against the index, the GitHub release and the rehearsed build. Not yet run on the stereo build.
 
 The notes it was planned from, where the plan above decides otherwise it holds:
 
