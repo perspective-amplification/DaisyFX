@@ -314,7 +314,8 @@ void TestSandman() {
 
 void TestFly() {
     const Setting settings[] = {
-        {0, 0.0f}, {0, 1.0f}, {1, 250.0f}, {1, 1600.0f}, {2, 300.0f}, {2, 2200.0f},
+        {0, 0.0f}, {0, 1.0f}, {1, 400.0f}, {1, 1600.0f}, {2, 300.0f}, {2, 2200.0f},
+        {7, 0.0f}, {7, 18.0f}, {8, 0.4f}, {8, 0.9f},
         {3, 0.0f}, {3, 0.8f}, {4, 0.0f}, {4, 0.65f},
         {5, 300.0f}, {5, 1500.0f},       // Tempo mode: the beat
         {255, 2.5f},                      // Tap tempo, 150 BPM
@@ -322,7 +323,22 @@ void TestFly() {
         {255, 1.5f},                      // Tap in time mode
         {6, 1.0f}, {5, 10.0f},
     };
-    delete CheckChain("fly", settings, sizeof(settings) / sizeof(settings[0]));
+    ChainEffect* chain = CheckChain("fly", settings, sizeof(settings) / sizeof(settings[0]));
+    if (!chain) return;
+
+    // Sens sets the level the wah hears, and the makeup after it undoes all
+    // but 3 dB of that
+    Effect* trim = chain->GetNode(1);
+    Effect* lift = chain->GetNode(3);
+    CHECK(trim && std::strcmp(trim->GetTypeKey(), "tone_stack") == 0);
+    CHECK(lift && std::strcmp(lift->GetTypeKey(), "compressor") == 0);
+    for (float sens : {0.0f, 6.0f, 18.0f}) {
+        chain->FindParameterById(7)->SetValue(sens);
+        chain->Update();
+        CHECK(std::fabs(trim->FindParameterById(4)->GetValue() - (sens - 24.0f)) < 1e-3f);
+        CHECK(std::fabs(lift->FindParameterById(4)->GetValue() - (21.0f - sens)) < 1e-3f);
+    }
+    delete chain;
 }
 
 void TestParallelDelay() {

@@ -137,7 +137,7 @@ The fullest configuration (stereo, DaisyFX v1.0.0, 2026-12-14, measurement check
 | filter | 0.8 KB | - | under 1% |
 | detune | 0.7 KB | 32 KB | 4-5% |
 | streets | 9.7 KB | 1.8 MB | 11% |
-| fly | 6.0 KB | 750 KB | 29% |
+| fly (before its rework, 2026-12-22) | 6.0 KB | 750 KB | 29% |
 | mysterious (before its rework, 2026-12-22) | 8.7 KB | 1.3 MB | 61% |
 | sandman | 5.5 KB | - | 16-19% |
 
