@@ -17,7 +17,7 @@ namespace {
 // Each reverb has its own ReverbSc (about 400 KB), claimed at Init() and
 // kept, so selecting a chain with a reverb clears nothing. Before, one shared
 // ReverbSc was cleared on every selection: 435 us of dry audio.
-static constexpr size_t kReverbInstances = 4;
+static constexpr size_t kReverbInstances = 8;
 static daisysp::ReverbSc DSY_SDRAM_BSS g_reverbStorage[kReverbInstances];
 static InstancePool<daisysp::ReverbSc, kReverbInstances> g_reverbPool(g_reverbStorage);
 

@@ -225,14 +225,14 @@ void TestReverb() {
     CheckIndependent<ReverbEffect>("reverb");
     CheckKeptOnSelection<ReverbEffect>("reverb");
 
-    // Four reverbs fit; a fifth passes audio through unchanged
+    // Eight reverbs fit; a ninth passes audio through unchanged
     std::vector<std::unique_ptr<ReverbEffect>> reverbs;
-    for (int i = 0; i < 4; ++i) reverbs.push_back(Make<ReverbEffect>());
-    auto fifth = Make<ReverbEffect>();
+    for (int i = 0; i < 8; ++i) reverbs.push_back(Make<ReverbEffect>());
+    auto ninth = Make<ReverbEffect>();
     std::vector<float> in = Impulse(4800);
     in[100] = 0.5f;
-    CHECK(Run(*fifth, in) == in);
-    CHECK(Peak(Run(*reverbs[3], Impulse(4800))) > 0.0f);
+    CHECK(Run(*ninth, in) == in);
+    CHECK(Peak(Run(*reverbs[7], Impulse(4800))) > 0.0f);
     // Freeing one lets the next reverb have it
     reverbs.pop_back();
     auto again = Make<ReverbEffect>();

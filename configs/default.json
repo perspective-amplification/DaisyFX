@@ -493,6 +493,65 @@
          "knob": {"index": 5},
          "map": [{"to": "blend", "id": 128, "note": "Dry level"}]}
       ]
+    }},
+    {"chain": {
+      "key": "waterfall",
+      "name": "Waterfall",
+      "schema": 1,
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 2,
+      "requires": "1.5.0",
+      "note": "A clean, chiming arpeggio sound for the Stone Roses' Waterfall. The bass is trimmed, a gentle compressor evens the notes out and a little treble is added; then a slow, shallow chorus, one short quiet echo and some reverb. The chorus is this chain's reading of the record's shimmer: no source says what was used. K4 Low Cut is for the guitar: up if a semi-hollow or a neck pickup sounds woolly, down if a single coil sounds thin. Turn K6 Reverb to 0 if the amp has its own. Play it into a clean amp.",
+      "tree": {"series": [
+        {"effect": "filter", "as": "lowcut"},
+        {"effect": "compressor", "as": "comp"},
+        {"effect": "tone_stack", "as": "tone"},
+        {"effect": "chorus", "as": "chorus"},
+        {"effect": "slapback", "as": "echo"},
+        {"effect": "reverb", "as": "reverb"}
+      ]},
+      "fixed": [
+        {"node": "lowcut", "id": 0, "value": 0, "note": "Type: high-pass"}
+      ],
+      "start": [
+        {"node": "lowcut", "id": 4, "value": 0, "note": "Slope: 12 dB"},
+        {"node": "comp", "id": 0, "value": -24, "note": "Threshold, dB"},
+        {"node": "comp", "id": 1, "value": 2.5, "note": "Ratio"},
+        {"node": "comp", "id": 2, "value": 15, "note": "Attack, ms: lets the pick through"},
+        {"node": "comp", "id": 3, "value": 150, "note": "Release, ms"},
+        {"node": "comp", "id": 4, "value": 5.5, "note": "Makeup, dB"},
+        {"node": "tone", "id": 3, "value": 3, "note": "Treble, dB: the chime"},
+        {"node": "chorus", "id": 3, "value": 0, "note": "Feedback"},
+        {"node": "chorus", "id": 4, "value": 8, "note": "Delay, ms"},
+        {"node": "echo", "id": 1, "value": 0.15, "note": "Feedback: one repeat and a hint of a second"},
+        {"node": "echo", "id": 2, "value": 110, "note": "Time, ms"},
+        {"node": "reverb", "id": 1, "value": 0.7, "note": "Feedback: the length"},
+        {"node": "reverb", "id": 2, "value": 5000, "note": "Cutoff, Hz"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Level", "min": -18, "max": 6, "default": 0, "row": 0,
+         "knob": {"index": 0},
+         "map": [{"to": "tone", "id": 4, "note": "Level, dB"}]},
+        {"id": 1, "name": "K2 Swirl", "min": 0, "max": 1, "default": 0.55, "row": 1, "scale": 100,
+         "knob": {"index": 1}, "macro": "depth",
+         "note": "The chorus's amount and depth together; 0 is none",
+         "map": [{"to": "chorus", "id": 0, "scale": 0.42, "note": "Mix"},
+                 {"to": "chorus", "id": 1, "scale": 0.6, "note": "Depth"}]},
+        {"id": 2, "name": "K3 Rate", "min": 0.05, "max": 3, "default": 0.5, "row": 2, "step": 0.05,
+         "knob": {"index": 2, "curve": "log"}, "macro": "rate",
+         "map": [{"to": "chorus", "id": 2, "note": "Rate, Hz"}]},
+        {"id": 3, "name": "K4 Low Cut", "min": 40, "max": 400, "default": 130, "row": 3, "step": 5,
+         "knob": {"index": 3, "curve": "log"},
+         "note": "Hz: the bass below this is trimmed",
+         "map": [{"to": "lowcut", "id": 1, "note": "Freq, Hz"}]},
+        {"id": 4, "name": "K5 Echo", "min": 0, "max": 0.6, "default": 0.15, "row": 4, "scale": 100,
+         "knob": {"index": 4},
+         "map": [{"to": "echo", "id": 0, "note": "Mix"}]},
+        {"id": 5, "name": "K6 Reverb", "min": 0, "max": 0.5, "default": 0.18, "row": 5, "scale": 100,
+         "knob": {"index": 5}, "macro": "mix",
+         "map": [{"to": "reverb", "id": 0, "note": "Mix"}]}
+      ]
     }}
   ],
   "sounds": [
@@ -522,6 +581,7 @@
     {"chain": "flanger"},
     {"chain": "sandman"},
     {"chain": "exciter"},
-    {"chain": "wet_dry_wet"}
+    {"chain": "wet_dry_wet"},
+    {"chain": "waterfall"}
   ]
 }

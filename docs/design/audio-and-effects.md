@@ -91,7 +91,7 @@ Large buffers live in static SDRAM pools. Each instance claims its own during `I
 | Pool | Instances | Each | Total |
 | --- | --- | --- | --- |
 | Delay (2 s stereo) | 32 | 768 KB | 24.6 MB |
-| Reverb | 4 | 396 KB | 1.6 MB |
+| Reverb (4 up to v1.8.1) | 8 | 396 KB | 3.2 MB |
 | 12-string pitch shifter | 4 | 128 KB | 512 KB |
 | 12-string chorus | 4 | 32 KB | 128 KB |
 | Chorus (8192 samples stereo) | 8 | 64 KB | 512 KB |
@@ -100,7 +100,7 @@ Large buffers live in static SDRAM pools. Each instance claims its own during `I
 | Slapback (1 s stereo) | 4 | 384 KB | 1.5 MB |
 | Mod delay (2 s stereo) | 2 | 768 KB | 1.5 MB |
 
-The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 32 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
+The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 34 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
 
 ### Leaving an effect
 
@@ -121,7 +121,7 @@ Logs written before the app connects are lost, so the results wait: when the log
 
 Measured on stereo hardware with DaisyFX v1.0.0 and the built-in configuration (2026-12-14, [measurement check](../measurement-check.md) step 1): 97 KB of heap in use, 158 KB free; the effects take 55 KB of it and 7.8 MB (7944 KB) of external RAM. An earlier stereo measurement (December 2026, before v1.0.0) gave 84 KB in use and 171 KB free with 54 KB in the effects, so the 13 KB more in use is outside the effects; the times below are within 1% of it. Before the chorus, flanger and 12-string buffers moved to external RAM, 244 KB was in use and 11 KB free.
 
-The fullest configuration (stereo, DaisyFX v1.0.0, 2026-12-14, measurement check step 4, [full-pools.json](../../configs/examples/full-pools.json)): every effect type once and chains that use up every pool, so 32 delays, 4 reverbs, 4 12-strings, 4 slapbacks, 2 mod delays, 8 choruses and 8 flangers, 25 entries with a sound each. It was stored and built with no error: 139 KB of heap in use and 116 KB free, so 84 KB above the 32 KB reserve; the effects take 103 KB of heap and 29845 KB of external RAM, which is the pools' total (29824 KB) and a little more. With every pool full and that much heap to spare, the pools, not the heap, are what limit a configuration now; the build uses 31.5 MB of the 64 MB of SDRAM, so the provisional pools could be made larger. Each chain alone stayed well within a block: 7 choruses 426 us, 7 flangers 416 us, 3 reverbs 365 us, 3 12-strings 371 us. Delays in series cost less each than one alone (35 us): 16 delays 401 us and 15 delays 274 us, 25 us and 18 us a delay. Why the two differ by 7 us a delay is not known; the chain measured first may have run with a colder cache. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
+The fullest configuration (stereo, DaisyFX v1.0.0, 2026-12-14, measurement check step 4, [full-pools.json](../../configs/examples/full-pools.json)): every effect type once and chains that use up every pool, so 32 delays, 4 reverbs, 4 12-strings, 4 slapbacks, 2 mod delays, 8 choruses and 8 flangers, 25 entries with a sound each. It was stored and built with no error (the file has since gained the later pools and the larger reverb pool, not yet measured): 139 KB of heap in use and 116 KB free, so 84 KB above the 32 KB reserve; the effects take 103 KB of heap and 29845 KB of external RAM, which is the pools' total (29824 KB) and a little more. With every pool full and that much heap to spare, the pools, not the heap, are what limit a configuration now; the build uses 31.5 MB of the 64 MB of SDRAM, so the provisional pools could be made larger. Each chain alone stayed well within a block: 7 choruses 426 us, 7 flangers 416 us, 3 reverbs 365 us, 3 12-strings 371 us. Delays in series cost less each than one alone (35 us): 16 delays 401 us and 15 delays 274 us, 25 us and 18 us a delay. Why the two differ by 7 us a delay is not known; the chain measured first may have run with a colder cache. Processing time, as a share of the 1 ms block, at defaults and at maximum where higher:
 
 | Effect | Heap | External RAM | Time |
 | --- | --- | --- | --- |

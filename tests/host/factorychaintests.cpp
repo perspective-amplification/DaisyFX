@@ -18,7 +18,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\choruseffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <algorithm>
 #include <cmath>
@@ -31,6 +31,7 @@
 #include "core/describe/description.h"
 #include "core/link/protocol.h"
 #include "effects/chaineffect.h"
+#include "effects/choruseffect.h"
 #include "effects/autowahv2effect.h"
 #include "effects/compressoreffect.h"
 #include "effects/flangereffect.h"
@@ -84,6 +85,7 @@ Effect* CreateHostPrimitive(const char* key) {
     if (std::strcmp(key, "slapback") == 0) return new SlapbackDelayEffect();
     if (std::strcmp(key, "filter") == 0) return new FilterEffect();
     if (std::strcmp(key, "detune") == 0) return new DetuneEffect();
+    if (std::strcmp(key, "chorus") == 0) return new ChorusEffect();
     return nullptr;
 }
 
@@ -508,8 +510,31 @@ void TestExciterAndWetDryWet() {
     delete CheckChain("wet_dry_wet", wet, sizeof(wet) / sizeof(wet[0]));
 }
 
+// Built in from December 2026. Each control at both ends; then Swirl moves the
+// chorus's mix and depth together, and at 0 leaves none.
+void TestWaterfall() {
+    const Setting settings[] = {{0, -18.0f}, {0, 6.0f}, {1, 0.0f}, {1, 1.0f}, {2, 0.05f}, {2, 3.0f},
+                                {3, 40.0f}, {3, 400.0f}, {4, 0.0f}, {4, 0.6f}, {5, 0.0f}, {5, 0.5f}};
+    ChainEffect* chain = CheckChain("waterfall", settings, sizeof(settings) / sizeof(settings[0]));
+    if (!chain) return;
+    Effect* chorus = nullptr;
+    for (size_t i = 0; i < 16 && !chorus; i++) {
+        Effect* e = chain->GetNode(static_cast<uint8_t>(i));
+        if (e && std::strcmp(e->GetTypeKey(), "chorus") == 0) chorus = e;
+    }
+    CHECK(chorus != nullptr);
+    for (float swirl : {0.0f, 0.55f, 1.0f}) {
+        if (!chorus) break;
+        chain->FindParameterById(1)->SetValue(swirl);
+        chain->Update();
+        CHECK(std::fabs(chorus->FindParameterById(0)->GetValue() - 0.42f * swirl) < 1e-5f);
+        CHECK(std::fabs(chorus->FindParameterById(1)->GetValue() - 0.6f * swirl) < 1e-5f);
+    }
+    delete chain;
+}
+
 void TestRecords() {
-    CHECK(FactoryChains().size() == 7);  // The seven standard chains of the built-in configuration
+    CHECK(FactoryChains().size() == 8);  // The eight standard chains of the built-in configuration
     for (const Record& r : FactoryChains()) {
         chain::Spec spec;
         chain::Error e = chain::Decode(r.data, r.size, spec);
@@ -572,7 +597,7 @@ std::vector<float> RunStereo(Effect* e, const std::vector<float>& in) {
 }
 
 void TestLeavingClears() {
-    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet"};
+    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet", "waterfall"};
     const std::vector<float> in = TestSignal(48000, 4);
     const std::vector<float> silence(48000, 0.0f);
     for (const char* key : keys) {
@@ -654,6 +679,7 @@ int main() {
     TestSandman();
     TestFly();
     TestExciterAndWetDryWet();
+    TestWaterfall();
     TestMysterious();
     TestParallelDelay();
     TestStreets();

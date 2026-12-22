@@ -64,7 +64,7 @@ const char* const kExpectedOrder[] = {
     "delay", "mod_delay", "slapback", "reverb", "parallel_delay", "chorus", "flanger",
     "phaser", "tremolo", "autowah", "autowah_v2", "motor_wah", "wah", "twelve_string",
     "drive", "compressor", "noise_gate", "tone_stack", "filter", "detune", "streets", "fly", "mysterious", "sandman",
-    "exciter", "wet_dry_wet",
+    "exciter", "wet_dry_wet", "waterfall",
 };
 constexpr size_t kExpectedCount = sizeof(kExpectedOrder) / sizeof(kExpectedOrder[0]);
 constexpr size_t kSandman = 23;
@@ -724,13 +724,14 @@ void TestConfigurationFits() {
     // reverbs, inside its chains, so adding up to the pool's size refuses
     config::Configuration more = c;
     size_t added = 0;
-    while (ConfigurationFits(more, why, sizeof(why)) && added < 8) {
+    const size_t reverbs = PrimitiveInstanceLimit("reverb");
+    while (ConfigurationFits(more, why, sizeof(why)) && added <= reverbs) {
         config::ChainEntry e;
         std::strcpy(e.key, "reverb");
         more.chains.push_back(e);
         added++;
     }
-    CHECK(added > 0 && added < 4);  // The default's chains use at least one of the 4
+    CHECK(reverbs == 8 && added == reverbs - 4 + 1);  // The default uses 4, so 4 more fit
     CHECK(std::strstr(why, "reverb") != nullptr);
 
     config::Configuration unknown = c;

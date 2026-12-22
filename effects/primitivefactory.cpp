@@ -63,7 +63,7 @@ const Entry kPrimitives[] = {
     {"motor_wah", Make<MotorWahEffect>, kNoPool},
     {"noise_gate", Make<NoiseGateEffect>, kNoPool},
     {"phaser", Make<PhaserEffect>, kNoPool},
-    {"reverb", Make<ReverbEffect>, 4},
+    {"reverb", Make<ReverbEffect>, 8},
     {"slapback", Make<SlapbackDelayEffect>, 4},
     {"tone_stack", Make<ToneStackEffect>, kNoPool},
     {"tremolo", Make<TremoloEffect>, kNoPool},
