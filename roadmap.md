@@ -288,7 +288,7 @@ Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl
 - [x] Tried on the amp build (the owner, 2026-12-22, with the app run locally): the functions from the app and the tuner work, and with the fix the tempo LED flashes and the metronome clicks.
 - [x] Release v1.6.0 prepared 2026-12-22: host tests pass, and both builds from a clean copy pass the release checks. It also carries the reworked Fly and Mysterious in the built-in configuration. Both have a new schema version, so sounds saved from the old ones show as invalid on a pedal that uses the built-in configuration, and need saving again.
 - [x] Tried on the stereo build: all good (the owner, 2026-12-22).
-- [ ] Tag v1.6.0, before the DaisyControl that needs it (v1.16.0).
+- [x] Released 2026-12-22 as v1.6.0, with DaisyControl v1.16.0; the published files checked against the index and the GitHub release. The site's deploy failed twice, as GitHub had not yet listed the upload; the release workflow now waits for it.
 
 ## Proposal: cab impulse responses over the control link
 
