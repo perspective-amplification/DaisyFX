@@ -69,6 +69,8 @@ The control protocol numbers the panel from 0 (knob 0 is K1, encoder 0 is E1, fo
 
 ### Scrolling the parameter rows
 
+A value has room for six characters on the display (`kMaxValueChars`). Numbers show two decimals, or none where those do not fit, from 1000 up. An option with a longer name gets a short one for the display and its full one as a label, which the control app shows (`EnumParameter::SetOptionLabels()`). `tests/host/configtests.cpp` checks every value of every effect type.
+
 From protocol version 17 an effect's parameters may use rows 0-31 and the display shows eight of them at a time, from `Perspective::firstRow_` (`STATE`'s first row). The row logic is pure and host-tested (`ui/rowview.h`); `Perspective` draws.
 
 - Encoder 1 moves through the parameters in row order (`rowview::AdjacentInRowOrder()`), not the order they were added, wrapping and passing over rows with no parameter; two parameters on one row go in the order they were added.

@@ -608,6 +608,53 @@ std::vector<uint8_t> Encoded(const config::Configuration& c) {
 
 // Each primitive's instance limit is its pool's size: that many claim
 // buffers, one more does not, and deleting them gives the buffers back
+// The characters shown, not bytes: the note values are display-font glyphs
+size_t ShownLength(const EffectParameter* p) {
+    char text[16] = {};
+    p->GetValueAsString(text, sizeof(text));
+    size_t length = 0;
+    for (const char* c = text; *c; c++) length += (static_cast<unsigned char>(*c) & 0xC0) != 0x80;
+    return length;
+}
+
+// Every value of every effect type fits its place on the pedal's display
+void TestValuesFitDisplay() {
+    for (size_t t = 0; t < PrimitiveCount(); t++) {
+        Effect* e = CreatePrimitiveEffect(PrimitiveKey(t));
+        e->Init(48000.0f);
+        for (size_t i = 0; i < e->GetParameterCount(); i++) {
+            EffectParameter* p = e->GetParameter(i);
+            const bool isEnum = p->GetKind() == ParameterKind::ENUM;
+            const int steps = isEnum ? static_cast<int>(p->GetMax()) : 200;
+            for (int s = 0; s <= steps; s++) {
+                p->SetValue(p->GetMin() + (p->GetMax() - p->GetMin()) * static_cast<float>(s) / static_cast<float>(steps));
+                if (ShownLength(p) > static_cast<size_t>(kMaxValueChars)) {
+                    char text[16];
+                    p->GetValueAsString(text, sizeof(text));
+                    std::printf("  %s, %s: \"%s\" is too long for the display\n", e->GetTypeKey(), p->GetName(), text);
+                    CHECK(false);
+                    break;
+                }
+            }
+        }
+        delete e;
+    }
+    // Short on the pedal, in full in the app
+    Effect* filter = CreatePrimitiveEffect("filter");
+    filter->Init(48000.0f);
+    auto* type = static_cast<EnumParameter*>(filter->FindParameterById(0));
+    CHECK(std::strcmp(type->GetOptionName(0), "HPF") == 0 && std::strcmp(type->GetOptionLabel(0), "High-pass") == 0);
+    CHECK(std::strcmp(type->GetOptionLabel(6), "High shelf") == 0);
+    char text[16];
+    EffectParameter* freq = filter->FindParameterById(1);
+    for (auto [value, want] : {std::pair{150.0f, "150.00"}, {999.99f, "999.99"}, {1000.0f, "1000"}, {12000.0f, "12000"}}) {
+        freq->SetValue(value);
+        freq->GetValueAsString(text, sizeof(text));
+        CHECK(std::strcmp(text, want) == 0);
+    }
+    delete filter;
+}
+
 void TestInstanceLimits() {
     const char* const keys[] = {"autowah", "autowah_v2", "chorus", "compressor", "delay", "detune", "drive",
                                 "filter", "flanger", "mod_delay", "motor_wah", "noise_gate", "phaser", "reverb",
@@ -1680,6 +1727,7 @@ int main() {
     TestSoundCheck();
     TestSoundTransfer();
     TestConfigurationUpload();
+    TestValuesFitDisplay();
     TestInstanceLimits();
     TestConfigurationFits();
     TestWritePage();

@@ -37,6 +37,9 @@ constexpr size_t kInstances = 8;
 Lines DSY_SDRAM_BSS g_storage[kInstances];
 InstancePool<Lines, kInstances> g_pool(g_storage);
 
+// In full in the control app; the pedal's display has room for less
+const char* const kSidesLabels[] = {"Opposite", "Same"};
+
 } // namespace
 
 DetuneEffect::DetuneEffect()
@@ -75,7 +78,9 @@ void DetuneEffect::Init(float sampleRate) {
     delayParam->SetStepSize(0.5f);
     AddParameter(2, delayParam);
 
-    AddParameter(3, new EnumParameter("Sides", {"Opposite", "Same"}, 0));
+    auto* sidesParam = new EnumParameter("Sides", {"Opp", "Same"}, 0);
+    sidesParam->SetOptionLabels(kSidesLabels);
+    AddParameter(3, sidesParam);
 
     Update();
     // The right starts a quarter of the window off, so that the two sides'

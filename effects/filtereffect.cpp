@@ -12,7 +12,11 @@ using namespace perspective;
 
 namespace {
 
+// Short on the pedal's display, in full in the control app
 const char* kTypeNames[FilterEffect::TYPE_COUNT] = {
+    "HPF", "LPF", "BPF", "Notch", "Peak", "LoShlf", "HiShlf"
+};
+const char* const kTypeLabels[FilterEffect::TYPE_COUNT] = {
     "High-pass", "Low-pass", "Band-pass", "Notch", "Peak", "Low shelf", "High shelf"
 };
 
@@ -39,7 +43,9 @@ FilterEffect::~FilterEffect() {
 void FilterEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
 
-    AddParameter(0, new EnumParameter("Type", kTypeNames, TYPE_COUNT, HIGH_PASS));
+    auto* typeParam = new EnumParameter("Type", kTypeNames, TYPE_COUNT, HIGH_PASS);
+    typeParam->SetOptionLabels(kTypeLabels);
+    AddParameter(0, typeParam);
 
     auto* freqParam = new ValueParameter("K1 Freq Hz", 20.0f, 12000.0f, 150.0f);
     freqParam->BindPotentiometer(KNOB_1_IDX, PotCurve::LOG);

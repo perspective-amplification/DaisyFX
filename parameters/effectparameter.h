@@ -51,6 +51,11 @@ enum class PotCurve {
     CUBED
 };
 
+// The characters a value has room for on the pedal's display. A longer option
+// needs a short name, with the full one as its label for the control app
+// (EnumParameter::SetOptionLabels()).
+constexpr int kMaxValueChars = 6;
+
 // Applies a potentiometer taper to a normalized (0..1) value.
 float ApplyPotCurve(PotCurve curve, float normalizedValue);
 

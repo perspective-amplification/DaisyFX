@@ -296,17 +296,9 @@ void EffectParameter::GetValueAsString(char* buffer, size_t bufferSize) const {
         return;
     }
 
-    switch (displayType_) {
-        case DisplayType::SCALED: {
-            float scaledValue = GetValue() * scaleFactor_;
-            snprintf(buffer, bufferSize, "%.2f", scaledValue);
-            break;
-        }
-
-        case DisplayType::DEFAULT:
-        default: {
-            snprintf(buffer, bufferSize, "%.2f", GetValue());
-            break;
-        }
+    const float value = displayType_ == DisplayType::SCALED ? GetValue() * scaleFactor_ : GetValue();
+    // Two decimals, or none where they do not fit, from 1000 up
+    if (snprintf(buffer, bufferSize, "%.2f", value) > kMaxValueChars) {
+        snprintf(buffer, bufferSize, "%.0f", value);
     }
 }
