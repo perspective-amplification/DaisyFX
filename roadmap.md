@@ -318,14 +318,15 @@ The plan:
    | External RAM | 192.8 (231.9) µs | 589.4 (636.5) µs |
 
    So the IR in use belongs in DTCM, which holds the 43 KB. There 1024 samples meet the aim and 2048 miss it at 12.9%. The heaviest chain in that pedal's configuration costs 499 µs (Mysterious). The owner chose 2048 samples the same day: 5% of a block more than 1024, for twice the length. The test build is gone, replaced by step 2's firmware; the figures in play and how it sounds are checked with that (measurement check step 9).
-2. [ ] **Protocol version 23 and the firmware**. Written 2026-12-22, both builds compiled and host tests passing; **not yet tried on a pedal**.
+2. [x] **Protocol version 23 and the firmware**. Written 2026-12-22, both builds compiled and host tests passing.
    - Messages to list, upload and delete IRs ([protocol](docs/protocol.md#cab-impulse-responses)), 24-bit samples with a gain and a name. The test page can list, delete, and send a made-up one.
    - Storage: 8 slots of up to 2048 samples, two copies each, 128 KB at `0x780000`. Restoring the defaults leaves them. The stereo build keeps them and does not use them.
    - A Cab setting for the whole pedal: the filters, the default, or IR 1 to 8. With an IR the cab level still applies; the filters do not run. Switching fades out and in ([design](docs/design/audio-and-effects.md#the-amp-builds-cab)).
    - The amp build's chain levels are 13% lower: warned at 57%, left out at 72% on the first startup after an upload and 79% on any other. The heaviest built-in chain, Mysterious, measured 499 us of a 1000 us block, so it is under all three.
-   - [ ] On a pedal: measurement check step 9 and smoke check A4a.
-3. [ ] **DaisyControl**: reading a `.wav`, converting its sample rate, one channel of a stereo file, trimming the start, fading a long one, evening out the level, and uploading after a confirmation. No IRs come with the app, as most are licensed; the pedal does not send them back.
-4. [ ] **Listening** by the owner against the filters, on headphones, an interface or a full-range speaker, then release both together.
+   - [x] On a pedal: the owner found it all good on the amp build (2026-12-22, v1.7.0-2-gca68e56), with DaisyControl run locally. The `in play` figures with an IR were not written down, so the amp levels rest on the startup timings.
+3. [x] **DaisyControl** (2026-12-22): reading a `.wav`, converting its sample rate, one channel of a stereo file, trimming the start, fading a long one, evening out the level, and uploading after a confirmation. No IRs come with the app, as most are licensed; the pedal does not send them back.
+4. [x] **Listening** by the owner on the amp build: all good (2026-12-22).
+5. [ ] **Release** both, the firmware first: v1.8.0, prepared 2026-12-22, with DaisyControl v1.18.0.
 
 The notes it was planned from, where the plan above decides otherwise it holds:
 
