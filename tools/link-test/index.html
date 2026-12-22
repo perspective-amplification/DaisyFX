@@ -155,7 +155,11 @@
     <label>Sound <select id="liveSound" disabled></select></label>
     <button id="liveSave" disabled>Save sound</button>
     <label><input type="checkbox" id="liveBypass" disabled> Bypass</label>
+    <label><input type="checkbox" id="liveTuner" disabled> Tuner</label>
+    <label><input type="checkbox" id="liveMetronome" disabled> Metronome</label>
+    <label><input type="checkbox" id="liveVolume" disabled> Expression volume</label>
     <span id="liveMode"></span>
+    <span id="liveReading"></span>
   </div>
   <div id="editor"></div>
 </fieldset>
@@ -209,16 +213,16 @@
 
 // ---- Protocol (docs/protocol.md) ----------------------------------------
 
-const PROTOCOL_VERSION = 20;
+const PROTOCOL_VERSION = 21;
 const MAX_FRAME = 512;
 const T = {
   HELLO: 0x01, PING: 0x02, ENTER_BOOTLOADER: 0x03, SET_LOG_LEVEL: 0x04,
   GET_STATE: 0x10, LIST_EFFECTS: 0x11, DESCRIBE_EFFECT: 0x12, GET_VALUES: 0x13, GET_CHAIN: 0x14,
   GET_SOUNDS: 0x15, GET_CONFIGURATION: 0x16, GET_LIMITS: 0x17, GET_COSTS: 0x18, GET_SETTINGS: 0x19, DESCRIBE_TYPE: 0x1A,
-  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25, SET_SETTING: 0x26,
+  SET_PARAMETER: 0x20, SELECT_EFFECT: 0x21, SET_BYPASS: 0x22, SUBSCRIBE: 0x24, SELECT_SOUND: 0x25, SET_SETTING: 0x26, SET_FUNCTION: 0x27,
   PUT_SOUNDS: 0x33, SAVE_SOUND: 0x34, PUT_CONFIGURATION: 0x35,
   ACK: 0x80, INFO: 0x81, PONG: 0x82, LOG: 0x83,
-  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A, TYPE_DESCRIPTION: 0x9B,
+  STATE: 0x90, EFFECT_LIST: 0x91, EFFECT_DESCRIPTION: 0x92, VALUES: 0x93, VALUES_CHANGED: 0x94, CHAIN: 0x95, SOUNDS: 0x96, CONFIGURATION: 0x97, LIMITS: 0x98, COSTS: 0x99, SETTINGS: 0x9A, TYPE_DESCRIPTION: 0x9B, TUNER: 0x9C,
   ERROR: 0xFF,
 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(T).map(([k, v]) => [v, k]));
@@ -332,7 +336,7 @@ function handleFrame(frame) {
     return;
   }
   // Notifications after SUBSCRIBE; requests never use sequence number 0
-  if (frame.seq === 0 && (frame.type === T.STATE || frame.type === T.VALUES_CHANGED)) {
+  if (frame.seq === 0 && (frame.type === T.STATE || frame.type === T.VALUES_CHANGED || frame.type === T.TUNER)) {
     onNotification(frame);
     return;
   }
@@ -749,7 +753,10 @@ function parseState(payload) {
   const pickup = payload.length > 6 ? r.u8() : 0;
   // Version 17: the row at the top of the display's view (it scrolls)
   const firstRow = payload.length > 7 ? r.u8() : null;
-  return { mode, effect, slot, flags, count, row, pickup, firstRow };
+  // Version 21: bit 0 the sound makes the metronome's click, 1 an expression
+  // pedal is plugged in, 2 the sound uses it
+  const functions = payload.length > 8 ? r.u8() : 0;
+  return { mode, effect, slot, flags, count, row, pickup, firstRow, functions };
 }
 
 // STATE's selection, edit flag (bit 5) and pickup, as people see them: rows
@@ -758,6 +765,9 @@ function stateSelection(s) {
   const parts = [];
   if (s.row !== NONE) parts.push(`row ${s.row + 1} selected${s.flags & 0x20 ? ", E2 editing it" : ""}`);
   if (s.firstRow) parts.push(`view from row ${s.firstRow + 1}`);
+  if (s.functions & 1) parts.push("can make the metronome's click");
+  if (s.functions & 2) parts.push("expression pedal plugged in");
+  if (s.functions & 4) parts.push("sound uses the expression pedal");
   const waiting = [];
   for (let k = 0; k < 8; k++) if (s.pickup & (1 << k)) waiting.push(`K${k + 1}`);
   if (waiting.length) parts.push(`waiting for pickup: ${waiting.join(" ")}`);
@@ -1042,7 +1052,7 @@ const live = { on: false, index: NONE, state: null, controls: new Map(), queue: 
 const editorEl = document.getElementById("editor");
 
 function setLiveEnabled(on) {
-  for (const id of ["liveEffect", "liveBypass", "liveSound", "liveSave"]) $(id).disabled = !on;
+  for (const id of ["liveEffect", "liveBypass", "liveTuner", "liveMetronome", "liveVolume", "liveSound", "liveSave"]) $(id).disabled = !on;
 }
 
 function stopLive() {
@@ -1055,10 +1065,22 @@ function stopLive() {
   setLiveEnabled(false);
 }
 
+// TUNER (version 21): note 255 is none; octave is signed
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+function showTuner(payload) {
+  const r = new PayloadReader(payload);
+  const note = r.u8(), octave = (r.u8() << 24) >> 24, cents = r.f32(), hz = r.f32(), ref = r.f32();
+  $("liveReading").textContent = (note < 12
+    ? `${NOTES[note]}${octave} ${cents >= 0 ? "+" : ""}${cents.toFixed(1)} cents, ${hz.toFixed(1)} Hz` : "no note") +
+    ` (A = ${ref.toFixed(1)} Hz)`;
+}
+
 function onNotification(frame) {
   if (!live.on) return;
   if (frame.type === T.STATE) {
     queueState(parseState(frame.payload));
+  } else if (frame.type === T.TUNER) {
+    showTuner(frame.payload);
   } else {
     const r = new PayloadReader(frame.payload);
     const effect = r.u8();
@@ -1083,6 +1105,10 @@ async function applyState(s) {
   flags.push(...stateSelection(s));
   $("liveMode").textContent = `Mode ${MODES[s.mode] ?? s.mode}${flags.length ? ", " + flags.join(", ") : ""}`;
   $("liveBypass").checked = (s.flags & 1) !== 0;
+  $("liveTuner").checked = s.mode === 2;
+  $("liveMetronome").checked = (s.flags & 4) !== 0;
+  $("liveVolume").checked = (s.flags & 8) !== 0;
+  if (s.mode !== 2) $("liveReading").textContent = "";
   if (s.effect !== NONE) $("liveEffect").value = s.effect;
   if ($("liveSound").options.length !== s.count) {
     $("liveSound").replaceChildren(...Array.from({ length: s.count }, (_, i) => new Option(`${i + 1}`, i)));
@@ -1669,6 +1695,9 @@ $("liveSave").onclick = async () => {
 };
 $("liveEffect").onchange = (e) => liveRequest(T.SELECT_EFFECT, Uint8Array.of(Number(e.target.value)));
 $("liveBypass").onchange = (e) => liveRequest(T.SET_BYPASS, Uint8Array.of(e.target.checked ? 1 : 0));
+[["liveTuner", 0], ["liveMetronome", 1], ["liveVolume", 2]].forEach(([id, fn]) => {
+  $(id).onchange = (e) => liveRequest(T.SET_FUNCTION, Uint8Array.of(fn, e.target.checked ? 1 : 0));
+});
 </script>
 </body>
 </html>

@@ -153,6 +153,9 @@ protected:
     uint8_t KnobsWaiting() const override;
     void SelectSound(size_t index) override;
     void SetBypass(bool bypassed) override;
+    bool ExpressionPedalIn() const override;
+    describe::TunerReading ReadTuner() const override;
+    void SetFunction(describe::Function function, bool on) override;
     void ApplySettings() override;
     void OnAppEdit(EffectParameter* param, bool inner) override;
     void HoldDry(bool dry) override { switchingEffect_ = dry; }

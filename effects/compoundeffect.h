@@ -30,6 +30,7 @@ public:
     size_t StaleAudioBytes() const override;
     size_t ClearStaleAudio(size_t budget) override;
     bool UsesExpressionPedal() const override;
+    bool MakesClick() const override;
     size_t GetChildCount() const override;
     Effect* GetChild(size_t index) const override;
     RoutingMode GetRoutingMode() const override;

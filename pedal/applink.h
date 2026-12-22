@@ -55,6 +55,12 @@ public:
 
     virtual void SelectSound(size_t index) = 0;
     virtual void SetBypass(bool bypassed) = 0;
+    // The functions (protocol version 21): whether an expression pedal is
+    // plugged in, what the tuner reads, and turning one on or off, as its
+    // footswitch hold does. Called only when describe::FunctionAllowed()
+    virtual bool ExpressionPedalIn() const = 0;
+    virtual describe::TunerReading ReadTuner() const = 0;
+    virtual void SetFunction(describe::Function function, bool on) = 0;
     // Applies the settings to the tuner, metronome, relay and cab sim
     virtual void ApplySettings() = 0;
     // A parameter of the current effect set by the app. A top-level one is
@@ -74,7 +80,7 @@ public:
                        size_t len) override;
 
     // Sends a subscribed app what changed since the last call, at most every
-    // kSyncIntervalMs: SETTINGS, STATE and VALUES_CHANGED
+    // kSyncIntervalMs: SETTINGS, STATE, TUNER and VALUES_CHANGED
     void Service();
 
     // After PUT_CONFIGURATION: restart once the reply has gone
@@ -83,7 +89,10 @@ public:
 
 private:
     static constexpr size_t kStateSize = describe::kStateSize;
+    describe::State ReadState() const;
     void WriteState(uint8_t* out) const;
+    // Sends TUNER while the tuner is open, if the reading changed
+    void ServiceTuner(link::Link& link, uint32_t now);
     // Replies STATE, which also counts as notifying the change
     void ReplyState(link::Link& link, uint8_t seq);
     bool HandleSetParameter(link::Link& link, uint8_t seq, const uint8_t* payload, size_t len);
@@ -116,6 +125,10 @@ private:
     bool subscribed_ = false;
     uint32_t lastSyncMs_ = 0;
     uint8_t lastState_[kStateSize] = {};
+    static constexpr uint32_t kTunerIntervalMs = 100;
+    uint8_t lastTuner_[describe::kTunerSize] = {};
+    bool tunerSent_ = false;  // Since the tuner opened
+    uint32_t lastTunerMs_ = 0;
     describe::ValueTracker valueTracker_;
 
     uint16_t soundReadVersion_ = 0;   // The version encoded for GET_SOUNDS; 0 for none

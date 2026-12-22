@@ -65,6 +65,9 @@ public:
     virtual float GetEnvelopeBrightness() const;
     virtual bool HasTempoMode() const;
     virtual bool UsesExpressionPedal() const;
+    // Whether it makes the metronome's click as it is set now, or something
+    // in it does: a delay does in its tempo mode
+    virtual bool MakesClick() const { return false; }
 
     // Lifecycle hooks when an effect becomes current or is no longer current.
     virtual void OnSelected();

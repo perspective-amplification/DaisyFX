@@ -12,7 +12,7 @@
 namespace perspective {
 namespace link {
 
-constexpr uint16_t kProtocolVersion = 20;
+constexpr uint16_t kProtocolVersion = 21;
 
 // The oldest app protocol version this firmware works with, sent at the end of
 // INFO: this firmware's own version, as there is no backwards compatibility
@@ -55,6 +55,7 @@ enum class MessageType : uint8_t {
     Subscribe       = 0x24,
     SelectSound     = 0x25,
     SetSetting      = 0x26,
+    SetFunction     = 0x27,
     PutSounds       = 0x33,
     SaveSound       = 0x34,
     PutConfiguration = 0x35,
@@ -76,6 +77,7 @@ enum class MessageType : uint8_t {
     Costs             = 0x99,
     Settings          = 0x9A,
     TypeDescription   = 0x9B,
+    Tuner             = 0x9C,
     Error = 0xFF,
 };
 

@@ -130,8 +130,9 @@ uint8_t MacroCode(MacroRole role);
 // from role 1, kNoIndex for none. Writes min(kMacroRoles, cap); returns it.
 size_t RoleKnobs(uint8_t* knobs, size_t cap);
 
-// STATE payload (protocol version 13: 7 bytes; 17: 8, the first row)
-constexpr size_t kStateSize = 8;
+// STATE payload (protocol version 13: 7 bytes; 17: 8, the first row; 21: 9,
+// the functions)
+constexpr size_t kStateSize = 9;
 constexpr uint8_t kStateBypassed = 0x01;
 constexpr uint8_t kStateInvalid  = 0x02;  // An invalid sound: audio passes through
 constexpr uint8_t kStateMetronome = 0x04;
@@ -139,6 +140,10 @@ constexpr uint8_t kStateVolume   = 0x08;  // Expression pedal controls volume
 constexpr uint8_t kStateEdited   = 0x10;  // Differs from the saved sound: the title shows *
 constexpr uint8_t kStateEditing  = 0x20;  // E2 is editing the selected row
 constexpr uint8_t kStateMenu     = 0x40;  // The sound menu is open (version 15)
+// STATE's functions byte (version 21)
+constexpr uint8_t kFunctionClick          = 0x01;  // The sound can make the metronome's click
+constexpr uint8_t kFunctionPedalIn        = 0x02;  // An expression pedal is plugged in
+constexpr uint8_t kFunctionPedalUsed      = 0x04;  // The sound uses the expression pedal itself
 
 struct State {
     uint8_t mode        = 0;        // 0 playing, 2 tuner, 3 settings
@@ -149,7 +154,28 @@ struct State {
     uint8_t selectedRow = kNoIndex; // The display row E1 has selected
     uint8_t pickup      = 0;        // Bit k: knob k waits to be picked up
     uint8_t firstRow    = 0;        // The row at the top of the view (version 17)
+    uint8_t functions   = 0;        // kFunction bits (version 21)
 };
+
+// SET_FUNCTION's functions (version 21)
+enum class Function : uint8_t { Tuner = 0, Metronome = 1, Volume = 2 };
+constexpr uint8_t kFunctionCount = 3;
+
+// Whether SET_FUNCTION is carried out in this state, as docs/protocol.md
+// says: where the footswitch hold would work, or where it is already so.
+bool FunctionAllowed(const State& state, Function function, bool on);
+
+// TUNER payload (version 21). A note of kNoIndex is none: the octave, cents
+// and frequency are then sent as 0.
+constexpr size_t kTunerSize = 14;
+struct TunerReading {
+    uint8_t note    = kNoIndex;  // 0 C to 11 B
+    int8_t octave   = 0;
+    float cents     = 0.0f;
+    float frequency = 0.0f;
+    float reference = 440.0f;
+};
+void WriteTuner(const TunerReading& reading, uint8_t* out);
 
 // Writes kStateSize bytes. A subscribed app is sent STATE whenever these
 // bytes change, so selection, edit mode and pickup all notify.

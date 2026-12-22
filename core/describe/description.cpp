@@ -330,6 +330,33 @@ void WriteState(const State& state, uint8_t* out) {
     out[5] = state.selectedRow;
     out[6] = state.pickup;
     out[7] = state.firstRow;
+    out[8] = state.functions;
+}
+
+bool FunctionAllowed(const State& state, Function function, bool on) {
+    const bool playing = state.mode == 0;
+    const bool valid = (state.flags & kStateInvalid) == 0;
+    switch (function) {
+        case Function::Tuner:
+            if (state.mode == 2) return true;
+            return playing && (!on || (state.flags & kStateMenu) == 0);
+        case Function::Metronome:
+            return playing && valid;
+        case Function::Volume:
+            if (!playing) return false;
+            if (!on || (state.flags & kStateVolume)) return true;
+            return valid && (state.functions & kFunctionPedalIn) && !(state.functions & kFunctionPedalUsed);
+    }
+    return false;
+}
+
+void WriteTuner(const TunerReading& reading, uint8_t* out) {
+    const bool note = reading.note != kNoIndex;
+    out[0] = reading.note;
+    out[1] = note ? static_cast<uint8_t>(reading.octave) : 0;
+    const float values[] = {note ? reading.cents : 0.0f, note ? reading.frequency : 0.0f, reading.reference};
+    static_assert(2 + sizeof(values) == kTunerSize, "note, octave, then three f32");
+    std::memcpy(out + 2, values, sizeof(values));  // Little-endian, as the pedal is
 }
 
 uint8_t SelectedRow(Effect* effect, int selected) {

@@ -700,13 +700,15 @@ void TestState() {
     s.selectedRow = 2;
     s.pickup = 0x05;
     s.firstRow = 9;
+    s.functions = describe::kFunctionClick | describe::kFunctionPedalIn;
     uint8_t out[describe::kStateSize];
     describe::WriteState(s, out);
-    const uint8_t expected[] = {0, 3, 5, 0x21, 12, 2, 0x05, 9};  // Version 17: the first row, last
-    CHECK(describe::kStateSize == 8 && std::memcmp(out, expected, sizeof(expected)) == 0);
+    // Version 17: the first row; version 21: the functions, last
+    const uint8_t expected[] = {0, 3, 5, 0x21, 12, 2, 0x05, 9, 0x03};
+    CHECK(describe::kStateSize == 9 && std::memcmp(out, expected, sizeof(expected)) == 0);
     describe::State none;
     describe::WriteState(none, out);
-    CHECK(out[1] == describe::kNoIndex && out[5] == describe::kNoIndex && out[6] == 0 && out[7] == 0);
+    CHECK(out[1] == describe::kNoIndex && out[5] == describe::kNoIndex && out[6] == 0 && out[7] == 0 && out[8] == 0);
     // Version 15: flag bit 6, the sound menu is open (selected row 255 then)
     describe::State menu;
     menu.flags = describe::kStateMenu;
@@ -716,13 +718,14 @@ void TestState() {
     // Each new field alone changes the bytes
     uint8_t before[describe::kStateSize], after[describe::kStateSize];
     describe::WriteState(s, before);
-    for (int field = 0; field < 5; field++) {
+    for (int field = 0; field < 6; field++) {
         describe::State t = s;
         if (field == 0) t.selectedRow = 3;
         if (field == 1) t.flags &= static_cast<uint8_t>(~describe::kStateEditing);
         if (field == 2) t.pickup = 0x04;
         if (field == 3) t.flags |= describe::kStateMenu;  // The menu opening notifies
         if (field == 4) t.firstRow = 10;                   // The view scrolling notifies
+        if (field == 5) t.functions = describe::kFunctionClick;  // The pedal unplugged notifies
         describe::WriteState(t, after);
         CHECK(std::memcmp(before, after, describe::kStateSize) != 0);
     }
@@ -820,6 +823,59 @@ void TestSettingsBindings() {
 
 } // namespace
 
+// SET_FUNCTION's rules and TUNER's bytes (protocol version 21)
+void TestFunctions() {
+    using describe::Function;
+    using describe::FunctionAllowed;
+    describe::State s;  // Playing a valid sound, nothing plugged in
+    for (bool on : {false, true}) {
+        CHECK(FunctionAllowed(s, Function::Tuner, on));
+        CHECK(FunctionAllowed(s, Function::Metronome, on));
+        CHECK(FunctionAllowed(s, Function::Volume, on) == !on);
+    }
+    s.functions = describe::kFunctionPedalIn;
+    CHECK(FunctionAllowed(s, Function::Volume, true));
+    s.functions |= describe::kFunctionPedalUsed;
+    CHECK(!FunctionAllowed(s, Function::Volume, true));
+
+    s.functions = describe::kFunctionPedalIn;
+    s.flags = describe::kStateMenu;  // Only the tuner waits for the menu
+    CHECK(!FunctionAllowed(s, Function::Tuner, true) && FunctionAllowed(s, Function::Tuner, false));
+    CHECK(FunctionAllowed(s, Function::Metronome, true) && FunctionAllowed(s, Function::Volume, true));
+
+    s.flags = describe::kStateInvalid;  // Tuning needs no valid sound
+    CHECK(FunctionAllowed(s, Function::Tuner, true));
+    CHECK(!FunctionAllowed(s, Function::Metronome, true) && !FunctionAllowed(s, Function::Volume, true));
+    s.flags |= describe::kStateVolume;
+    s.functions = 0;  // Unplugged while on: already on, and can be turned off
+    CHECK(FunctionAllowed(s, Function::Volume, true) && FunctionAllowed(s, Function::Volume, false));
+
+    s.flags = 0;
+    s.functions = describe::kFunctionPedalIn;
+    s.mode = 2;  // The tuner: only the tuner answers
+    CHECK(FunctionAllowed(s, Function::Tuner, true) && FunctionAllowed(s, Function::Tuner, false));
+    CHECK(!FunctionAllowed(s, Function::Metronome, false) && !FunctionAllowed(s, Function::Volume, false));
+    s.mode = 3;  // Settings: none
+    for (uint8_t f = 0; f < describe::kFunctionCount; f++) {
+        CHECK(!FunctionAllowed(s, static_cast<Function>(f), true) && !FunctionAllowed(s, static_cast<Function>(f), false));
+    }
+
+    describe::TunerReading r;
+    r.note = 4;
+    r.octave = -1;
+    r.cents = -2.5f;
+    r.frequency = 82.0f;
+    r.reference = 441.0f;
+    uint8_t out[describe::kTunerSize];
+    describe::WriteTuner(r, out);
+    const uint8_t expected[] = {4, 0xFF, 0, 0, 0x20, 0xC0, 0, 0, 0xA4, 0x42, 0, 0x80, 0xDC, 0x43};
+    CHECK(sizeof(out) == 14 && std::memcmp(out, expected, sizeof(expected)) == 0);
+    r.note = describe::kNoIndex;  // No note: only the reference
+    describe::WriteTuner(r, out);
+    const uint8_t none[] = {255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0xDC, 0x43};
+    CHECK(std::memcmp(out, none, sizeof(none)) == 0);
+}
+
 int main() {
     TestPlainNames();
     TestIds();
@@ -834,6 +890,7 @@ int main() {
     TestDisplayRows();
     TestRowView();
     TestState();
+    TestFunctions();
     TestRoleKnobs();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

@@ -173,6 +173,39 @@ void Perspective::SetBypass(bool bypassed) {
     if (bypassed != bypassMode_) ToggleBypass();
 }
 
+bool Perspective::ExpressionPedalIn() const { return hardware.IsJackExpressionInserted(); }
+
+describe::TunerReading Perspective::ReadTuner() const {
+    describe::TunerReading r;
+    if (!tunerEffect_) return r;
+    r.reference = tunerEffect_->GetTuningReference();
+    const int note = tunerEffect_->GetNoteIndex();
+    if (!tunerEffect_->IsSignalDetected() || note < 0) return r;
+    r.note = static_cast<uint8_t>(note);
+    r.octave = static_cast<int8_t>(tunerEffect_->GetNoteOctave());
+    r.cents = tunerEffect_->GetCentsOffset();
+    r.frequency = tunerEffect_->GetDetectedFrequency();
+    return r;
+}
+
+void Perspective::SetFunction(describe::Function function, bool on) {
+    switch (function) {
+        case describe::Function::Tuner:
+            if (on == (mode_ == PerspectiveMode::TUNER)) return;
+            if (on) EnterTunerMode();
+            else ExitTunerMode();
+            return;
+        case describe::Function::Metronome:
+            if (on != metronomeEnabled_) ToggleMetronome();
+            return;
+        case describe::Function::Volume:
+            if (on == volumeMode_) return;
+            if (on) EnterVolumeMode();
+            else ExitVolumeMode();
+            return;
+    }
+}
+
 void Perspective::OnAppEdit(EffectParameter* param, bool inner) {
     if (inner) {
         // Not on the pedal's display or knobs: its own row and knob binding

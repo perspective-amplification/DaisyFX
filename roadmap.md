@@ -279,6 +279,13 @@ The new effects are added to `configs/default.json`, as every effect is. That ch
 
 Left out for now: level and pan (blocks have levels), a lighter overdrive (wait for how Drive does in Wet/Dry/Wet), and bit crusher, ring modulator and the like, which are sounds rather than building blocks.
 
+## Functions from the control app
+
+Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl's Pedal tab could bypass but not open the tuner or turn on the metronome or expression volume.
+
+- [x] Protocol version 21: `SET_FUNCTION`, `TUNER` and the functions byte of `STATE`, in the [protocol](docs/protocol.md#set_function-0x27), the firmware and the test page. Host tests cover the rules and the bytes; both builds compile.
+- [ ] Check on both pedals: each function from the app, and the tuner's reading. Then release as v1.6.0, before the DaisyControl that needs it.
+
 ## Proposal: cab impulse responses over the control link
 
 Asked by the owner 2026-12-15, parked until the measurement check's step 7 and split blocks are done; not planned in detail or started. The amp build's cab simulator (`effects/cabsimeffect.cpp`, on channel 1, never part of a chain) is a set of filters: low cut, resonance and presence peaks, a fourth-order rolloff and level. A recorded cab impulse response (IR) would sound closer to a real cabinet. It matters only for the DI output (to a desk or PA); a rig that plays through a real speaker has no use for it. The hardware has no SD card, so the IRs would come from the control app.

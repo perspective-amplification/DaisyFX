@@ -52,7 +52,7 @@ AppLink::AppLink(Hardware& hardware, PedalControl& pedal, PedalStore& store, Eff
     : hardware_(hardware), pedal_(pedal), store_(store), builder_(builder), soundList_(sounds),
       settings_(settings), effects_(builder.Effects()) {}
 
-void AppLink::WriteState(uint8_t* out) const {
+describe::State AppLink::ReadState() const {
     describe::State s;
     Effect* current = pedal_.CurrentEffect();
     if (pedal_.Bypassed()) s.flags |= describe::kStateBypassed;
@@ -70,7 +70,27 @@ void AppLink::WriteState(uint8_t* out) const {
     s.soundCount = static_cast<uint8_t>(soundList_.Count());
     s.pickup = pedal_.KnobsWaiting();
     s.firstRow = pedal_.FirstRow();
-    describe::WriteState(s, out);
+    if (current && current->MakesClick()) s.functions |= describe::kFunctionClick;
+    if (pedal_.ExpressionPedalIn()) s.functions |= describe::kFunctionPedalIn;
+    if (current && current->UsesExpressionPedal()) s.functions |= describe::kFunctionPedalUsed;
+    return s;
+}
+
+void AppLink::WriteState(uint8_t* out) const { describe::WriteState(ReadState(), out); }
+
+void AppLink::ServiceTuner(link::Link& link, uint32_t now) {
+    if (!pedal_.InTuner()) {
+        tunerSent_ = false;
+        return;
+    }
+    if (tunerSent_ && now - lastTunerMs_ < kTunerIntervalMs) return;
+    uint8_t reading[describe::kTunerSize];
+    describe::WriteTuner(pedal_.ReadTuner(), reading);
+    if (tunerSent_ && std::memcmp(reading, lastTuner_, sizeof(reading)) == 0) return;
+    if (!link.Send(link::MessageType::Tuner, 0, reading, sizeof(reading))) return;
+    std::memcpy(lastTuner_, reading, sizeof(reading));
+    tunerSent_ = true;
+    lastTunerMs_ = now;
 }
 
 // Replies STATE, which also counts as notifying the change
@@ -104,6 +124,7 @@ void AppLink::Service() {
         && link.Send(link::MessageType::State, 0, state, kStateSize)) {
         std::memcpy(lastState_, state, kStateSize);
     }
+    ServiceTuner(link, now);
 
     // A different effect: the app reads its values after the STATE change
     Effect* current = pedal_.CurrentEffect();
@@ -279,10 +300,23 @@ bool AppLink::HandleMessage(link::Link& link, link::MessageType type, uint8_t se
             ReplyState(link, seq);
             return true;
         }
+        case MessageType::SetFunction: {
+            if (len != 2 || payload[0] >= describe::kFunctionCount || payload[1] > 1) break;
+            const auto function = static_cast<describe::Function>(payload[0]);
+            const bool on = payload[1] != 0;
+            if (!describe::FunctionAllowed(ReadState(), function, on)) {
+                link.SendError(link::ErrorCode::BadState, static_cast<uint8_t>(type), seq);
+                return true;
+            }
+            pedal_.SetFunction(function, on);
+            ReplyState(link, seq);
+            return true;
+        }
         case MessageType::Subscribe: {
             if (len != 1 || payload[0] > 1) break;
             subscribed_ = payload[0] != 0;
             valueTracker_.Reset(subscribed_ ? pedal_.CurrentEffect() : nullptr);
+            tunerSent_ = false;
             ReplyState(link, seq);
             return true;
         }

@@ -2,7 +2,7 @@
 
 The message protocol between a Daisy firmware and a control app (DaisyControl). This document is the reference for both sides: the firmware implementation is in `core/link/`, and the app must follow this document rather than the C++ source.
 
-Protocol version: **20**.
+Protocol version: **21**.
 
 The protocol is independent of the transport. It is used over USB CDC serial on the Daisy Seed's built-in USB socket (micro-USB, or USB-C on the Daisy Seed 3). A browser reaches it with Web Serial, or with WebUSB where Web Serial offers no USB serial port (Chrome on Android, found 2026-12-19): the app claims the CDC data interface and uses its two bulk endpoints, as found in the device's descriptors. Baud rate and other line settings, and the control lines, are ignored, so an app need not set them.
 
@@ -72,6 +72,7 @@ Types `0x23`, `0x30`-`0x32` and `0xA0` are reserved ([retired messages](#retired
 | `0x24` | `SUBSCRIBE` | app → pedal | `STATE` or `ERROR` |
 | `0x25` | `SELECT_SOUND` | app → pedal | `STATE` or `ERROR` |
 | `0x26` | `SET_SETTING` | app → pedal | `SETTINGS` or `ERROR` |
+| `0x27` | `SET_FUNCTION` | app → pedal | `STATE` or `ERROR` |
 | `0x33` | `PUT_SOUNDS` | app → pedal | `ACK` or `ERROR` |
 | `0x34` | `SAVE_SOUND` | app → pedal | `ACK` or `ERROR` |
 | `0x35` | `PUT_CONFIGURATION` | app → pedal | `ACK`, then restart; or `ERROR` |
@@ -91,6 +92,7 @@ Types `0x23`, `0x30`-`0x32` and `0xA0` are reserved ([retired messages](#retired
 | `0x99` | `COSTS` | pedal → app | |
 | `0x9A` | `SETTINGS` | pedal → app | |
 | `0x9B` | `TYPE_DESCRIPTION` | pedal → app | |
+| `0x9C` | `TUNER` | pedal → app | |
 | `0xFF` | `ERROR` | pedal → app | |
 
 ### `HELLO` (0x01)
@@ -202,6 +204,7 @@ Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only.
 | selected row | u8 | The display row E1 has selected, or 255 for none (no current effect, the tuner or the sound menu) (protocol version 13). From version 17 any row below `INFO`'s row limit. In settings (mode 3), the setting's row (version 19; [the settings menu](#the-settings-menu)) |
 | pickup | u8 | Bit *k* set: knob *k* (K*k*+1) is waiting to be picked up, so turning it changes nothing until it reaches its parameter's value. Knobs re-arm when a sound is selected, and one re-arms when the app sets a parameter on it. 0 for knobs with no parameter. Given in every mode: the tuner keeps the current effect's pickup (version 13), and in settings it is the settings menu's (version 19) |
 | first row | u8 | The display row shown at the top of the parameter rows, from 0 (version 17; [display rows](#display-rows)). 0 when there is no current effect. The tuner keeps the current effect's; in settings it is the settings menu's (version 19) |
+| functions | u8 | What the pedal's functions can do now, for [`SET_FUNCTION`](#set_function-0x27) (version 21). Bit 0 the current sound makes the metronome's click, so the metronome can be heard: it has a Delay or Mod Delay, at any depth, whose time follows the tempo rather than being set in milliseconds; bit 1 something is plugged into the expression pedal socket; bit 2 the current sound uses the expression pedal itself. Bits 0 and 2 are 0 with no current effect |
 
 While the sound menu is open (flag bit 6), the mode is 0 and the pedal refuses `SET_PARAMETER`, `SELECT_EFFECT`, `SELECT_SOUND`, `SAVE_SOUND`, `PUT_SOUNDS` and `PUT_CONFIGURATION` with `BAD_STATE`, as each message's section says. `STATE` is sent when the menu opens or closes, as for any change to its fields.
 
@@ -524,6 +527,37 @@ Selects the first valid sound on that chain, unless the chain is already playing
 
 Allowed while playing, with or without the sound menu open. Uses the bypass type chosen in settings. Replies `STATE`.
 
+### `SET_FUNCTION` (0x27)
+
+Turns one of the pedal's functions on or off, as the footswitch holds do (protocol version 21).
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| function | u8 | 0 the tuner, 1 the metronome, 2 the expression pedal controls volume |
+| on | u8 | 1 on, 0 off |
+
+Replies `STATE`. Asking for what is already so changes nothing and is not an error. Otherwise `BAD_STATE` where the footswitch would do nothing:
+
+| Function | On | Off |
+| --- | --- | --- |
+| Tuner | While playing (an invalid sound too) with the sound menu closed | In the tuner |
+| Metronome | While playing a valid sound, with or without the sound menu open. It is accepted when the sound makes no click (`STATE`'s functions bit 0): it is then heard on the next sound that does | The same |
+| Volume | While playing a valid sound that does not use the expression pedal, with one plugged in, with or without the sound menu open | While playing, with or without the sound menu open |
+
+An unknown function or a value other than 0 or 1 gets `BAD_PAYLOAD`. The tuner mutes the pedal's output (on the amp build the loop's, not the right output's). Opening it can store a setting waiting to be written first, so allow 5 seconds for the reply.
+
+### `TUNER` (0x9C)
+
+What the tuner reads, sent only while subscribed and in the tuner (mode 2): once when it opens, after the `STATE` that says so, then when the reading changes, at most every 100 ms (protocol version 21). Always a notification, with sequence number 0. The app shows it only while `STATE` says the tuner is open.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| note | u8 | 0 C, 1 C#, up to 11 B, or 255 for no note |
+| octave | i8 | Octave 4 starts at middle C; 0 for no note |
+| cents | f32 | How far from the note, negative for flat. Smoothed, so it can briefly pass 50 either way; 0 for no note |
+| frequency | f32 | Hz; 0 for no note |
+| reference | f32 | The A above middle C in Hz, from the tuner reference setting |
+
 ## Sounds
 
 Messages `0x15`, `0x25`, `0x33`, `0x34` and `0x96` (protocol version 6) read and replace the pedal's list of sounds, select one and save one ([sounds](design/sounds.md)).
@@ -813,6 +847,7 @@ The protocol version increases when a change would break an existing app or firm
 | 18 | A configuration the pedal has accepted is kept: the refuse level applies only to the first build after `PUT_CONFIGURATION`, and every other startup leaves out a chain only at the new keep level, which `LIMITS` ends with (920). Before, a chain whose measurement varied between startups could make a stored configuration unusable on a later one |
 | 19 | The settings menu is open to the app: `SET_SETTING` works while it is open, `SETTINGS` is sent as settings change in it, and `STATE`'s selected row, first row, pickup bits and flag bit 5 describe it. It is worked as a sound's parameters are, with E1 selecting and E2 editing, so no setting is on an encoder or a push; the expression pedal's heel and toe have a display row. `INFO`'s oldest app version is the firmware's own from here on |
 | 20 | Split blocks: chain node kind 3 and routing 3, which run different effects on the left and right channels in mono, with their settings (mix to mono, a level for each side) and an empty series block as a dry side. `COSTS` table 0 entries end with the mono figures |
+| 21 | `SET_FUNCTION`: the app turns the tuner, the metronome and expression pedal volume on and off. `TUNER`: what the tuner reads. `STATE` ends with what those functions can do now |
 
 Firmware and app should each say clearly when the other side's version is not one they support.
 

@@ -55,6 +55,13 @@ bool CompoundEffect::UsesExpressionPedal() const {
     return false;
 }
 
+bool CompoundEffect::MakesClick() const {
+    for (const Effect* eff : effects_) {
+        if (eff && eff->MakesClick()) return true;
+    }
+    return false;
+}
+
 void CompoundEffect::Init(float sampleRate) {
     sampleRate_ = sampleRate;
     

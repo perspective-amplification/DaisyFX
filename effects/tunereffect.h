@@ -25,6 +25,8 @@ public:
     float GetDetectedFrequency() const { return detectedFrequency_; }
     float GetCentsOffset() const { return centsOffset_; }
     const char* GetNoteName() const { return noteName_; }
+    // 0 C to 11 B, or -1 for no note
+    int GetNoteIndex() const { return noteIndex_; }
     int GetNoteOctave() const { return noteOctave_; }
     bool IsSignalDetected() const { return signalDetected_; }
     float GetSignalLevel() const { return signalLevel_; }
@@ -46,6 +48,7 @@ private:
     float detectedFrequency_;
     float centsOffset_;
     const char* noteName_;
+    int noteIndex_ = -1;
     int noteOctave_;
     bool signalDetected_;
     float signalLevel_;

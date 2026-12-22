@@ -38,6 +38,7 @@ void TunerEffect::Init(float sampleRate) {
     detectedFrequency_ = 0.0f;
     centsOffset_       = 0.0f;
     noteName_          = "--";
+    noteIndex_         = -1;
     noteOctave_        = 0;
     signalDetected_    = false;
     signalLevel_       = 0.0f;
@@ -93,6 +94,7 @@ void TunerEffect::ProcessSample(float sample) {
                 detectedFrequency_ = 0.0f;
                 centsOffset_       = 0.0f;
                 noteName_          = "-";
+                noteIndex_         = -1;
                 noteOctave_        = 0;
             }
         }
@@ -160,6 +162,7 @@ void TunerEffect::RunYIN() {
 void TunerEffect::UpdateNoteInfo() {
     if (detectedFrequency_ <= 0.0f) {
         noteName_    = "-";
+        noteIndex_   = -1;
         noteOctave_  = 0;
         centsOffset_ = 0.0f;
         return;
@@ -172,7 +175,8 @@ void TunerEffect::UpdateNoteInfo() {
 
     if (nearestNote < 0) nearestNote = 0;
     noteOctave_ = (nearestNote / 12) - 1;
-    noteName_   = NOTE_NAMES[nearestNote % 12];
+    noteIndex_  = nearestNote % 12;
+    noteName_   = NOTE_NAMES[noteIndex_];
 }
 
 float TunerEffect::FrequencyToCents(float frequency, float targetFrequency) {

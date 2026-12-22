@@ -25,6 +25,7 @@ public:
     void Init(float sampleRate) override;
     void Process(const float* in, float* out, size_t size) override;
     void ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) override;
+    bool MakesClick() const override { return tempoMode_; }
     void Update() override;
     // Retained audio (retainedaudio.h), cleared once the effect is left
     void MarkAudioStale() override {
