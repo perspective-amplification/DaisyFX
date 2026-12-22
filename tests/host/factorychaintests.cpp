@@ -20,6 +20,7 @@
 // Then, with the same includes:
 //   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\driveeffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -398,11 +399,14 @@ void TestStreets() {
     delete chain;
 }
 
+std::vector<float> RunStereo(Effect* e, const std::vector<float>& in);
+
 void TestMysterious() {
     const Setting settings[] = {
-        {0, 0.0f}, {0, 1.0f}, {1, 300.0f}, {1, 2600.0f}, {2, 0.0f}, {2, 1.0f},
-        {3, 0.05f}, {3, 0.8f}, {4, 0.0f}, {4, 0.65f}, {5, 0.0f}, {5, 0.75f},
-        {6, 80.0f}, {6, 450.0f}, {7, 0.0f}, {7, 3.0f},
+        {0, 0.0f}, {0, 1.0f}, {1, 8.0f}, {1, 32.0f}, {2, 0.0f}, {2, 12.0f},
+        {3, 300.0f}, {3, 1700.0f}, {4, 0.0f}, {4, 0.65f}, {5, 0.0f}, {5, 0.75f},
+        {6, 80.0f}, {6, 460.0f}, {7, 0.0f}, {7, 1.0f}, {8, 0.05f}, {8, 0.8f},
+        {9, 0.0f}, {9, 1.0f}, {10, -80.0f}, {10, -40.0f},
         {255, 2.0f},                      // Tap tempo: Time has no tempo mode
         {5, 0.34f}, {4, 0.22f},
     };
@@ -410,7 +414,7 @@ void TestMysterious() {
     if (!chain) return;
 
     // Echo and Space reach the reverb
-    Effect* reverb = chain->GetNode(6);
+    Effect* reverb = chain->GetNode(12);
     CHECK(reverb && std::strcmp(reverb->GetTypeKey(), "reverb") == 0);
     if (!reverb) return;
     chain->FindParameterById(4)->SetValue(0.5f);   // Echo
@@ -419,6 +423,26 @@ void TestMysterious() {
     CHECK(std::fabs(reverb->FindParameterById(0)->GetValue() - (0.08f + 0.5f * 0.24f)) < 1e-6f);
     CHECK(std::fabs(reverb->FindParameterById(1)->GetValue() - (0.70f + 0.5f * 0.22f)) < 1e-6f);
     CHECK(std::fabs(reverb->FindParameterById(2)->GetValue() - (3400.0f - 0.5f * 1500.0f)) < 1e-3f);
+
+    // At rest the wah sits open and picks out hiss: the gate, which listens to
+    // the clean input, silences it, and opens for a note
+    Effect* gate = chain->GetNode(8);
+    CHECK(gate && std::strcmp(gate->GetTypeKey(), "noise_gate") == 0);
+    chain->FindParameterById(4)->SetValue(0.0f);   // No echo to outlast it
+    chain->Update();
+    RunStereo(chain, std::vector<float>(48000 * 8, 0.0f));  // The reverb's tail from the checks above
+    for (float amplitude : {0.0005f, 0.1f}) {
+        std::vector<float> in(48000), l(48000), r(48000);
+        for (size_t i = 0; i < in.size(); i++) in[i] = amplitude * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / kSampleRate);
+        for (size_t i = 0; i < in.size(); i += kBlock) {
+            chain->SetKeyInput(&in[i], kBlock);
+            chain->ProcessStereo(&in[i], &in[i], &l[i], &r[i], kBlock);
+        }
+        float peak = 0.0f;
+        for (size_t i = in.size() / 2; i < in.size(); i++) peak = std::max(peak, std::fabs(l[i]));
+        std::printf("  mysterious, input %g: peak %g\n", static_cast<double>(amplitude), static_cast<double>(peak));
+        CHECK(amplitude < 0.01f ? peak < 1e-4f : peak > 0.02f);
+    }
     delete chain;
 }
 

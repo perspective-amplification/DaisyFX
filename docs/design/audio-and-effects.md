@@ -138,7 +138,7 @@ The fullest configuration (stereo, DaisyFX v1.0.0, 2026-12-14, measurement check
 | detune | 0.7 KB | 32 KB | 4-5% |
 | streets | 9.7 KB | 1.8 MB | 11% |
 | fly | 6.0 KB | 750 KB | 29% |
-| mysterious | 8.7 KB | 1.3 MB | 61% |
+| mysterious (before its rework, 2026-12-22) | 8.7 KB | 1.3 MB | 61% |
 | sandman | 5.5 KB | - | 16-19% |
 
 The filter and detune rows are from the built-in configuration with them in it (stereo times, a build after v1.4.0, reported by the owner 2026-12-22; one startup): 98 KB of heap in use and 157 KB free, the effects 57 KB and 7976 KB of external RAM. The filter took 5 us, against the tone stack's 12, but only with one section: its maximum is a high shelf, so 24 dB an octave is not in the figure. Detune took 36 us at defaults and 48 at maximum, where both sides are probably mid-jump and read two places each. The delay's 36 us is with Tone off, as Tone's maximum is off too. The other effects were within a point or so of the table. In play the same day, the callback's longest run: filter 9 us, detune 55 us, delay 43 us, tone stack 16 us, Mysterious 665 us; no run over a block, and sound switches dry for at most 63 us (Mysterious). The log does not show the settings, so whether these include the delay's Tone on and the filter at 24 dB is to be confirmed.
