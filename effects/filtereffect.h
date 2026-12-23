@@ -24,6 +24,14 @@ public:
     void Process(const float* in, float* out, size_t size) override;
     void ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) override;
     void Update() override;
+    // Nothing to clear later, but what the filters hold would start a later
+    // selection with a click, loud if a drive follows
+    void MarkAudioStale() override {
+        for (Channel& c : channels_) {
+            c.first.Reset();
+            c.second.Reset();
+        }
+    }
 
 private:
     enum ParamIndex {

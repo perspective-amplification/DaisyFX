@@ -179,6 +179,16 @@ void DriveEffect::Update() {
     level_lin_ = std::powf(10.0f, parameters_[kParamLevel]->GetValue() / 20.0f);
 }
 
+void DriveEffect::MarkAudioStale() {
+    for (Channel& c : channels_) {
+        for (Biquad& b : c.scoop) b.Reset();
+        for (Biquad& b : c.upFilter) b.Reset();
+        for (Biquad& b : c.downFilter) b.Reset();
+        c.dcPrevIn = 0.0f;
+        c.dcPrevOut = 0.0f;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Process (mono)
 // ---------------------------------------------------------------------------

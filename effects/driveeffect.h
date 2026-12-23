@@ -28,6 +28,10 @@ public:
     void ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) override;
     void Update() override;
 
+    // Nothing to clear later, but its filters would start a later selection
+    // with a click, from the last note played
+    void MarkAudioStale() override;
+
     float GetEnvelopeBrightness() const override;
 
 private:

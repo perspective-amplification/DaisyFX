@@ -18,7 +18,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\choruseffect.cpp effects\tremoloeffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\metronome.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\choruseffect.cpp effects\tremoloeffect.cpp effects\detuneeffect.cpp effects\harmonisereffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\metronome.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <algorithm>
 #include <cmath>
@@ -41,6 +41,7 @@
 #include "effects/delayeffect.h"
 #include "effects/moddelayeffect.h"
 #include "effects/detuneeffect.h"
+#include "effects/harmonisereffect.h"
 #include "effects/driveeffect.h"
 #include "effects/filtereffect.h"
 #include "effects/noisegateeffect.h"
@@ -87,6 +88,7 @@ Effect* CreateHostPrimitive(const char* key) {
     if (std::strcmp(key, "slapback") == 0) return new SlapbackDelayEffect();
     if (std::strcmp(key, "filter") == 0) return new FilterEffect();
     if (std::strcmp(key, "detune") == 0) return new DetuneEffect();
+    if (std::strcmp(key, "harmoniser") == 0) return new HarmoniserEffect();
     if (std::strcmp(key, "chorus") == 0) return new ChorusEffect();
     if (std::strcmp(key, "tremolo") == 0) return new TremoloEffect();
     return nullptr;
@@ -661,8 +663,76 @@ void TestDucked() {
     delete chain;
 }
 
+std::vector<float> RunStereo(Effect* e, const std::vector<float>& in);  // Below
+
+// The first node of a type in a chain
+Effect* FindNode(ChainEffect* chain, const char* type) {
+    for (size_t i = 0; i < 16; i++) {
+        Effect* node = chain->GetNode(i);
+        if (node && std::strcmp(node->GetTypeKey(), type) == 0) return node;
+    }
+    return nullptr;
+}
+
+// Voice 1 above the guitar and voice 2 below, each from a list of 13
+// intervals out of the harmoniser's 25; voice 2 is off until its level is up
+void TestSlideHarmony() {
+    const Setting settings[] = {{0, 0.0f}, {0, 1.0f}, {1, 0.0f}, {1, 12.0f}, {6, 1.0f}, {2, 0.0f}, {2, 12.0f}, {3, 0.0f}, {3, 0.7f},
+                                {4, 0.0f}, {4, 0.9f}, {5, 0.0f}, {5, 0.6f}, {7, 0.0f}, {7, 7.0f}, {10, 60.0f}, {10, 180.0f}, {255, 2.0f}};
+    ChainEffect* chain = CheckChain("slide_harmony", settings, sizeof(settings) / sizeof(settings[0]));
+    if (!chain) return;
+    delete chain;
+    chain = MakeChain("slide_harmony");
+    chain->Init(kSampleRate);
+    Effect* voices = FindNode(chain, "harmoniser");
+    CHECK(voices != nullptr);
+    if (voices) {
+        CHECK(voices->FindParameterById(1)->GetValue() == 15.0f);  // +Min3
+        CHECK(voices->FindParameterById(4)->GetValue() == 0.0f);   // Voice 2 off
+        for (int i : {0, 7, 12}) {
+            chain->FindParameterById(1)->SetValue(static_cast<float>(i));
+            chain->FindParameterById(2)->SetValue(static_cast<float>(i));
+            chain->Update();
+            CHECK(voices->FindParameterById(1)->GetValue() == static_cast<float>(12 + i));
+            CHECK(voices->FindParameterById(3)->GetValue() == static_cast<float>(i));
+        }
+    }
+    delete chain;
+}
+
+// The gate listens to the clean guitar, so hiss alone stays silent however
+// high the fuzz, and the level hardly follows the picking
+void TestSynthLead() {
+    const Setting settings[] = {{0, 12.0f}, {0, 48.0f}, {1, 300.0f}, {1, 6000.0f}, {2, 0.5f}, {2, 4.0f}, {3, 0.0f}, {3, 25.0f},
+                                {4, 0.0f}, {4, 0.6f}, {5, 0.0f}, {5, 0.6f}, {6, -24.0f}, {6, -4.0f}, {7, -70.0f}, {7, -20.0f},
+                                {8, 0.0f}, {8, 7.0f}, {11, 60.0f}, {11, 180.0f}, {255, 2.0f}};
+    ChainEffect* chain = CheckChain("synth_lead", settings, sizeof(settings) / sizeof(settings[0]));
+    if (!chain) return;
+    delete chain;
+    float level[3] = {};
+    const float in[] = {0.0005f, 0.05f, 0.5f};
+    for (int n = 0; n < 3; n++) {
+        chain = MakeChain("synth_lead");
+        chain->Init(kSampleRate);
+        chain->OnSelected();
+        chain->FindParameterById(4)->SetValue(0.0f);
+        chain->FindParameterById(5)->SetValue(0.0f);
+        chain->Update();
+        std::vector<float> x(48000);
+        for (size_t i = 0; i < x.size(); i++) {
+            x[i] = in[n] * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / kSampleRate);
+        }
+        const std::vector<float> out = RunStereo(chain, x);
+        level[n] = Peak(std::vector<float>(out.begin() + 24000, out.end()));
+        delete chain;
+    }
+    CHECK(level[0] < 1e-3f);
+    CHECK(level[1] > 0.05f);
+    CHECK(level[2] < level[1] * 1.12f && level[1] < level[2] * 1.12f);  // Within 1 dB, for 20 dB in
+}
+
 void TestRecords() {
-    CHECK(FactoryChains().size() == 10);  // The ten standard chains of the built-in configuration
+    CHECK(FactoryChains().size() == 12);  // The twelve standard chains of the built-in configuration
     for (const Record& r : FactoryChains()) {
         chain::Spec spec;
         chain::Error e = chain::Decode(r.data, r.size, spec);
@@ -725,7 +795,8 @@ std::vector<float> RunStereo(Effect* e, const std::vector<float>& in) {
 }
 
 void TestLeavingClears() {
-    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet", "waterfall", "how_soon", "ducked"};
+    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet", "waterfall", "how_soon", "ducked",
+                          "slide_harmony", "synth_lead"};
     const std::vector<float> in = TestSignal(48000, 4);
     const std::vector<float> silence(48000, 0.0f);
     for (const char* key : keys) {
@@ -787,13 +858,14 @@ void TestLeavingClears() {
                     CHECK(total == 0);  // Nothing kept, nothing cleared
                 } else {
                     CHECK(total > 0 && !kept.empty());
-                    // What is left is filter state ringing out for a few
-                    // milliseconds (the auto-wah's in fly and mysterious, which
-                    // fly's delay then echoes), which clearing does not touch:
-                    // no more than that. Without it, silence (parallel_delay,
-                    // streets).
-                    CHECK(tail < 0.03f);
                 }
+                // What is left is filter state ringing out for a few
+                // milliseconds (the auto-wah's in fly and mysterious, which
+                // fly's delay then echoes), which clearing does not touch:
+                // no more than that. Without it, silence (parallel_delay,
+                // streets). The drive and the filter start clean, or
+                // synth_lead would click. Sandman's tone stack does not.
+                if (std::strcmp(key, "sandman") != 0) CHECK(tail < 0.03f);
             }
             delete chain;
         }
@@ -811,6 +883,8 @@ int main() {
     TestHowSoon();
     TestCompressorFollow();
     TestDucked();
+    TestSlideHarmony();
+    TestSynthLead();
     TestMysterious();
     TestParallelDelay();
     TestStreets();

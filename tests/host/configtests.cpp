@@ -64,7 +64,7 @@ const char* const kExpectedOrder[] = {
     "delay", "mod_delay", "slapback", "reverb", "parallel_delay", "chorus", "flanger",
     "phaser", "tremolo", "autowah", "autowah_v2", "motor_wah", "wah", "twelve_string",
     "drive", "compressor", "noise_gate", "tone_stack", "filter", "detune", "streets", "fly", "mysterious", "sandman",
-    "exciter", "wet_dry_wet", "waterfall", "how_soon", "ducked", "harmoniser",
+    "exciter", "wet_dry_wet", "waterfall", "how_soon", "ducked", "harmoniser", "slide_harmony", "synth_lead",
 };
 constexpr size_t kExpectedCount = sizeof(kExpectedOrder) / sizeof(kExpectedOrder[0]);
 constexpr size_t kSandman = 23;
@@ -606,9 +606,9 @@ void TestConfigurationUpload() {
     CHECK(SoundListVersionStart(0xFFFF0000u) == 0);  // Not 0 from the RNG: a version like any other
 }
 
-// A small configuration, encoded, for the decoder's checks
+// A configuration, encoded, for the decoder's checks
 std::vector<uint8_t> Encoded(const config::Configuration& c) {
-    std::vector<uint8_t> buf(8192);
+    std::vector<uint8_t> buf(65535);
     buf.resize(config::Encode(c, buf.data(), buf.size()));
     return buf;
 }
@@ -731,7 +731,7 @@ void TestConfigurationFits() {
         more.chains.push_back(e);
         added++;
     }
-    CHECK(reverbs == 16 && added == reverbs - 6 + 1);  // The default uses 6, so 10 more fit
+    CHECK(reverbs == 16 && added == reverbs - 8 + 1);  // The default uses 6, so 10 more fit
     CHECK(std::strstr(why, "reverb") != nullptr);
 
     config::Configuration unknown = c;
