@@ -10,7 +10,7 @@
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
 // with the same includes:
-//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\tremoloeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\detuneeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\metronome.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\tremoloeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\detuneeffect.cpp effects\harmonisereffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\metronome.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
 
 #include <cmath>
 #include <cstdint>
@@ -23,6 +23,7 @@
 #include "effects/delayeffect.h"
 #include "effects/detuneeffect.h"
 #include "effects/flangereffect.h"
+#include "effects/harmonisereffect.h"
 #include "effects/instancepool.h"
 #include "effects/moddelayeffect.h"
 #include "effects/retainedaudio.h"
@@ -286,6 +287,16 @@ void TestDetune() {
     CHECK(sizeof(DetuneEffect) < 1024);
 }
 
+void TestHarmoniser() {
+    CheckIndependent<HarmoniserEffect>("harmoniser");
+    CheckKeptOnSelection<HarmoniserEffect>("harmoniser", kBlock, 2400);
+    CheckClearedAfterLeaving<HarmoniserEffect>("harmoniser", kBlock, 2400);
+    size_t before = ExternalBytesClaimed();
+    auto harmoniser = Make<HarmoniserEffect>();
+    CHECK(ExternalBytesClaimed() - before == 2 * HarmoniserEffect::kLineSamples * sizeof(float));
+    CHECK(sizeof(HarmoniserEffect) < 1024);
+}
+
 void TestChorusAndFlanger() {
     CheckIndependent<ChorusEffect>("chorus");
     CheckKeptOnSelection<ChorusEffect>("chorus");
@@ -545,6 +556,7 @@ int main() {
     TestBeat(*Make<DelayEffect>(), 4, "delay");
     TestBeat(*Make<ModDelayEffect>(), 7, "mod delay");
     TestDetune();
+    TestHarmoniser();
     TestChorusAndFlanger();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

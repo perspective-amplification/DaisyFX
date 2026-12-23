@@ -64,7 +64,7 @@ const char* const kExpectedOrder[] = {
     "delay", "mod_delay", "slapback", "reverb", "parallel_delay", "chorus", "flanger",
     "phaser", "tremolo", "autowah", "autowah_v2", "motor_wah", "wah", "twelve_string",
     "drive", "compressor", "noise_gate", "tone_stack", "filter", "detune", "streets", "fly", "mysterious", "sandman",
-    "exciter", "wet_dry_wet", "waterfall", "how_soon", "ducked",
+    "exciter", "wet_dry_wet", "waterfall", "how_soon", "ducked", "harmoniser",
 };
 constexpr size_t kExpectedCount = sizeof(kExpectedOrder) / sizeof(kExpectedOrder[0]);
 constexpr size_t kSandman = 23;
@@ -664,7 +664,7 @@ void TestValuesFitDisplay() {
 
 void TestInstanceLimits() {
     const char* const keys[] = {"autowah", "autowah_v2", "chorus", "compressor", "delay", "detune", "drive",
-                                "filter", "flanger", "mod_delay", "motor_wah", "noise_gate", "phaser", "reverb",
+                                "filter", "flanger", "harmoniser", "mod_delay", "motor_wah", "noise_gate", "phaser", "reverb",
                                 "slapback", "tone_stack", "tremolo", "twelve_string", "wah"};
     for (const char* key : keys) {
         size_t limit = PrimitiveInstanceLimit(key);
@@ -766,8 +766,8 @@ void TestWritePage() {
 void TestLimits() {
     // Uses: every primitive in key order; the default's single effects and
     // the effects inside its chains
-    CHECK(PrimitiveCount() == 19);
-    CHECK(std::strcmp(PrimitiveKey(0), "autowah") == 0 && PrimitiveKey(19) == nullptr);
+    CHECK(PrimitiveCount() == 20);
+    CHECK(std::strcmp(PrimitiveKey(0), "autowah") == 0 && PrimitiveKey(20) == nullptr);
     for (size_t t = 1; t < PrimitiveCount(); t++) CHECK(std::strcmp(PrimitiveKey(t - 1), PrimitiveKey(t)) < 0);
     config::Configuration c;
     config::Decode(kDefaultConfiguration, sizeof(kDefaultConfiguration), c);
@@ -838,7 +838,8 @@ void TestLimits() {
         types[t].monoMaxPerMille = static_cast<uint16_t>(200 + t);
     }
     size_t n = limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), 0, buf, sizeof(buf));
-    CHECK(n > 4 && buf[0] == 0 && buf[1] == types.size() && buf[2] == 0 && buf[3] == types.size());  // One page
+    CHECK(n > 4 && buf[0] == 0 && buf[1] == types.size() && buf[2] == 0 && buf[3] > 0 && buf[3] <= types.size());
+    const size_t first = buf[3];  // The rest are on the next page
     size_t pos = 4;
     for (size_t i = 0; i < buf[3]; i++) {
         const limits::CostEntry& e = types[i];
@@ -852,6 +853,11 @@ void TestLimits() {
         pos += 18;
     }
     CHECK(pos == n);
+    if (first < types.size()) {
+        limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), first, buf, sizeof(buf));
+        CHECK(buf[2] == first && buf[3] == types.size() - first);
+        CHECK(std::memcmp(buf + 5, types[first].key, buf[4]) == 0);
+    }
     // A small page stops before the entry that does not fit, and the next
     // carries on from it
     n = limits::WriteCostsPage(limits::Table::EffectTypes, types.data(), types.size(), 0, buf, 4 + 40);

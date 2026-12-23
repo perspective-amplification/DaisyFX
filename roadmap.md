@@ -279,6 +279,21 @@ The new effects are added to `configs/default.json`, as every effect is. That ch
 
 Left out for now: level and pan (blocks have levels), a lighter overdrive (wait for how Drive does in Wet/Dry/Wet), and bit crusher, ring modulator and the like, which are sounds rather than building blocks.
 
+## Harmoniser
+
+Agreed by the owner 2026-12-23, for the slide part of How Soon Is Now, reported to have been played through an AMS harmoniser and delay. For DaisyFX v1.10.0. No protocol change is expected: the app reads the new effect's description from the pedal.
+
+1. [x] **Harmoniser** (`harmoniser`, a new effect), written 2026-12-23. Host tests pass and both builds compile (image 362 KB amp, 351 KB stereo).
+   - Mix (default 50%). Voice 1 (default 4 semitones, a major third up) and Voice 2 (-3, a minor third down), each -12 to 12, with Level 1 (100%) and Level 2 (0, so off). Spread (0) sends voice 1 left and voice 2 right.
+   - Each voice jumps along its delay line at the place whose waveform matches best, rather than fading all the time as the 12-string does. Clean on single notes; two notes at once are rougher ([design](docs/design/audio-and-effects.md)).
+   - Last in `configs/default.json`, with a sound: 30 entries, 31 sounds.
+   - With 20 effect types, `COSTS` no longer fits one page; the page layout is unchanged, and the app reads every page.
+2. [ ] **On a pedal** (the owner), with v1.10.0, released first because the stereo pedal is updated from the tablet: slide, single notes and chords by ear, on both builds, and the processor cost, not yet measured.
+3. [ ] **The slide chain**, in DaisyChains: harmoniser, long echo, reverb. The interval of voice 2 is chosen by ear.
+4. [ ] **Release** v1.10.0 with the effect alone (prepared 2026-12-23, before it has run on a pedal). Any changes from step 2, and the chain, follow in a later release, with a DaisyControl release that has the chain in its library.
+
+Following a key is left for later, if fixed intervals prove too limited.
+
 ## Functions from the control app
 
 Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl's Pedal tab could bypass but not open the tuner or turn on the metronome or expression volume.

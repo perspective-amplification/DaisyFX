@@ -13,6 +13,7 @@
 #include "driveeffect.h"
 #include "filtereffect.h"
 #include "flangereffect.h"
+#include "harmonisereffect.h"
 #include "moddelayeffect.h"
 #include "motorwaheffect.h"
 #include "noisegateeffect.h"
@@ -59,6 +60,7 @@ const Entry kPrimitives[] = {
     {"drive", Make<DriveEffect>, kNoPool},
     {"filter", Make<FilterEffect>, kNoPool},
     {"flanger", Make<FlangerEffect>, 8},
+    {"harmoniser", Make<HarmoniserEffect>, 8},
     {"mod_delay", Make<ModDelayEffect>, 8},
     {"motor_wah", Make<MotorWahEffect>, kNoPool},
     {"noise_gate", Make<NoiseGateEffect>, kNoPool},

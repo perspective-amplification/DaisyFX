@@ -61,6 +61,12 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 21 | `ChainEffect` (standard chain `fly`, from DaisyChains) | `fly` |
 | 22 | `ChainEffect` (standard chain `mysterious`, from DaisyChains) | `mysterious` |
 | 23 | `ChainEffect` (standard chain `sandman`, from DaisyChains) | `sandman` |
+| 24 | `ChainEffect` (standard chain `exciter`, from DaisyChains) | `exciter` |
+| 25 | `ChainEffect` (standard chain `wet_dry_wet`, from DaisyChains) | `wet_dry_wet` |
+| 26 | `ChainEffect` (standard chain `waterfall`, from DaisyChains) | `waterfall` |
+| 27 | `ChainEffect` (standard chain `how_soon`, from DaisyChains) | `how_soon` |
+| 28 | `ChainEffect` (standard chain `ducked`, from DaisyChains) | `ducked` |
+| 29 | `HarmoniserEffect` | `harmoniser` |
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 
@@ -76,6 +82,8 @@ Each effect class passes its type key and display name to the `Effect` construct
 
 `DetuneEffect` shifts by a few cents with one tap a side, sliding along a short delay line. After sliding across its window (twice the set delay, within 10 to 30 ms) the tap jumps back with a 15 ms fade: about every 4 s at 9 cents and 10 ms, more often at larger shifts. A note whose cycles do not fit the jump dips during the fade (by 1 dB on average over a guitar's notes and 2 dB at worst, wet only, in 20 ms windows, in the host tests). The right side starts a quarter of the window from the left, so the two do not dip together. With Sides at Opposite the right shifts the other way. Mono uses the left's shift.
 
+`HarmoniserEffect` adds two voices, each a whole number of semitones (-12 to 12) from the guitar with its own level; they do not follow a key. Both read one line fed by left and right together, so the dry signal stays stereo and the voices are placed by Spread. A voice's tap slides and jumps as Detune's does, but at a third it jumps 5 to 16 times a second, so where it lands matters: in the 8 to 15 ms before each jump the voice compares the stretch it is leaving with those 16 to 30 ms away (`SearchStep()`) and jumps to the best match, with a 7.5 ms fade. The search is the effect's busiest time, so it compares one place every two or four samples rather than all at once, and the line holds each sample twice so that a stretch is read without wrapping. Even so, a block with a search in it takes about three times as long as one without (on a PC). A new voice therefore starts just before a search, so that the pedal's timing at startup includes one. The voices are up to 38 ms late, varying as the tap slides; about 33 ms at most at the default intervals. A voice at level 0 is not run. In the host tests, on string-like single notes from E2 to E5 at every interval, unwanted sound is 50 dB below the note on average and 38 at worst; two notes together have no exact match and are rougher (10 to 44 dB below).
+
 ## Stereo and composition
 
 The base `ProcessStereo()` calls mono `Process()` sequentially for left and right on the same object. Stateful effects need an override with independent channel state or intentional stereo-linked behaviour (such as linked compression). Every new effect and nested chain must be checked for this; compiling a stereo build is not an audible correctness test.
@@ -86,7 +94,7 @@ Children added before compound initialization are initialized by `CompoundEffect
 
 ## Memory and deadlines
 
-Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never sets up a buffer, and clears one only if it is selected again before the foreground has finished clearing it ([leaving an effect](#leaving-an-effect)): `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter` and chorus buffers), slapback, mod delay, chorus, flanger and detune (left/right delay lines) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
+Large buffers live in static SDRAM pools. Each instance claims its own during `Init()` and keeps it until destruction, so selecting an effect never sets up a buffer, and clears one only if it is selected again before the foreground has finished clearing it ([leaving an effect](#leaving-an-effect)): `DelayEffect` a left/right pair from its own pool, and the reverb (`ReverbSc`), 12-string (`PitchShifter` and chorus buffers), slapback, mod delay, chorus, flanger and detune (left/right delay lines) and harmoniser (one line) from an `InstancePool` (`effects/instancepool.h`), which zeroes the object on claim because external RAM is not cleared at startup. All startup instances, including the children of chains, contribute to pool demand even when inactive. An instance that finds its pool full logs an error and passes audio through.
 
 | Pool | Instances | Each | Total |
 | --- | --- | --- | --- |
@@ -97,6 +105,7 @@ Large buffers live in static SDRAM pools. Each instance claims its own during `I
 | Chorus (8192 samples stereo) | 8 | 64 KB | 512 KB |
 | Flanger (2048 samples stereo) | 8 | 16 KB | 128 KB |
 | Detune (4096 samples stereo) | 8 | 32 KB | 256 KB |
+| Harmoniser (4096 samples, each kept twice) | 8 | 32 KB | 256 KB |
 | Slapback (1 s stereo; 4 up to v1.8.1) | 8 | 384 KB | 3.1 MB |
 | Mod delay (2 s stereo; 2 up to v1.8.1) | 8 | 768 KB | 6.1 MB |
 

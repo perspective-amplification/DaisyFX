@@ -697,7 +697,8 @@
          "note": "The chain's tempo: tap tempo writes it",
          "map": [{"to": "echo", "id": 6, "note": "Tempo"}]}
       ]
-    }}
+    }},
+    {"effect": "harmoniser"}
   ],
   "sounds": [
     {"chain": "delay"},
@@ -729,6 +730,7 @@
     {"chain": "wet_dry_wet"},
     {"chain": "waterfall"},
     {"chain": "how_soon"},
-    {"chain": "ducked"}
+    {"chain": "ducked"},
+    {"chain": "harmoniser"}
   ]
 }

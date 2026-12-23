@@ -1,6 +1,6 @@
 {
   "name": "Full pools",
-  "note": "For DaisyFX's measurement check, step 4: the fullest configuration, every effect type once as a single effect and chains that use up the rest of each pool (32 delays, 16 reverbs, 4 12-strings, 8 slapbacks, 8 mod delays, 8 choruses, 8 flangers, 8 detunes; docs/design/audio-and-effects.md), with a sound for each, to read the heap and external RAM it leaves. It is about memory: each chain alone needs well under 70% of the processor. Uploading it replaces the configuration and the sounds: back both up first. Upload the JSON from DaisyControl, or compile it with python tools/chains/chainc.py --config configs/examples/full-pools.json --out full-pools.bin.",
+  "note": "For DaisyFX's measurement check, step 4: the fullest configuration, every effect type once as a single effect and chains that use up the rest of each pool (32 delays, 16 reverbs, 4 12-strings, 8 slapbacks, 8 mod delays, 8 choruses, 8 flangers, 8 detunes, 8 harmonisers; docs/design/audio-and-effects.md), with a sound for each, to read the heap and external RAM it leaves. It is about memory: each chain alone needs well under 70% of the processor. Uploading it replaces the configuration and the sounds: back both up first. Upload the JSON from DaisyControl, or compile it with python tools/chains/chainc.py --config configs/examples/full-pools.json --out full-pools.bin.",
   "chains": [
     {
       "effect": "autowah"
@@ -28,6 +28,9 @@
     },
     {
       "effect": "flanger"
+    },
+    {
+      "effect": "harmoniser"
     },
     {
       "effect": "mod_delay"
@@ -538,6 +541,46 @@
           ]
         }
       }
+    },
+    {
+      "chain": {
+        "key": "fill_harmoniser",
+        "name": "Fill Harmonisers",
+        "schema": 1,
+        "note": "Measurement check step 4: 7 harmoniser in series, filling its pool with the single harmoniser.",
+        "tree": {
+          "series": [
+            {
+              "effect": "harmoniser",
+              "as": "harmoniser_1"
+            },
+            {
+              "effect": "harmoniser",
+              "as": "harmoniser_2"
+            },
+            {
+              "effect": "harmoniser",
+              "as": "harmoniser_3"
+            },
+            {
+              "effect": "harmoniser",
+              "as": "harmoniser_4"
+            },
+            {
+              "effect": "harmoniser",
+              "as": "harmoniser_5"
+            },
+            {
+              "effect": "harmoniser",
+              "as": "harmoniser_6"
+            },
+            {
+              "effect": "harmoniser",
+              "as": "harmoniser_7"
+            }
+          ]
+        }
+      }
     }
   ],
   "sounds": [
@@ -567,6 +610,9 @@
     },
     {
       "chain": "flanger"
+    },
+    {
+      "chain": "harmoniser"
     },
     {
       "chain": "mod_delay"
@@ -633,6 +679,9 @@
     },
     {
       "chain": "fill_detune"
+    },
+    {
+      "chain": "fill_harmoniser"
     }
   ]
 }
