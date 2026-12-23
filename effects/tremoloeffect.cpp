@@ -21,9 +21,19 @@ static inline float WrapPhase(float phase) {
     return phase;
 }
 
+// How long the square wave takes to switch. In one sample it clicks; at 5 ms
+// what the edges add above 1 kHz is 74 dB or more under a note, and even at
+// the fastest rate the gain holds still for nine tenths of the time.
+static constexpr float kSquareEdgeSeconds = 0.005f;
+
+// A smooth step from 0 to 1 as t goes from 0 to 1
+static inline float SmoothStep(float t) {
+    return t * t * (3.0f - 2.0f * t);
+}
+
 // Returns a unipolar gain value in [0, 1] for the given shape and phase.
-// Sine and triangle are smooth; square is hard-clipped.
-static inline float LfoGain(float phase, int shape) {
+// edge is the length of the square wave's edges, in cycles.
+static inline float LfoGain(float phase, int shape, float edge) {
     phase = WrapPhase(phase);
     switch (shape) {
         case 1: {
@@ -32,8 +42,11 @@ static inline float LfoGain(float phase, int shape) {
             return (t < 1.0f) ? t : (2.0f - t);
         }
         case 2:
-            // Square: alternates 0 and 1 (hard tremolo chop)
-            return (phase < 0.5f) ? 1.0f : 0.0f;
+            // Square: alternates 0 and 1, with short smooth edges
+            if (phase < edge) return SmoothStep(phase / edge);
+            if (phase < 0.5f) return 1.0f;
+            if (phase < 0.5f + edge) return 1.0f - SmoothStep((phase - 0.5f) / edge);
+            return 0.0f;
         case 0:
         default:
             // Sine: maps [-1,1] → [0,1]
@@ -100,9 +113,10 @@ void TremoloEffect::Process(const float* in, float* out, size_t size) {
     }
 
     const float phaseInc = rate_ / sampleRate_;
+    const float edge = rate_ * kSquareEdgeSeconds;
 
     for (size_t i = 0; i < size; ++i) {
-        float gain = 1.0f - depth_ + depth_ * LfoGain(lfoPhaseL_, wave_);
+        float gain = 1.0f - depth_ + depth_ * LfoGain(lfoPhaseL_, wave_, edge);
         out[i] = in[i] * gain;
         lfoPhaseL_ = WrapPhase(lfoPhaseL_ + phaseInc);
     }
@@ -116,10 +130,11 @@ void TremoloEffect::ProcessStereo(const float* inL, const float* inR,
     }
 
     const float phaseInc = rate_ / sampleRate_;
+    const float edge = rate_ * kSquareEdgeSeconds;
 
     for (size_t i = 0; i < size; ++i) {
-        float gainL = 1.0f - depth_ + depth_ * LfoGain(lfoPhaseL_, wave_);
-        float gainR = 1.0f - depth_ + depth_ * LfoGain(lfoPhaseL_ + stereoOffset_, wave_);
+        float gainL = 1.0f - depth_ + depth_ * LfoGain(lfoPhaseL_, wave_, edge);
+        float gainR = 1.0f - depth_ + depth_ * LfoGain(lfoPhaseL_ + stereoOffset_, wave_, edge);
 
         outL[i] = inL[i] * gainL;
         outR[i] = inR[i] * gainR;

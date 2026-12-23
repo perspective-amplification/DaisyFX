@@ -10,7 +10,7 @@
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
 // with the same includes:
-//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\detuneeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\tremoloeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\detuneeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
 
 #include <cmath>
 #include <cstdint>
@@ -28,6 +28,7 @@
 #include "effects/retainedaudio.h"
 #include "effects/reverbeffect.h"
 #include "effects/slapbackdelayeffect.h"
+#include "effects/tremoloeffect.h"
 #include "effects/twelvestringeffect.h"
 
 using namespace perspective;
@@ -479,12 +480,52 @@ void TestBeat(Effect& e, uint8_t toggleId, const char* name) {
 
 } // namespace
 
+// The square wave switches smoothly, so it does not click, yet still spends
+// nearly half its time silent and half at full; the others are as they were
+void TestTremolo() {
+    const std::vector<float> in(48000, 1.0f);
+    for (float rate : {0.5f, 5.0f, 10.0f}) {
+        for (int wave = 0; wave < 3; ++wave) {
+            auto trem = Make<TremoloEffect>();
+            trem->FindParameterById(0)->SetValue(1.0f);
+            trem->FindParameterById(1)->SetValue(rate);
+            trem->FindParameterById(2)->SetValue(static_cast<float>(wave));
+            trem->FindParameterById(3)->SetValue(0.25f);
+            trem->Update();
+            std::vector<float> left(in.size()), right(in.size());
+            for (size_t p = 0; p + kBlock <= in.size(); p += kBlock) {
+                trem->ProcessStereo(&in[p], &in[p], &left[p], &right[p], kBlock);
+            }
+            const size_t used = in.size() / kBlock * kBlock;
+            for (const std::vector<float>* v : {&left, &right}) {
+                float step = 0.0f;
+                size_t silent = 0, full = 0;
+                bool within = true;
+                for (size_t i = 1; i < used; ++i) step = std::max(step, std::fabs((*v)[i] - (*v)[i - 1]));
+                for (size_t i = 0; i < used; ++i) {
+                    silent += (*v)[i] == 0.0f;
+                    full += (*v)[i] == 1.0f;
+                    within = within && (*v)[i] >= 0.0f && (*v)[i] <= 1.0f;
+                }
+                CHECK(within);
+                CHECK(step < 0.0065f);  // A smooth step over 240 samples moves at most 1.5 / 240
+                if (wave == 2 && rate >= 5.0f) {
+                    CHECK(silent > used * 44 / 100 && silent < used / 2);
+                    CHECK(full > used * 44 / 100 && full < used / 2);
+                }
+            }
+            if (wave == 1) CHECK(std::fabs(left[4800] - (rate == 0.5f ? 0.1f : rate == 5.0f ? 1.0f : 0.0f)) < 0.01f);
+        }
+    }
+}
+
 int main() {
     TestPool();
     TestRetainedAudio();
     TestReverb();
     TestTwelveString();
     TestSlapback();
+    TestTremolo();
     TestModDelay();
     TestDelayPool();
     TestDelayTone();
