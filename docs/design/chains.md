@@ -46,7 +46,7 @@ Agreed with the owner 2026-12-21 (protocol version 20). A split lets one chain r
 - **Mix to mono** averages the sides at the split's end, for example two different delays into one shared reverb. A setting was chosen over a separate merge block, which would have been one more kind of node to build, draw and edit.
 - **The amp build** has a mono path, so it feeds its input to both sides and averages them. The chain sounds as it does on the stereo build with only the left output plugged in, where the [fold-down](audio-and-effects.md#platform-routing) averages the outputs, provided nothing after the split treats the channels differently.
 - **Cost**: the sum of both sides in mono. That is about the cost of a stereo chain of the same effects where an effect does half the work for one channel, but the reverb and 12-string do their full stereo work even in mono, so one on each side costs twice what one after the split would. `COSTS` therefore gives mono figures. Each delay claims a stereo pair from its pool, in a split as elsewhere.
-- **The metronome** comes from the delays, so it is heard only on the side that has one.
+- **The metronome** comes from the delays, so it is heard only on the side that has one. A chain with a tempo control and no delay makes the click itself, on both.
 - **A noise gate** follows the pedal's left input, wherever it stands in the chain. That is right for one guitar into both sides, but not for two instruments on separate inputs.
 
 ### Fixed values
@@ -71,7 +71,7 @@ A linear mapping writes `offset + scale × control value` to a (node, parameter 
 
 ### Display feedback
 
-A chain names the node the LED follows for the envelope (Sandman: the drive) and for the tempo pulse (the first tempo effect in Tempo mode, unless named), instead of a compound overriding `GetEnvelopeBrightness()`.
+A chain names the node the LED follows for the envelope (Sandman: the drive) and for the tempo pulse (the first tempo effect in Tempo mode, unless named; a chain with a tempo control and no tempo effect, such as How Soon, makes the pulse and the metronome's click itself), instead of a compound overriding `GetEnvelopeBrightness()`.
 
 ## Runtime
 

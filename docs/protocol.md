@@ -209,7 +209,7 @@ Messages `0x10`-`0x13` (protocol version 2) read the pedal's effects, read-only.
 | selected row | u8 | The display row E1 has selected, or 255 for none (no current effect, the tuner or the sound menu) (protocol version 13). From version 17 any row below `INFO`'s row limit. In settings (mode 3), the setting's row (version 19; [the settings menu](#the-settings-menu)) |
 | pickup | u8 | Bit *k* set: knob *k* (K*k*+1) is waiting to be picked up, so turning it changes nothing until it reaches its parameter's value. Knobs re-arm when a sound is selected, and one re-arms when the app sets a parameter on it. 0 for knobs with no parameter. Given in every mode: the tuner keeps the current effect's pickup (version 13), and in settings it is the settings menu's (version 19) |
 | first row | u8 | The display row shown at the top of the parameter rows, from 0 (version 17; [display rows](#display-rows)). 0 when there is no current effect. The tuner keeps the current effect's; in settings it is the settings menu's (version 19) |
-| functions | u8 | What the pedal's functions can do now, for [`SET_FUNCTION`](#set_function-0x27) (version 21). Bit 0 the current sound makes the metronome's click, so the metronome can be heard: it has a Delay or Mod Delay, at any depth, whose time follows the tempo rather than being set in milliseconds; bit 1 something is plugged into the expression pedal socket; bit 2 the current sound uses the expression pedal itself. Bits 0 and 2 are 0 with no current effect |
+| functions | u8 | What the pedal's functions can do now, for [`SET_FUNCTION`](#set_function-0x27) (version 21). Bit 0 the current sound makes the metronome's click, so the metronome can be heard: it has a Delay or Mod Delay, at any depth, whose time follows the tempo rather than being set in milliseconds, or it is a chain with a tempo control and neither of those effects; bit 1 something is plugged into the expression pedal socket; bit 2 the current sound uses the expression pedal itself. Bits 0 and 2 are 0 with no current effect |
 
 While the sound menu is open (flag bit 6), the mode is 0 and the pedal refuses `SET_PARAMETER`, `SELECT_EFFECT`, `SELECT_SOUND`, `SAVE_SOUND`, `PUT_SOUNDS` and `PUT_CONFIGURATION` with `BAD_STATE`, as each message's section says. `STATE` is sent when the menu opens or closes, as for any change to its fields.
 
@@ -405,7 +405,7 @@ Little-endian. Strings are a length u8 followed by the characters.
 | flags | u8 | Reserved, 0 |
 | tempo control | u8 | ID of the control holding the chain's tempo in BPM, or 255 |
 | envelope node | u8 | Node whose envelope the pedal's LED shows, or 255 |
-| pulse node | u8 | Node whose tempo pulse the LED shows, or 255 for the first tempo effect in tempo mode |
+| pulse node | u8 | Node whose tempo pulse the LED shows, or 255 for the first tempo effect in tempo mode. A chain with a tempo control and no tempo effect (Delay or Mod Delay) shows its own |
 | node count | u8 | Then each node, in pre-order: kind u8 (0 effect, 1 series block, 2 parallel block, 3 split block (protocol version 20)), parent u8 (255 for node 0), and for an effect its type key (string) |
 | fixed count | u8 | Then each: node u8, parameter ID u8, value f32. Set once when the chain is built |
 | control count | u8 | Then each control record (below) |

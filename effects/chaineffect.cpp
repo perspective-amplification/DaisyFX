@@ -2,11 +2,14 @@
 // Copyright (c) 2026 Oliver Gardiner
 #include "chaineffect.h"
 
+#include "metronome.h"
+
 #include "../parameters/enumparameter.h"
 #include "../parameters/integerparameter.h"
 #include "../parameters/timeparameter.h"
 #include "../parameters/valueparameter.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +36,10 @@ RoutingMode BlockMode(chain::NodeKind kind) {
 RoutingMode RootMode(const chain::Spec& spec) {
     return spec.nodes.empty() ? RoutingMode::SERIES : BlockMode(spec.nodes[0].kind);
 }
+
+// The delays' range, whatever range a chain gives its tempo control
+constexpr float kMinBpm = 30.0f;
+constexpr float kMaxBpm = 300.0f;
 
 int DisplayIndex(uint8_t row) {
     if (row == chain::kRowHidden) return -1;
@@ -263,7 +270,14 @@ void ChainEffect::Init(float sampleRate) {
         // internal), so the controls keep their places in the parameter list
         if (AddControls()) {
             AddBlockParameters();
-            if (Resolve()) Update();
+            if (Resolve()) {
+                // Its children are initialised, so none is added after this
+                if (tempoControl_ && !HasTempoMode()) {
+                    metronome_ = std::make_unique<Metronome>();
+                    metronome_->Init(sampleRate);
+                }
+                Update();
+            }
         }
     }
     // Built: only the header fields are needed from here on (the controls'
@@ -306,6 +320,9 @@ void ChainEffect::Process(const float* in, float* out, size_t size) {
         return;
     }
     BlockEffect::Process(in, out, size);
+    if (metronome_) {
+        for (size_t i = 0; i < size; i++) out[i] += ProcessMetronome();
+    }
 }
 
 void ChainEffect::ProcessStereo(const float* inL, const float* inR, float* outL, float* outR, size_t size) {
@@ -315,6 +332,22 @@ void ChainEffect::ProcessStereo(const float* inL, const float* inR, float* outL,
         return;
     }
     BlockEffect::ProcessStereo(inL, inR, outL, outR, size);
+    if (metronome_) {
+        for (size_t i = 0; i < size; i++) {
+            const float click = ProcessMetronome();
+            outL[i] += click;
+            outR[i] += click;
+        }
+    }
+}
+
+float ChainEffect::ProcessMetronome() {
+    return metronome_->Process(std::clamp(tempoControl_->GetValue(), kMinBpm, kMaxBpm), metronomeEnabled_);
+}
+
+void ChainEffect::SetMetronomeLevel(float level) {
+    if (metronome_) metronome_->SetLevel(level);
+    BlockEffect::SetMetronomeLevel(level);
 }
 
 void ChainEffect::SetTempo(float tempoHz) {
@@ -329,6 +362,7 @@ float ChainEffect::GetEnvelopeBrightness() const {
 }
 
 float ChainEffect::GetTempoPulseBrightness() const {
+    if (metronome_) return metronome_->GetPulseBrightness();
     Effect* node = spec_.pulseNode != chain::kNone ? GetNode(spec_.pulseNode) : nullptr;
     return node && node != this ? node->GetTempoPulseBrightness() : BlockEffect::GetTempoPulseBrightness();
 }

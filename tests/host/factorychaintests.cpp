@@ -18,7 +18,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\choruseffect.cpp effects\tremoloeffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\choruseffect.cpp effects\tremoloeffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\metronome.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <algorithm>
 #include <cmath>
@@ -52,7 +52,8 @@
 using namespace perspective;
 
 // The firmware defines this with Perspective; the metronome is off here
-int perspective::CurrentMetronomeMode() { return 0; }
+int g_metronomeMode = 0;  // The metronome sound, as the setting
+int perspective::CurrentMetronomeMode() { return g_metronomeMode; }
 
 namespace {
 
@@ -552,6 +553,47 @@ void TestHowSoon() {
             CHECK(std::fabs(fast->FindParameterById(1)->GetValue() - t[1] / 15.0f) < 1e-3f);
             CHECK(std::fabs(slow->FindParameterById(1)->GetValue() - t[1] / 45.0f) < 1e-3f);
         }
+    }
+    // It has a tempo but no delay, so the chain itself clicks and drives the
+    // tempo LED, at its tempo control; with the metronome off, only the LED.
+    // A new one, as the last still has a reverb's tail
+    delete chain;
+    chain = MakeChain("how_soon");
+    chain->Init(kSampleRate);
+    chain->OnSelected();
+    CHECK(chain->MakesClick());
+    const std::vector<float> silence(kBlock, 0.0f);
+    std::vector<float> l(kBlock), r(kBlock);
+    for (bool stereo : {true, false}) {
+        for (bool on : {false, true}) {
+            chain->SetTempo(2.0f);  // 120 BPM
+            chain->Update();
+            chain->SetMetronomeEnabled(on);
+            chain->SetMetronomeLevel(0.7f);
+            int beats = 0;
+            float last = chain->GetTempoPulseBrightness(), peak = 0.0f;
+            for (size_t n = 0; n < 4 * 48000; n += kBlock) {
+                if (stereo) chain->ProcessStereo(silence.data(), silence.data(), l.data(), r.data(), kBlock);
+                else chain->Process(silence.data(), l.data(), kBlock);
+                if (stereo) CHECK(!on || std::fabs(l[0] - r[0]) < 1e-3f);
+                for (float v : l) peak = std::fmax(peak, std::fabs(v));
+                const float pulse = chain->GetTempoPulseBrightness();
+                if (pulse > last + 0.5f) beats++;
+                last = pulse;
+            }
+            CHECK(beats >= 7 && beats <= 9);
+            CHECK(on ? peak > 0.05f : peak < 1e-4f);
+        }
+    }
+    // The delays still make it in a chain that has one; one without a tempo
+    // has no click
+    for (const char* key : {"streets", "ducked", "sandman"}) {
+        ChainEffect* other = MakeChain(key);
+        CHECK(other != nullptr);
+        if (!other) continue;
+        other->Init(kSampleRate);
+        CHECK(other->MakesClick() == (std::strcmp(key, "sandman") != 0));
+        delete other;
     }
     delete chain;
 }

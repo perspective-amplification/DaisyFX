@@ -6,11 +6,13 @@
 #include "blockeffect.h"
 #include "../core/chain/chain.h"
 
+#include <memory>
 #include <vector>
 
 namespace perspective {
 
 class EnumParameter;
+class Metronome;
 
 // An effect built from a chain record (docs/design/chains.md). It is the
 // chain's root block (node 0), carrying the chain's key, name, schema
@@ -38,6 +40,10 @@ public:
     void SetTempo(float tempoHz) override;
     EffectParameter* GetTempoParameter() const override { return tempoControl_; }
 
+    // The click and the tempo LED come from the chain's tempo effects, or from
+    // the chain itself if it has a tempo control but no tempo effect
+    void SetMetronomeLevel(float level) override;
+    bool MakesClick() const override { return metronome_ || BlockEffect::MakesClick(); }
 
     float GetEnvelopeBrightness() const override;
     float GetTempoPulseBrightness() const override;
@@ -73,6 +79,7 @@ private:
     bool BuildTree();
     bool AddControls();
     bool Resolve();
+    float ProcessMetronome();
     EffectParameter* FindTarget(uint8_t node, uint8_t id) const;
     const char* Keep(const char* text);
     void Fail(const char* error);
@@ -88,6 +95,7 @@ private:
     std::vector<char*> strings_;               // Names and options the parameters point to
     std::vector<const char**> optionLists_;
     EffectParameter* tempoControl_ = nullptr;
+    std::unique_ptr<Metronome> metronome_;     // Only if no tempo effect makes the click
     const uint8_t* record_ = nullptr;
     size_t recordSize_ = 0;
 };

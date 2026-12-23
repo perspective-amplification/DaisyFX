@@ -18,16 +18,13 @@ const char* const TempoEffect::kSubdivisionLabels[8] = {
 
 TempoEffect::TempoEffect(const char* key, const char* name)
     : Effect(key, name) {
-    // All metronome sound generators will be initialized in derived class Init()
-    clickEnv_ = 0.0f;
-    clickDecay_ = 0.0f;
 }
 
 TempoEffect::~TempoEffect() {
 }
 
 float TempoEffect::GetTempoPulseBrightness() const {
-    return tempoPulseBrightness_;
+    return metronome_.GetPulseBrightness();
 }
 
 void TempoEffect::AddTempoParameters(uint8_t ratioId, uint8_t tempoId, TimeParameter* timeParam) {
@@ -104,80 +101,10 @@ float TempoEffect::GetSubdivisionMultiplier() const {
 
 float TempoEffect::ProcessMetronome() {
     if (!tempoMode_) {
-        tempoPulseBrightness_ = 0.0f;
+        metronome_.Silence();
         return 0.0f;
     }
-
     float bpm = GetTempoBpm();
     if (bpm <= 0.0f) bpm = kDefaultBpm;
-
-    // Calculate samples per quarter note beat
-    float secondsPerBeat = 60.0f / bpm;
-    float samplesPerBeat = sampleRate_ * secondsPerBeat;
-
-    // Countdown to next beat
-    samplesUntilNextBeat_ -= 1.0f;
-
-    const int metronomeMode = CurrentMetronomeMode();
-
-    // Trigger sound on beat
-    if (samplesUntilNextBeat_ <= 0.0f) {
-        if (metronomeEnabled_) {
-            switch (metronomeMode) {
-                case 0: // Bass
-                    metronomeDrum_.Trig();
-                    break;
-                case 1: // Snare
-                    metronomeSnare_.Trig();
-                    break;
-                case 2: // High
-                    metronomeHiHat_.Trig();
-                    break;
-                case 3: // Click
-                    clickEnv_ = 1.0f;
-                    clickDecay_ = 0.0f;
-                    break;
-                default:
-                    metronomeDrum_.Trig();
-                    break;
-            }
-        }
-        samplesUntilNextBeat_ = samplesPerBeat;
-        tempoPulseBrightness_ = 1.0f;
-    }
-
-    float pulseDecayPerSample = 1.0f / (sampleRate_ * TEMPO_PULSE_DECAY_TIME);
-    tempoPulseBrightness_ = fmaxf(0.0f, tempoPulseBrightness_ - pulseDecayPerSample);
-
-    if (!metronomeEnabled_) {
-        return 0.0f;
-    }
-
-    float out = 0.0f;
-    switch (metronomeMode) {
-        case 0: // Bass
-            out = metronomeDrum_.Process();
-            break;
-        case 1: // Snare
-            out = metronomeSnare_.Process();
-            break;
-        case 2: // High
-            out = metronomeHiHat_.Process();
-            break;
-        case 3: // Click (short pulse)
-            if (clickEnv_ > 0.0001f) {
-                out = clickEnv_;
-                clickDecay_ += 1.0f / (sampleRate_ * 0.02f); // 20ms decay
-                clickEnv_ = 1.0f - clickDecay_;
-                if (clickEnv_ < 0.0f) clickEnv_ = 0.0f;
-            } else {
-                out = 0.0f;
-            }
-            break;
-        default:
-            out = metronomeDrum_.Process();
-            break;
-    }
-    return out * metronomeLevel_;
+    return metronome_.Process(bpm, metronomeEnabled_);
 }
-

@@ -5,7 +5,7 @@
 // blocks (BlockEffect) and ChainEffect, with stand-in effects instead of the
 // real DSP. tests/host/stubs stands in for libDaisy. Build and run on a PC
 // from the repository root, for example with MSVC:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs tests\host\chaintests.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp sounds.cpp core\config\config.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp /Fe:chaintests.exe && chaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\chaintests.cpp core\chain\chain.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\metronome.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp sounds.cpp core\config\config.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:chaintests.exe && chaintests.exe
 
 #include <cmath>
 #include <cstdio>
@@ -17,6 +17,7 @@
 #include "core/describe/description.h"
 #include "effects/blockeffect.h"
 #include "effects/chaineffect.h"
+#include "effects/metronome.h"
 #include "parameters/enumparameter.h"
 #include "parameters/timeparameter.h"
 #include "parameters/valueparameter.h"
@@ -24,6 +25,8 @@
 
 using namespace perspective;
 using namespace perspective::chain;
+
+int perspective::CurrentMetronomeMode() { return 0; }
 
 namespace {
 

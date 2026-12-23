@@ -10,7 +10,7 @@
 // Build and run on a PC from the repository root with MSVC, after building
 // DaisySP into daisysp.lib as described at the top of factorychaintests.cpp,
 // with the same includes:
-//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\tremoloeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\detuneeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
+//   cl /std:c++20 /EHsc /D_USE_MATH_DEFINES /I. /Itests\host\stubs <includes> tests\host\effecttests.cpp effects\reverbeffect.cpp effects\twelvestringeffect.cpp effects\slapbackdelayeffect.cpp effects\tremoloeffect.cpp effects\moddelayeffect.cpp effects\delayeffect.cpp effects\detuneeffect.cpp effects\choruseffect.cpp effects\flangereffect.cpp effects\metronome.cpp effects\tempoeffect.cpp effects\effect.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:effecttests.exe && effecttests.exe
 
 #include <cmath>
 #include <cstdint>
@@ -34,7 +34,8 @@
 using namespace perspective;
 
 // The firmware defines this with Perspective; the metronome is off here
-int perspective::CurrentMetronomeMode() { return 0; }
+int g_metronomeMode = 0;  // The metronome sound, as the setting
+int perspective::CurrentMetronomeMode() { return g_metronomeMode; }
 
 namespace {
 
@@ -472,6 +473,18 @@ void TestBeat(Effect& e, uint8_t toggleId, const char* name) {
                 CHECK(e.MakesClick() == tempo);
                 CHECK(tempo ? beats >= 3 && beats <= 5 : beats == 0);
                 CHECK((peak > 0.001f) == (tempo && metronome));
+                if (tempo && metronome) {
+                    // Every metronome sound is heard, not only the bass
+                    for (g_metronomeMode = 1; g_metronomeMode < 4; g_metronomeMode++) {
+                        float heard = 0.0f;
+                        for (int block = 0; block < 1100; block++) {
+                            e.Process(in.data(), outL.data(), kBlock);
+                            heard = std::fmax(heard, Peak(outL));
+                        }
+                        CHECK(heard > 0.01f && heard < 4.0f);
+                    }
+                    g_metronomeMode = 0;
+                }
                 if (tempo && metronome) std::printf("%s %s: %d beats in 2 s, click peak %.2f\n", name, stereo ? "stereo" : "mono", beats, peak);
             }
         }

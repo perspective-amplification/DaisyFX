@@ -4,6 +4,7 @@
 #define PERSPECTIVE_TEMPOEFFECT_H
 
 #include "effect.h"
+#include "metronome.h"
 #include "../parameters/timeparameter.h"
 #include "daisysp.h"
 
@@ -12,11 +13,6 @@ using namespace daisysp;
 namespace perspective {
 
 // Abstract base class for effects that use tempo and subdivision
-// The metronome sound chosen in the settings: 0 bass, 1 snare, 2 high,
-// 3 click. Defined with Perspective (perspective.cpp); host tests define
-// their own, so tempo effects build without the application.
-int CurrentMetronomeMode();
-
 class TempoEffect : public Effect {
 public:
     TempoEffect(const char* key, const char* name);
@@ -48,7 +44,7 @@ public:
     static constexpr float kMinBpm = 30.0f;
     static constexpr float kMaxBpm = 300.0f;
     static constexpr float kDefaultBpm = 120.0f;
-    void SetMetronomeLevel(float level) override { metronomeLevel_ = level; }
+    void SetMetronomeLevel(float level) override { metronome_.SetLevel(level); }
 
     // Canonical subdivision glyph strings (shared by all delay-based effects)
     static const char* kSubdivisionGlyphs[8];
@@ -62,16 +58,8 @@ protected:
     bool tempoMode_ = false;    // false = Time mode (seconds), true = Tempo mode (BPM-based)
     // Note: metronomeEnabled_ is now inherited from Effect base class (global state from Perspective)
 
-    // Metronome sound generators
-    AnalogBassDrum metronomeDrum_;
-    AnalogSnareDrum metronomeSnare_;
-    HiHat<> metronomeHiHat_;
-    float clickEnv_ = 0.0f;
-    float clickDecay_ = 0.0f;
-
-    float samplesUntilNextBeat_ = 0.0f;
-    float metronomeLevel_ = 0.7f;  // Mix level for metronome
-    float tempoPulseBrightness_ = 0.0f;
+    // The click and the beat, which the derived class's Init() sets up
+    Metronome metronome_;
 
     // Get metronome sample for current audio frame (call once per sample in derived classes)
     // Returns the metronome audio sample to mix with effect output
@@ -111,8 +99,6 @@ protected:
     int ratioParamIndex_ = -1;
     int tempoParamIndex_ = -1;
     uint8_t tempoParamId_ = 0;
-
-    static constexpr float TEMPO_PULSE_DECAY_TIME = 0.12f;
 };
 
 } // namespace perspective

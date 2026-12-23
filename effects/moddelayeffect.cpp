@@ -54,13 +54,7 @@ void ModDelayEffect::Init(float sampleRate) {
                        static_cast<unsigned>(kModDelayInstances));
     }
     
-    // Initialize metronome bass drum
-    metronomeDrum_.Init(sampleRate);
-    metronomeDrum_.SetFreq(60.0f);  // Low bass frequency
-    metronomeDrum_.SetTone(0.5f);
-    metronomeDrum_.SetDecay(0.3f);
-    metronomeDrum_.SetAccent(1.0f);
-    samplesUntilNextBeat_ = 0.0f;
+    metronome_.Init(sampleRate);
     
     // Initialize modulation LFOs
     lfoL_.Init(sampleRate);
