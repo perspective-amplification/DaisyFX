@@ -1,6 +1,6 @@
 {
   "name": "Full pools",
-  "note": "For DaisyFX's measurement check, step 4: the fullest configuration, every effect type once as a single effect and chains that use up the rest of each pool (32 delays, 8 reverbs, 4 12-strings, 4 slapbacks, 2 mod delays, 8 choruses, 8 flangers, 8 detunes; docs/design/audio-and-effects.md), with a sound for each, to read the heap and external RAM it leaves. It is about memory: each chain alone needs well under 70% of the processor. Uploading it replaces the configuration and the sounds: back both up first. Upload the JSON from DaisyControl, or compile it with python tools/chains/chainc.py --config configs/examples/full-pools.json --out full-pools.bin.",
+  "note": "For DaisyFX's measurement check, step 4: the fullest configuration, every effect type once as a single effect and chains that use up the rest of each pool (32 delays, 16 reverbs, 4 12-strings, 8 slapbacks, 8 mod delays, 8 choruses, 8 flangers, 8 detunes; docs/design/audio-and-effects.md), with a sound for each, to read the heap and external RAM it leaves. It is about memory: each chain alone needs well under 70% of the processor. Uploading it replaces the configuration and the sounds: back both up first. Upload the JSON from DaisyControl, or compile it with python tools/chains/chainc.py --config configs/examples/full-pools.json --out full-pools.bin.",
   "chains": [
     {
       "effect": "autowah"
@@ -212,7 +212,7 @@
         "key": "fill_reverb",
         "name": "Fill Reverbs",
         "schema": 1,
-        "note": "Measurement check step 4: 3 reverb in series, filling its pool with the single reverb and the next chain.",
+        "note": "Measurement check step 4: 3 reverb in series, filling its pool with the single reverb and the other reverb chains.",
         "tree": {
           "series": [
             {
@@ -235,7 +235,64 @@
       "chain": {
         "key": "fill_reverb_b",
         "name": "Fill Reverbs B",
-        "note": "Measurement check step 4: 4 reverb in series, filling its pool with the single reverb and the chain before.",
+        "schema": 1,
+        "note": "Measurement check step 4: 4 reverb in series, filling its pool with the single reverb and the other reverb chains.",
+        "tree": {
+          "series": [
+            {
+              "effect": "reverb",
+              "as": "reverb_1"
+            },
+            {
+              "effect": "reverb",
+              "as": "reverb_2"
+            },
+            {
+              "effect": "reverb",
+              "as": "reverb_3"
+            },
+            {
+              "effect": "reverb",
+              "as": "reverb_4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "chain": {
+        "key": "fill_reverb_c",
+        "name": "Fill Reverbs C",
+        "schema": 1,
+        "note": "Measurement check step 4: 4 reverb in series, filling its pool with the single reverb and the other reverb chains.",
+        "tree": {
+          "series": [
+            {
+              "effect": "reverb",
+              "as": "reverb_1"
+            },
+            {
+              "effect": "reverb",
+              "as": "reverb_2"
+            },
+            {
+              "effect": "reverb",
+              "as": "reverb_3"
+            },
+            {
+              "effect": "reverb",
+              "as": "reverb_4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "chain": {
+        "key": "fill_reverb_d",
+        "name": "Fill Reverbs D",
+        "schema": 1,
+        "note": "Measurement check step 4: 4 reverb in series, filling its pool with the single reverb and the other reverb chains.",
         "tree": {
           "series": [
             {
@@ -287,7 +344,7 @@
         "key": "fill_slapback",
         "name": "Fill Slapbacks",
         "schema": 1,
-        "note": "Measurement check step 4: 3 slapback in series, filling its pool with the single slapback.",
+        "note": "Measurement check step 4: 7 slapback in series, filling its pool with the single slapback.",
         "tree": {
           "series": [
             {
@@ -301,6 +358,22 @@
             {
               "effect": "slapback",
               "as": "slapback_3"
+            },
+            {
+              "effect": "slapback",
+              "as": "slapback_4"
+            },
+            {
+              "effect": "slapback",
+              "as": "slapback_5"
+            },
+            {
+              "effect": "slapback",
+              "as": "slapback_6"
+            },
+            {
+              "effect": "slapback",
+              "as": "slapback_7"
             }
           ]
         }
@@ -311,12 +384,36 @@
         "key": "fill_moddelay",
         "name": "Fill Mod Delays",
         "schema": 1,
-        "note": "Measurement check step 4: 1 mod_delay in series, filling its pool with the single mod_delay.",
+        "note": "Measurement check step 4: 7 mod_delay in series, filling its pool with the single mod_delay.",
         "tree": {
           "series": [
             {
               "effect": "mod_delay",
               "as": "mod_delay_1"
+            },
+            {
+              "effect": "mod_delay",
+              "as": "mod_delay_2"
+            },
+            {
+              "effect": "mod_delay",
+              "as": "mod_delay_3"
+            },
+            {
+              "effect": "mod_delay",
+              "as": "mod_delay_4"
+            },
+            {
+              "effect": "mod_delay",
+              "as": "mod_delay_5"
+            },
+            {
+              "effect": "mod_delay",
+              "as": "mod_delay_6"
+            },
+            {
+              "effect": "mod_delay",
+              "as": "mod_delay_7"
             }
           ]
         }
@@ -512,6 +609,12 @@
     },
     {
       "chain": "fill_reverb_b"
+    },
+    {
+      "chain": "fill_reverb_c"
+    },
+    {
+      "chain": "fill_reverb_d"
     },
     {
       "chain": "fill_twelve"

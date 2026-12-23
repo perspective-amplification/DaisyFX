@@ -22,7 +22,7 @@ struct ModDelayEffect::Lines {
     DelayLine<float, MAX_DELAY> left;
     DelayLine<float, MAX_DELAY> right;
 };
-static constexpr size_t kModDelayInstances = 2;
+static constexpr size_t kModDelayInstances = 8;
 static ModDelayEffect::Lines DSY_SDRAM_BSS g_modDelayStorage[kModDelayInstances];
 static InstancePool<ModDelayEffect::Lines, kModDelayInstances> g_modDelayPool(g_modDelayStorage);
 

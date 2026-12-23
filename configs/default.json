@@ -613,6 +613,78 @@
          "map": [{"to": "fast", "id": 1, "scale": 0.0666666667, "note": "Rate, Hz: BPM / 15"},
                  {"to": "slow", "id": 1, "scale": 0.0222222222, "note": "Rate, Hz: BPM / 45"}]}
       ]
+    }},
+    {"chain": {
+      "key": "ducked",
+      "name": "Ducked Ambience",
+      "schema": 1,
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 2,
+      "requires": "1.9.0",
+      "note": "Echo and reverb that get out of the way: they drop while you play and swell up in the gaps. The guitar passes through untouched; beside it an echo and a reverb, side by side, go through a compressor that listens to the clean guitar instead of to them. K3 Duck is how far they drop: at 0 they never do, and a hot pickup needs less. K6 Swell is how quickly they come back. The echo follows tap tempo. Turn K1 and K2 up further than you would without the ducking.",
+      "tempo": 9,
+      "tree": {"series": [
+        {"parallel": [
+          {"series": [
+            {"parallel": [
+              {"effect": "delay", "as": "echo"},
+              {"effect": "reverb", "as": "reverb"}
+            ], "as": "wet"},
+            {"effect": "compressor", "as": "duck"}
+          ], "as": "ambience"}
+        ], "as": "blend"}
+      ]},
+      "fixed": [
+        {"node": "blend", "id": 128, "value": 1, "note": "Dry level: the guitar as it is"},
+        {"node": "wet", "id": 128, "value": 0, "note": "Dry level: none, so only the echo and reverb are ducked"},
+        {"node": "wet", "id": 176, "value": 1, "note": "Echo wet only"},
+        {"node": "reverb", "id": 0, "value": 1, "note": "Mix: wet only"},
+        {"node": "duck", "id": 4, "value": 0, "note": "Makeup: none"},
+        {"node": "duck", "id": 5, "value": 1, "note": "Mix: all of it"},
+        {"node": "duck", "id": 6, "value": 1, "note": "Follow: the clean guitar"}
+      ],
+      "start": [
+        {"node": "echo", "id": 7, "value": 4000, "note": "Tone, Hz: each repeat a little darker"},
+        {"node": "reverb", "id": 1, "value": 0.9, "note": "Feedback: the length, long enough to hear it swell"},
+        {"node": "reverb", "id": 2, "value": 4500, "note": "Cutoff, Hz"},
+        {"node": "duck", "id": 1, "value": 8, "note": "Ratio"},
+        {"node": "duck", "id": 2, "value": 3, "note": "Attack, ms"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Echo", "min": 0, "max": 1, "default": 0.6, "row": 0, "scale": 100,
+         "knob": {"index": 0}, "macro": "mix",
+         "map": [{"to": "echo", "id": 0, "note": "Mix"}]},
+        {"id": 1, "name": "K2 Reverb", "min": 0, "max": 1, "default": 0.6, "row": 1, "scale": 100,
+         "knob": {"index": 1}, "macro": "mix", "primary": false,
+         "map": [{"to": "wet", "id": 145, "note": "Level of the reverb"}]},
+        {"id": 2, "name": "K3 Duck", "min": 0, "max": 1, "default": 0.7, "row": 2, "scale": 100,
+         "knob": {"index": 2}, "macro": "depth",
+         "note": "The compressor's threshold, 0 to -50 dB",
+         "map": [{"to": "duck", "id": 0, "scale": -50, "note": "Threshold, dB"}]},
+        {"id": 3, "name": "K4 Repeats", "min": 0, "max": 0.9, "default": 0.4, "row": 3, "scale": 100,
+         "knob": {"index": 3}, "macro": "feedback",
+         "map": [{"to": "echo", "id": 1, "note": "Feedback"}]},
+        {"id": 4, "name": "K5 Subdivision", "kind": "enum", "default": 2, "row": 4,
+         "options": [{"display": "_", "label": "1/16"}, {"display": "^", "label": "1/8"}, {"display": "^ `", "label": "1/8 dotted"}, {"display": "]", "label": "1/4"}, {"display": "] _", "label": "5/16"}, {"display": "] `", "label": "1/4 dotted"}, {"display": "] ` `", "label": "1/4 double-dotted"}, {"display": "\\", "label": "1/2"}],
+         "knob": {"index": 4}, "macro": "subdivision",
+         "map": [{"to": "echo", "id": 2, "note": "Note, in tempo mode"}]},
+        {"id": 5, "name": "K6 Swell", "min": 50, "max": 1000, "default": 220, "row": 5, "step": 10,
+         "knob": {"index": 5, "curve": "log"},
+         "note": "ms: how quickly the echo and reverb come back",
+         "map": [{"to": "duck", "id": 3, "note": "Release, ms"}]},
+        {"id": 6, "name": "Time", "kind": "time", "min": 50, "max": 2000, "default": 400, "row": 6,
+         "step": 1, "reversed": true,
+         "tempoName": "Tempo", "modeToggle": 8, "tempoLink": 9,
+         "note": "The echo's time in time mode; in tempo mode the row shows and edits Tempo",
+         "map": [{"to": "echo", "id": 3, "note": "Time, ms"}]},
+        {"id": 8, "name": "Tempo Mode", "kind": "enum", "options": ["Off", "On"], "default": 1,
+         "row": "hidden",
+         "map": [{"to": "echo", "id": 4, "note": "Mode"}]},
+        {"id": 9, "name": "Tempo BPM", "min": 30, "max": 300, "default": 110, "row": "hidden",
+         "note": "The chain's tempo: tap tempo writes it",
+         "map": [{"to": "echo", "id": 6, "note": "Tempo"}]}
+      ]
     }}
   ],
   "sounds": [
@@ -644,6 +716,7 @@
     {"chain": "exciter"},
     {"chain": "wet_dry_wet"},
     {"chain": "waterfall"},
-    {"chain": "how_soon"}
+    {"chain": "how_soon"},
+    {"chain": "ducked"}
   ]
 }

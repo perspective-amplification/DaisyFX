@@ -29,7 +29,7 @@ The amp's input 1 comes from the analogue power amp simulator and produces a cab
 
 Main-path branch precedence is switching, tuner, the current effect while not bypassed, then passthrough, which covers bypass and an invalid sound. `switchingEffect_` produces dry passthrough rather than silence, despite comments referring to muting. Stereo fold-down follows every branch; volume follows fold-down. Last, the callback keeps the loudest input or output sample since the foreground last read it, so settings writes wait for a quiet moment ([storage](presets-and-storage.md#global-settings)). The physical relay is separately driven active-low for true bypass. Software routing alone cannot establish what external analogue relay wiring does.
 
-Before processing the selected effect, the callback passes raw input 0 as a block-lifetime sidechain key. Compounds and chains forward this pointer to children. Sandman routes drive -> tone stack -> noise gate, while the gate detector follows dry guitar input rather than the compressed drive output.
+Before processing the selected effect, the callback passes raw input 0 as a block-lifetime sidechain key. Compounds and chains forward this pointer to children. Sandman routes drive -> tone stack -> noise gate, while the gate detector follows dry guitar input rather than the compressed drive output. The compressor uses the key too when its Follow setting is Guitar (Self, its own input, by default), so an echo or a reverb can drop while the guitar plays and come back after.
 
 ## Effect registration and lifecycle
 
@@ -91,16 +91,16 @@ Large buffers live in static SDRAM pools. Each instance claims its own during `I
 | Pool | Instances | Each | Total |
 | --- | --- | --- | --- |
 | Delay (2 s stereo) | 32 | 768 KB | 24.6 MB |
-| Reverb (4 up to v1.8.1) | 8 | 396 KB | 3.2 MB |
+| Reverb (4 up to v1.8.1) | 16 | 396 KB | 6.3 MB |
 | 12-string pitch shifter | 4 | 128 KB | 512 KB |
 | 12-string chorus | 4 | 32 KB | 128 KB |
 | Chorus (8192 samples stereo) | 8 | 64 KB | 512 KB |
 | Flanger (2048 samples stereo) | 8 | 16 KB | 128 KB |
 | Detune (4096 samples stereo) | 8 | 32 KB | 256 KB |
-| Slapback (1 s stereo) | 4 | 384 KB | 1.5 MB |
-| Mod delay (2 s stereo) | 2 | 768 KB | 1.5 MB |
+| Slapback (1 s stereo; 4 up to v1.8.1) | 8 | 384 KB | 3.1 MB |
+| Mod delay (2 s stereo; 2 up to v1.8.1) | 8 | 768 KB | 6.1 MB |
 
-The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 34 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
+The delay pool holds a whole configuration's delays; the other counts are provisional. The build uses 43 MB of the 64 MB of SDRAM. A delay is at most 2 s (`TempoEffect::kMaxDelaySeconds`), the longest a Time control sets; in tempo mode a slow tempo with a long note is capped at 2 s, and the display still shows the tempo.
 
 ### Leaving an effect
 

@@ -3,6 +3,7 @@
 #include "compressoreffect.h"
 
 #include "../controls.h"
+#include "../parameters/enumparameter.h"
 #include "../parameters/valueparameter.h"
 
 #include <algorithm>
@@ -30,6 +31,11 @@ float CompressorEffect::AttackCoeff(float attack_ms, float sampleRate) {
 
 float CompressorEffect::ReleaseCoeff(float release_ms, float sampleRate) {
     return std::expf(-1.0f / (release_ms * 0.001f * sampleRate));
+}
+
+float CompressorEffect::Follow(float envelope, float level) const {
+    const float coeff = level > envelope ? attack_coeff_ : release_coeff_;
+    return coeff * envelope + (1.0f - coeff) * level;
 }
 
 // Returns linear gain multiplier (makeup already NOT included — applied separately).
@@ -61,6 +67,7 @@ CompressorEffect::CompressorEffect()
     , release_coeff_(0.0f)
     , makeup_lin_(1.0f)
     , mix_(1.0f)
+    , followGuitar_(false)
     , envelope_(0.0f)
     , envelopeL_(0.0f)
     , envelopeR_(0.0f) {
@@ -97,6 +104,10 @@ void CompressorEffect::Init(float sampleRate) {
     mixParam->SetMacroRole(MacroRole::MIX);
     AddParameter(5, mixParam);
 
+    // Follow: what sets the gain. Guitar is the pedal's clean input (the key,
+    // as the noise gate's), so an echo or a reverb can duck under the playing
+    AddParameter(6, new EnumParameter("Follow", {"Self", "Guitar"}, 0));
+
     Update();
 }
 
@@ -114,6 +125,7 @@ void CompressorEffect::Update() {
     const float makeup_db  = parameters_[kParamMakeup]->GetValue();
     makeup_lin_    = std::powf(10.0f, makeup_db / 20.0f);
     mix_           = Clamp01(parameters_[kParamMix]->GetValue());
+    followGuitar_  = static_cast<EnumParameter*>(parameters_[kParamFollow])->GetSelectedIndex() == 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -126,16 +138,10 @@ void CompressorEffect::Process(const float* in, float* out, size_t size) {
         return;
     }
 
+    const float* key = (followGuitar_ && keyInput_ && keySize_ == size) ? keyInput_ : in;
+
     for (size_t i = 0; i < size; ++i) {
-        const float abs_in = std::fabsf(in[i]);
-
-        // Envelope follower with separate attack/release
-        if (abs_in > envelope_) {
-            envelope_ = attack_coeff_ * envelope_ + (1.0f - attack_coeff_) * abs_in;
-        } else {
-            envelope_ = release_coeff_ * envelope_ + (1.0f - release_coeff_) * abs_in;
-        }
-
+        envelope_ = Follow(envelope_, std::fabsf(key[i]));
         const float gain = ComputeGain(envelope_) * makeup_lin_;
         const float wet  = in[i] * gain;
         out[i] = wet * mix_ + in[i] * (1.0f - mix_);
@@ -153,22 +159,14 @@ void CompressorEffect::ProcessStereo(const float* inL, const float* inR,
         return;
     }
 
+    const bool useKey = followGuitar_ && keyInput_ && keySize_ == size;
+    const float* keyL = useKey ? keyInput_ : inL;
+    const float* keyR = useKey ? keyInput_ : inR;
+
     for (size_t i = 0; i < size; ++i) {
-        const float absL = std::fabsf(inL[i]);
-        const float absR = std::fabsf(inR[i]);
-
         // Track each channel independently
-        if (absL > envelopeL_) {
-            envelopeL_ = attack_coeff_ * envelopeL_ + (1.0f - attack_coeff_) * absL;
-        } else {
-            envelopeL_ = release_coeff_ * envelopeL_ + (1.0f - release_coeff_) * absL;
-        }
-
-        if (absR > envelopeR_) {
-            envelopeR_ = attack_coeff_ * envelopeR_ + (1.0f - attack_coeff_) * absR;
-        } else {
-            envelopeR_ = release_coeff_ * envelopeR_ + (1.0f - release_coeff_) * absR;
-        }
+        envelopeL_ = Follow(envelopeL_, std::fabsf(keyL[i]));
+        envelopeR_ = Follow(envelopeR_, std::fabsf(keyR[i]));
 
         // Stereo-linked: use the louder of the two for gain computation
         const float linkedLevel = std::max(envelopeL_, envelopeR_);

@@ -556,8 +556,71 @@ void TestHowSoon() {
     delete chain;
 }
 
+// Follow: Self compresses by its own input whatever the key holds; Guitar by
+// the key, so a steady sound ducks under the playing and comes back after it
+void TestCompressorFollow() {
+    const size_t half = 48000;
+    std::vector<float> in(half * 2), loudFirst(half * 2);
+    for (size_t i = 0; i < in.size(); i++) {
+        in[i] = 0.05f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / kSampleRate);
+        loudFirst[i] = i < half ? 0.5f * std::sin(2.0f * 3.14159265f * 200.0f * static_cast<float>(i) / kSampleRate) : 0.0f;
+    }
+    for (bool stereo : {false, true}) {
+        auto run = [&](float follow, bool withKey) {
+            CompressorEffect comp;
+            comp.Init(kSampleRate);
+            comp.FindParameterById(0)->SetValue(-35.0f);
+            comp.FindParameterById(1)->SetValue(8.0f);
+            comp.FindParameterById(4)->SetValue(0.0f);
+            comp.FindParameterById(6)->SetValue(follow);
+            comp.Update();
+            std::vector<float> l(in.size()), r(in.size());
+            for (size_t p = 0; p < in.size(); p += kBlock) {
+                if (withKey) comp.SetKeyInput(&loudFirst[p], kBlock);
+                if (stereo) comp.ProcessStereo(&in[p], &in[p], &l[p], &r[p], kBlock);
+                else comp.Process(&in[p], &l[p], kBlock);
+            }
+            if (stereo) CHECK(l == r);
+            return l;
+        };
+        auto peak = [](const std::vector<float>& v, size_t from) {
+            float p = 0.0f;
+            for (size_t i = from; i < from + 4800; i++) p = std::max(p, std::fabs(v[i]));
+            return p;
+        };
+        const std::vector<float> self = run(0.0f, false);
+        CHECK(run(0.0f, true) == self);
+        CHECK(run(1.0f, false) == self);  // No key: its own input
+        const std::vector<float> ducked = run(1.0f, true);
+        CHECK(peak(ducked, half - 4800) < 0.05f * 0.2f);
+        CHECK(peak(ducked, in.size() - 4800) > 0.05f * 0.98f);
+    }
+}
+
+// The guitar passes untouched beside an echo and a reverb, which go through a
+// compressor that follows the guitar; K3 turns its threshold down
+void TestDucked() {
+    const Setting settings[] = {{0, 0.0f}, {0, 1.0f}, {1, 0.0f}, {1, 1.0f}, {2, 0.0f}, {2, 1.0f}, {3, 0.0f}, {3, 0.9f},
+                                {4, 0.0f}, {4, 7.0f}, {5, 50.0f}, {5, 1000.0f}, {9, 60.0f}, {9, 180.0f}, {255, 2.0f}};
+    ChainEffect* chain = CheckChain("ducked", settings, sizeof(settings) / sizeof(settings[0]));
+    if (!chain) return;
+    Effect* duck = nullptr;
+    for (size_t i = 0; i < 16 && !duck; i++) {
+        Effect* node = chain->GetNode(i);
+        if (node && std::strcmp(node->GetTypeKey(), "compressor") == 0) duck = node;
+    }
+    CHECK(duck != nullptr);
+    if (duck) {
+        CHECK(duck->FindParameterById(6)->GetValue() == 1.0f);  // Follow: Guitar
+        chain->FindParameterById(2)->SetValue(1.0f);
+        chain->Update();
+        CHECK(std::fabs(duck->FindParameterById(0)->GetValue() + 50.0f) < 1e-3f);
+    }
+    delete chain;
+}
+
 void TestRecords() {
-    CHECK(FactoryChains().size() == 9);  // The nine standard chains of the built-in configuration
+    CHECK(FactoryChains().size() == 10);  // The ten standard chains of the built-in configuration
     for (const Record& r : FactoryChains()) {
         chain::Spec spec;
         chain::Error e = chain::Decode(r.data, r.size, spec);
@@ -620,7 +683,7 @@ std::vector<float> RunStereo(Effect* e, const std::vector<float>& in) {
 }
 
 void TestLeavingClears() {
-    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet", "waterfall", "how_soon"};
+    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet", "waterfall", "how_soon", "ducked"};
     const std::vector<float> in = TestSignal(48000, 4);
     const std::vector<float> silence(48000, 0.0f);
     for (const char* key : keys) {
@@ -704,6 +767,8 @@ int main() {
     TestExciterAndWetDryWet();
     TestWaterfall();
     TestHowSoon();
+    TestCompressorFollow();
+    TestDucked();
     TestMysterious();
     TestParallelDelay();
     TestStreets();

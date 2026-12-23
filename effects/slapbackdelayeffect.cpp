@@ -17,7 +17,7 @@ struct SlapbackDelayEffect::Lines {
     DelayLine<float, MAX_DELAY> left;
     DelayLine<float, MAX_DELAY> right;
 };
-static constexpr size_t kSlapbackInstances = 4;
+static constexpr size_t kSlapbackInstances = 8;
 static SlapbackDelayEffect::Lines DSY_SDRAM_BSS g_slapbackStorage[kSlapbackInstances];
 static InstancePool<SlapbackDelayEffect::Lines, kSlapbackInstances> g_slapbackPool(g_slapbackStorage);
 

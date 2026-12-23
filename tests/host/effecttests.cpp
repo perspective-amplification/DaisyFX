@@ -225,14 +225,14 @@ void TestReverb() {
     CheckIndependent<ReverbEffect>("reverb");
     CheckKeptOnSelection<ReverbEffect>("reverb");
 
-    // Eight reverbs fit; a ninth passes audio through unchanged
+    // Sixteen reverbs fit; one more passes audio through unchanged
     std::vector<std::unique_ptr<ReverbEffect>> reverbs;
-    for (int i = 0; i < 8; ++i) reverbs.push_back(Make<ReverbEffect>());
-    auto ninth = Make<ReverbEffect>();
+    for (int i = 0; i < 16; ++i) reverbs.push_back(Make<ReverbEffect>());
+    auto extra = Make<ReverbEffect>();
     std::vector<float> in = Impulse(4800);
     in[100] = 0.5f;
-    CHECK(Run(*ninth, in) == in);
-    CHECK(Peak(Run(*reverbs[7], Impulse(4800))) > 0.0f);
+    CHECK(Run(*extra, in) == in);
+    CHECK(Peak(Run(*reverbs.back(), Impulse(4800))) > 0.0f);
     // Freeing one lets the next reverb have it
     reverbs.pop_back();
     auto again = Make<ReverbEffect>();
@@ -262,6 +262,16 @@ void TestSlapback() {
     std::vector<float> outA = Run(*a, Impulse(9600));
     CHECK(std::fabs(outA[2400]) > 0.5f);   // 50 ms
     CHECK(std::fabs(outA[7200]) < 0.5f);
+    a.reset();
+    b.reset();
+
+    // Eight fit; one more passes audio through unchanged
+    std::vector<std::unique_ptr<SlapbackDelayEffect>> slapbacks;
+    for (int i = 0; i < 8; ++i) slapbacks.push_back(Make<SlapbackDelayEffect>());
+    auto extra = Make<SlapbackDelayEffect>();
+    std::vector<float> in = Impulse(9600);
+    CHECK(Run(*extra, in) == in);
+    CHECK(Run(*slapbacks.back(), in) != in);
 }
 
 void TestDetune() {

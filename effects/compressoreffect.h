@@ -24,7 +24,8 @@ private:
         kParamAttack,
         kParamRelease,
         kParamMakeup,
-        kParamMix
+        kParamMix,
+        kParamFollow
     };
 
     // Cached parameter values
@@ -34,6 +35,7 @@ private:
     float release_coeff_;
     float makeup_lin_;
     float mix_;
+    bool followGuitar_;  // The gain follows the clean guitar, not this effect's input
 
     // Envelope state
     float envelope_;    // mono
@@ -42,6 +44,9 @@ private:
 
     static float AttackCoeff(float attack_ms, float sampleRate);
     static float ReleaseCoeff(float release_ms, float sampleRate);
+
+    // Follows a level (rectified) with separate attack and release
+    float Follow(float envelope, float level) const;
 
     // Compute gain (linear multiplier) for the given detector level (linear)
     float ComputeGain(float level_lin) const;
