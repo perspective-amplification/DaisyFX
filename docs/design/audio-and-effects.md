@@ -33,7 +33,7 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 
 ## Effect registration and lifecycle
 
-`PopulateEffects()` builds the selectable effects from the configuration ([configurations](configurations.md)); the built-in one gives the same 24 on both platforms, in this order. The index is the selection order on the pedal and in the control protocol's effect list; presets and the protocol identify an effect type by its key, which must never change.
+`PopulateEffects()` builds the selectable effects from the configuration ([configurations](configurations.md)); the built-in one gives the same 32 on both platforms, in this order. The index is the selection order on the pedal and in the control protocol's effect list; presets and the protocol identify an effect type by its key, which must never change.
 
 | Index | Class | Key |
 | --- | --- | --- |
@@ -57,18 +57,18 @@ Before processing the selected effect, the callback passes raw input 0 as a bloc
 | 17 | `ToneStackEffect` | `tone_stack` |
 | 18 | `FilterEffect` | `filter` |
 | 19 | `DetuneEffect` | `detune` |
-| 20 | `ChainEffect` (standard chain `streets`, from DaisyChains) | `streets` |
-| 21 | `ChainEffect` (standard chain `fly`, from DaisyChains) | `fly` |
-| 22 | `ChainEffect` (standard chain `mysterious`, from DaisyChains) | `mysterious` |
-| 23 | `ChainEffect` (standard chain `sandman`, from DaisyChains) | `sandman` |
-| 24 | `ChainEffect` (standard chain `exciter`, from DaisyChains) | `exciter` |
-| 25 | `ChainEffect` (standard chain `wet_dry_wet`, from DaisyChains) | `wet_dry_wet` |
-| 26 | `ChainEffect` (standard chain `waterfall`, from DaisyChains) | `waterfall` |
-| 27 | `ChainEffect` (standard chain `how_soon`, from DaisyChains) | `how_soon` |
-| 28 | `ChainEffect` (standard chain `ducked`, from DaisyChains) | `ducked` |
-| 29 | `HarmoniserEffect` | `harmoniser` |
-| 30 | `ChainEffect` (standard chain `slide_harmony`, from DaisyChains) | `slide_harmony` |
-| 31 | `ChainEffect` (standard chain `synth_lead`, from DaisyChains) | `synth_lead` |
+| 20 | `HarmoniserEffect` | `harmoniser` |
+| 21 | `ChainEffect` (standard chain `exciter`, from DaisyChains) | `exciter` |
+| 22 | `ChainEffect` (standard chain `wet_dry_wet`, from DaisyChains) | `wet_dry_wet` |
+| 23 | `ChainEffect` (standard chain `ducked`, from DaisyChains) | `ducked` |
+| 24 | `ChainEffect` (standard chain `synth_lead`, from DaisyChains) | `synth_lead` |
+| 25 | `ChainEffect` (standard chain `streets`, from DaisyChains) | `streets` |
+| 26 | `ChainEffect` (standard chain `fly`, from DaisyChains) | `fly` |
+| 27 | `ChainEffect` (standard chain `mysterious`, from DaisyChains) | `mysterious` |
+| 28 | `ChainEffect` (standard chain `sandman`, from DaisyChains) | `sandman` |
+| 29 | `ChainEffect` (standard chain `waterfall`, from DaisyChains) | `waterfall` |
+| 30 | `ChainEffect` (standard chain `how_soon`, from DaisyChains) | `how_soon` |
+| 31 | `ChainEffect` (standard chain `slide_harmony`, from DaisyChains) | `slide_harmony` |
 
 The tuner (`tuner`) is separate; the always-in-circuit cab simulator (`cab_sim`) is created only for amp. Registration is not currently gated to exclude drive/gate/tone/Sandman on stereo, contrary to older guidance.
 
@@ -180,6 +180,15 @@ On the amp build with DaisyFX v1.10.0 and its built-in configuration of 30 entri
 | waterfall | 6.6 KB | 825 KB | 167 us |
 | how_soon | 7.1 KB | 450 KB | 171 us; 219 us at most in play |
 | ducked | 11.5 KB | 1137 KB | 149 us |
+
+With Slide Harmony and Synth Lead added (32 entries, a build after v1.10.1, reported by the owner 2026-12-23; one startup): 196 KB of heap in use and 59 KB free, 27 KB above the reserve, room for two or three more chains like these; the effects 150 KB of heap and 13211 KB of external RAM. Every figure above is within 4 us. New:
+
+| Effect | Heap | External RAM | Time |
+| --- | --- | --- | --- |
+| slide_harmony | 8.9 KB | 1169 KB | 269 us, 278 us |
+| synth_lead | 11.7 KB | 1169 KB | 244 us |
+
+Slide Harmony takes about 65 us more than its parts timed alone. A likely cause, not checked, is the reverb and delay pushing the harmoniser's line out of the cache between blocks. Neither timing has two shifting voices: voice 2 rests at the defaults, and is at unison at the maximum.
 
 In play, on stereo with v1.0.0 (2026-12-14, measurement check step 2), the audio callback's longest run on a guitar signal was a little above the silent timing: reverb 138 us, 12-string 129 us, drive 144 us, mod delay 56 us, slapback 41 us, tone stack 17 us. The callback includes work beyond the effect (the tone stack's 17 us against its 12 us). The heaviest: Mysterious 674 us (67% of the block, against 61% silent), fly 318 us, motor wah 299 us, autowah v2 287 us, phaser 196 us (at moderate settings; its silent maximum is 318 us), sandman 168 us, streets 133 us. Play added up to about 10% to the silent timing, Mysterious the most (63 us); `Update()` took 0 to 8 us. A sound switch passed audio through dry for at most 34 us. Since the pedal checks a chain against its silent timing, a chain just under the 85% refusal could reach about 93% in play: inside the block, with little room. Heavy chains in play (measurement check step 3, the [load ladder](../../configs/examples/load-ladder.json), on stereo with a test build of v1.0.0 and the buffer clearing, 2026-12-14): measured at startup and then the callback's longest run with a guitar and K1 turned, load_55 580 us then 619 us, load_66 684 then 726, load_73 767 then 810, load_77 823 then 867. Play added a nearly constant 39 to 45 us, about 4% of the block, rather than a share of the chain, so a chain just under the 85% refusal would run at about 89% in play. A chain's own measurement also moved between boots: load_73 measured 75% and 76%, and a chain of 81% from its parts measured 83% on one boot and 85% on another (see the roadmap).
 

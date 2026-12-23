@@ -63,11 +63,13 @@ int g_checks   = 0;
 const char* const kExpectedOrder[] = {
     "delay", "mod_delay", "slapback", "reverb", "parallel_delay", "chorus", "flanger",
     "phaser", "tremolo", "autowah", "autowah_v2", "motor_wah", "wah", "twelve_string",
-    "drive", "compressor", "noise_gate", "tone_stack", "filter", "detune", "streets", "fly", "mysterious", "sandman",
-    "exciter", "wet_dry_wet", "waterfall", "how_soon", "ducked", "harmoniser", "slide_harmony", "synth_lead",
+    "drive", "compressor", "noise_gate", "tone_stack", "filter", "detune", "harmoniser",
+    // Chains for any song, then those made for one
+    "exciter", "wet_dry_wet", "ducked", "synth_lead",
+    "streets", "fly", "mysterious", "sandman", "waterfall", "how_soon", "slide_harmony",
 };
 constexpr size_t kExpectedCount = sizeof(kExpectedOrder) / sizeof(kExpectedOrder[0]);
-constexpr size_t kSandman = 23;
+constexpr size_t kSandman = 28;
 
 void TestDefaultDecodes() {
     config::Configuration c;
@@ -88,7 +90,7 @@ void TestDefaultDecodes() {
     // The factory chains are chain records, the rest single effects
     CHECK(c.chains[0].kind == config::ChainKind::Effect);
     CHECK(c.chains[4].kind == config::ChainKind::Chain && c.chains[4].recordSize > 0);
-    CHECK(c.chains[23].kind == config::ChainKind::Chain);
+    CHECK(c.chains[kSandman].kind == config::ChainKind::Chain);
 
     // Encodes back to the bytes the compiler wrote
     std::vector<uint8_t> buf(sizeof(kDefaultConfiguration) + 16);
@@ -142,7 +144,7 @@ void TestDefaultBuilds() {
     // ...and a sound with values is checked
     config::Sound sound;
     std::strcpy(sound.chain, "sandman");
-    sound.schemaVersion = effects[23]->GetSchemaVersion();
+    sound.schemaVersion = effects[kSandman]->GetSchemaVersion();
     sound.values.push_back({0, 2, -24.0f});  // Gate threshold
     CHECK(CheckSound(sound, effects) == SoundCheck::Ok);
     sound.values[0].value = 5.0f;  // Above the -10 maximum
@@ -201,12 +203,12 @@ void TestSoundHelpers() {
     std::vector<Effect*> effects;
     PopulateEffects(&effects, 48000.0f, c, nullptr);
     Effect* delay = effects[0];
-    Effect* sandman = effects[23];
+    Effect* sandman = effects[kSandman];
 
     // A sound on a chain that is not built, or saved with another schema, is invalid
     config::Sound sound;
     std::strcpy(sound.chain, "sandman");
-    CHECK(FindChainForSound(sound, effects) == 23);
+    CHECK(FindChainForSound(sound, effects) == kSandman);
     CHECK(SoundIsPlayable(sound, effects));
     CHECK(std::strcmp(SoundDisplayName(sound, effects), sandman->GetName()) == 0);
     std::strcpy(sound.name, "Solo");
@@ -246,8 +248,8 @@ void TestSoundHelpers() {
     // none where children hold the tempo (Fly) or there is no tempo. A
     // sound's tempo carries over through SetTempo(), which reaches both.
     CHECK(delay->GetTempoParameter() != nullptr);
-    CHECK(effects[20]->GetTempoParameter() != nullptr);  // Streets
-    CHECK(effects[21]->GetTempoParameter() == nullptr && effects[21]->HasTempoMode());  // Fly
+    CHECK(effects[25]->GetTempoParameter() != nullptr);  // Streets
+    CHECK(effects[26]->GetTempoParameter() == nullptr && effects[26]->HasTempoMode());  // Fly
     CHECK(sandman->GetTempoParameter() == nullptr && !sandman->HasTempoMode());
     CHECK(effects[14]->GetTempoParameter() == nullptr && !effects[14]->HasTempoMode());  // Drive
     delay->SetTempo(2.0f);
@@ -343,7 +345,7 @@ void TestSoundTransfer() {
     // A list larger than a page, as the pedal stores it
     std::vector<config::Sound> sounds = c.sounds;
     config::Sound saved;
-    CaptureSound(effects[23], saved);  // Every value of Sandman
+    CaptureSound(effects[kSandman], saved);  // Every value of Sandman
     for (int i = 0; i < 30; i++) sounds.push_back(saved);
     std::vector<uint8_t> record(config::kMaxSoundListBytes);
     record.resize(config::EncodeSoundList(sounds, record.data(), record.size()));
@@ -740,7 +742,7 @@ void TestConfigurationFits() {
     CHECK(std::strstr(why, "looper") != nullptr);
 
     config::Configuration broken = c;
-    broken.chains[21].recordSize = 3;  // Sandman's record, cut short
+    broken.chains[kSandman].recordSize = 3;  // Sandman's record, cut short
     CHECK(!ConfigurationFits(broken, why, sizeof(why)));
 
     config::Configuration empty;
@@ -1260,8 +1262,8 @@ void TestInnerParameters() {
         editableTotal += editable;
     }
     CHECK(editableTotal > 0);
-    CHECK(FindInnerParameter(effects[23], 0, 0) == nullptr);   // Node 0 is not inner
-    CHECK(FindInnerParameter(effects[23], 40, 0) == nullptr);  // No such node
+    CHECK(FindInnerParameter(effects[kSandman], 0, 0) == nullptr);   // Node 0 is not inner
+    CHECK(FindInnerParameter(effects[kSandman], 40, 0) == nullptr);  // No such node
 
     // A chain that maps only a delay's time: its mix, feedback and the rest
     // are editable; its time and tempo are not
