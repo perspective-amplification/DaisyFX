@@ -285,10 +285,11 @@ Agreed by the owner 2026-12-23, for the slide part of How Soon Is Now, reported 
 
 1. [x] **Harmoniser** (`harmoniser`, a new effect), written 2026-12-23. Host tests pass and both builds compile (image 362 KB amp, 351 KB stereo).
    - Mix (default 50%). Voice 1 (default 4 semitones, a major third up) and Voice 2 (-3, a minor third down), each -12 to 12, with Level 1 (100%) and Level 2 (0, so off). Spread (0) sends voice 1 left and voice 2 right.
+   - The voices show their intervals (+Maj3, -Min3) instead of semitones (asked for by the owner 2026-12-23), on the pedal and in the app. After v1.10.0. The parameter's schema version is now 2, so Harmoniser sounds saved with v1.10.0 are invalid.
    - Each voice jumps along its delay line at the place whose waveform matches best, rather than fading all the time as the 12-string does. Clean on single notes; two notes at once are rougher ([design](docs/design/audio-and-effects.md)).
    - Last in `configs/default.json`, with a sound: 30 entries, 31 sounds.
    - With 20 effect types, `COSTS` no longer fits one page; the page layout is unchanged, and the app reads every page.
-2. [ ] **On a pedal** (the owner), with v1.10.0, released first because the stereo pedal is updated from the tablet: slide, single notes and chords by ear, on both builds, and the processor cost, not yet measured.
+2. [ ] **On a pedal** (the owner): "sounds epic" on the stereo build (2026-12-23); the amp build and the costs are still to come. With v1.10.0, released first because the stereo pedal is updated from the tablet: slide, single notes and chords by ear, on both builds, and the processor cost, not yet measured.
 3. [ ] **The slide chain**, in DaisyChains: harmoniser, long echo, reverb. The interval of voice 2 is chosen by ear.
 4. [ ] **Release**: v1.10.0, with the effect alone, was released 2026-12-23, before it had run on a pedal; the published files checked against the index and the rehearsal build. Any changes from step 2, and the chain, follow in a later release, with a DaisyControl release that has the chain in its library.
 

@@ -13,6 +13,7 @@
 #include <complex>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -42,7 +43,7 @@ enum { MIX, VOICE1, LEVEL1, VOICE2, LEVEL2, SPREAD };
 using Signal = std::vector<float>;
 
 void Set(HarmoniserEffect& e, float mix, int voice1, float level1, int voice2, float level2, float spread = 0.0f) {
-    const float values[] = {mix, static_cast<float>(voice1), level1, static_cast<float>(voice2), level2, spread};
+    const float values[] = {mix, static_cast<float>(voice1 + 12), level1, static_cast<float>(voice2 + 12), level2, spread};
     for (int id = MIX; id <= SPREAD; id++) e.FindParameterById(id)->SetValue(values[id]);
     e.Update();
 }
@@ -163,6 +164,26 @@ double Swing(const Signal& x, double from, double to, size_t length = 1920) {
 }
 
 double Midi(int note) { return 440.0 * std::exp2((note - 69) / 12.0); }
+
+// Each interval's name is where its semitones are, and the ends do not wrap
+void TestIntervals() {
+    auto e = Make();
+    char text[16];
+    for (auto [semitones, want] : {std::pair{-12, "-Oct"}, {-7, "-5th"}, {-3, "-Min3"}, {0, "Unison"}, {4, "+Maj3"}, {5, "+4th"}, {7, "+5th"}, {12, "+Oct"}}) {
+        Set(*e, 1.0f, semitones, 1.0f, semitones, 0.0f);
+        for (int id : {VOICE1, VOICE2}) {
+            e->FindParameterById(id)->GetValueAsString(text, sizeof(text));
+            CHECK(std::strcmp(text, want) == 0);
+        }
+    }
+    e->FindParameterById(VOICE1)->Increment();
+    CHECK(e->FindParameterById(VOICE1)->GetValue() == 24.0f);
+    auto fresh = Make();
+    fresh->FindParameterById(VOICE1)->GetValueAsString(text, sizeof(text));
+    CHECK(std::strcmp(text, "+Maj3") == 0);
+    fresh->FindParameterById(VOICE2)->GetValueAsString(text, sizeof(text));
+    CHECK(std::strcmp(text, "-Min3") == 0);
+}
 
 // Every interval on notes from a low E to a high E: in tune, steady and clean
 void TestNotes() {
@@ -323,6 +344,7 @@ void TestChanging() {
 } // namespace
 
 int main() {
+    TestIntervals();
     TestNotes();
     TestSlidesAndChords();
     TestJoins();

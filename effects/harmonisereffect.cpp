@@ -4,7 +4,7 @@
 
 #include "../controls.h"
 #include "../core/link/log.h"
-#include "../parameters/integerparameter.h"
+#include "../parameters/enumparameter.h"
 #include "../parameters/valueparameter.h"
 #include "instancepool.h"
 
@@ -18,6 +18,15 @@ constexpr int kMask = HarmoniserEffect::kLineSamples - 1;
 static_assert((HarmoniserEffect::kLineSamples & kMask) == 0, "The line's length must be a power of two");
 
 constexpr int kMaxSemitones = 12;
+// The intervals, by semitones from an octave down; six characters at most, the
+// display's room for a value. TT is the tritone
+const char* kIntervals[] = {
+    "-Oct", "-Maj7", "-Min7", "-Maj6", "-Min6", "-5th", "-TT", "-4th", "-Maj3", "-Min3", "-Maj2", "-Min2",
+    "Unison",
+    "+Min2", "+Maj2", "+Min3", "+Maj3", "+4th", "+TT", "+5th", "+Min6", "+Maj6", "+Min7", "+Maj7", "+Oct",
+};
+constexpr int kIntervalCount = sizeof(kIntervals) / sizeof(kIntervals[0]);
+static_assert(kIntervalCount == 2 * kMaxSemitones + 1, "An interval for every semitone");
 // A jump is this long, less up to kSpan to fit the waveform: a cycle of the
 // lowest note there is a match for, 71 Hz, a little below a low D
 constexpr int kWindow = 1440;  // 30 ms
@@ -59,6 +68,13 @@ constexpr size_t kInstances = 8;
 Line DSY_SDRAM_BSS g_storage[kInstances];
 InstancePool<Line, kInstances> g_pool(g_storage);
 
+EnumParameter* Interval(const char* name, int semitones, int knob) {
+    auto* p = new EnumParameter(name, kIntervals, kIntervalCount, semitones + kMaxSemitones);
+    p->BindPotentiometer(knob, PotCurve::LIN);
+    p->SetWrap(false);  // Not from an octave up to an octave down
+    return p;
+}
+
 ValueParameter* Percent(const char* name, float def, int knob) {
     auto* p = new ValueParameter(name, 0.0f, 1.0f, def);
     p->BindPotentiometer(knob, PotCurve::LIN);
@@ -71,6 +87,7 @@ ValueParameter* Percent(const char* name, float def, int knob) {
 
 HarmoniserEffect::HarmoniserEffect()
     : Effect("harmoniser", "Harmoniser") {
+    SetSchemaVersion(2);  // 2: the voices are options, not semitones (1 only in v1.10.0)
 }
 
 HarmoniserEffect::~HarmoniserEffect() {
@@ -93,14 +110,10 @@ void HarmoniserEffect::Init(float sampleRate) {
     mixParam->SetMacroRole(MacroRole::MIX);
     AddParameter(0, mixParam);
 
-    auto* voice1Param = new IntegerParameter("K2 Voice 1", -kMaxSemitones, kMaxSemitones, 4);
-    voice1Param->BindPotentiometer(KNOB_2_IDX, PotCurve::LIN);
-    AddParameter(1, voice1Param);
+    AddParameter(1, Interval("K2 Voice 1", 4, KNOB_2_IDX));
     AddParameter(2, Percent("K3 Level 1", 1.0f, KNOB_3_IDX));
 
-    auto* voice2Param = new IntegerParameter("K4 Voice 2", -kMaxSemitones, kMaxSemitones, -3);
-    voice2Param->BindPotentiometer(KNOB_4_IDX, PotCurve::LIN);
-    AddParameter(3, voice2Param);
+    AddParameter(3, Interval("K4 Voice 2", -3, KNOB_4_IDX));
     AddParameter(4, Percent("K5 Level 2", 0.0f, KNOB_5_IDX));
 
     // Voice 1 to the left and voice 2 to the right; in mono it does nothing
@@ -135,8 +148,8 @@ void HarmoniserEffect::SetSemitones(Voice& voice, int semitones) {
 }
 
 void HarmoniserEffect::Update() {
-    SetSemitones(voices_[0], static_cast<int>(std::lround(parameters_[kParamVoice1]->GetValue())));
-    SetSemitones(voices_[1], static_cast<int>(std::lround(parameters_[kParamVoice2]->GetValue())));
+    SetSemitones(voices_[0], static_cast<int>(std::lround(parameters_[kParamVoice1]->GetValue())) - kMaxSemitones);
+    SetSemitones(voices_[1], static_cast<int>(std::lround(parameters_[kParamVoice2]->GetValue())) - kMaxSemitones);
 }
 
 inline void HarmoniserEffect::Write(float x) {
