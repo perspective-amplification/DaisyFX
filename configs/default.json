@@ -552,6 +552,67 @@
          "knob": {"index": 5}, "macro": "mix",
          "map": [{"to": "reverb", "id": 0, "note": "Mix"}]}
       ]
+    }},
+    {"chain": {
+      "key": "how_soon",
+      "name": "How Soon",
+      "schema": 1,
+      "author": "Perspective Amplification",
+      "licence": "CC-BY-4.0",
+      "format": 2,
+      "requires": "1.4.0",
+      "note": "The throbbing rhythm guitar of the Smiths' How Soon Is Now?: two tremolos one after the other, the first at sixteenth notes and the second at a third of its speed, after a compressor, a chorus for the Jazz Chorus and a reverb, so its tail throbs too. Tap tempo, or the Tempo row, sets both speeds. It does not set where the pulse starts, so it can sit off the drums. K6 Chop picks the fast tremolo's shape: sine and triangle are smooth, square is choppy. Hold one chord and strum it steadily.",
+      "tempo": 6,
+      "tree": {"series": [
+        {"effect": "compressor", "as": "comp"},
+        {"effect": "chorus", "as": "chorus"},
+        {"effect": "reverb", "as": "reverb"},
+        {"effect": "tremolo", "as": "fast"},
+        {"effect": "tremolo", "as": "slow"}
+      ]},
+      "start": [
+        {"node": "comp", "id": 0, "value": -22, "note": "Threshold, dB"},
+        {"node": "comp", "id": 1, "value": 3, "note": "Ratio: a steady level for the tremolos to cut"},
+        {"node": "comp", "id": 2, "value": 10, "note": "Attack, ms"},
+        {"node": "comp", "id": 3, "value": 200, "note": "Release, ms"},
+        {"node": "chorus", "id": 2, "value": 0.6, "note": "Rate, Hz"},
+        {"node": "chorus", "id": 3, "value": 0, "note": "Feedback"},
+        {"node": "chorus", "id": 4, "value": 7, "note": "Delay, ms"},
+        {"node": "reverb", "id": 1, "value": 0.75, "note": "Feedback: the length"},
+        {"node": "reverb", "id": 2, "value": 5000, "note": "Cutoff, Hz"},
+        {"node": "fast", "id": 3, "value": 0, "note": "Stereo: both sides pulse together"},
+        {"node": "slow", "id": 2, "value": 1, "note": "Wave: triangle"},
+        {"node": "slow", "id": 3, "value": 0, "note": "Stereo: both sides pulse together"}
+      ],
+      "controls": [
+        {"id": 0, "name": "K1 Level", "min": 0, "max": 15, "default": 12, "row": 0, "step": 0.5,
+         "knob": {"index": 0},
+         "note": "The compressor's makeup, dB: the tremolos take the level down, this brings it back",
+         "map": [{"to": "comp", "id": 4, "note": "Makeup, dB"}]},
+        {"id": 1, "name": "K2 Fast Depth", "min": 0, "max": 1, "default": 0.85, "row": 1, "scale": 100,
+         "knob": {"index": 1}, "macro": "depth",
+         "map": [{"to": "fast", "id": 0, "note": "Depth"}]},
+        {"id": 2, "name": "K3 Slow Depth", "min": 0, "max": 1, "default": 0.5, "row": 2, "scale": 100,
+         "knob": {"index": 2}, "macro": "depth", "primary": false,
+         "map": [{"to": "slow", "id": 0, "note": "Depth"}]},
+        {"id": 3, "name": "K4 Chorus", "min": 0, "max": 1, "default": 0.5, "row": 3, "scale": 100,
+         "knob": {"index": 3},
+         "note": "The chorus's amount and depth together; 0 is none",
+         "map": [{"to": "chorus", "id": 0, "scale": 0.42, "note": "Mix"},
+                 {"to": "chorus", "id": 1, "scale": 0.6, "note": "Depth"}]},
+        {"id": 4, "name": "K5 Reverb", "min": 0, "max": 0.5, "default": 0.25, "row": 4, "scale": 100,
+         "knob": {"index": 4}, "macro": "mix",
+         "map": [{"to": "reverb", "id": 0, "note": "Mix"}]},
+        {"id": 5, "name": "K6 Chop", "kind": "enum", "options": ["Sine", "Tri", "Square"], "default": 1, "row": 5,
+         "knob": {"index": 5},
+         "note": "The fast tremolo's shape, smooth to choppy",
+         "map": [{"to": "fast", "id": 2, "note": "Wave"}]},
+        {"id": 6, "name": "Tempo BPM", "min": 40, "max": 150, "default": 95, "row": 6, "step": 0.5,
+         "macro": "rate",
+         "note": "Tap tempo writes it. The fast tremolo runs at four pulses a beat, which reaches its fastest, 10 Hz, at 150",
+         "map": [{"to": "fast", "id": 1, "scale": 0.0666666667, "note": "Rate, Hz: BPM / 15"},
+                 {"to": "slow", "id": 1, "scale": 0.0222222222, "note": "Rate, Hz: BPM / 45"}]}
+      ]
     }}
   ],
   "sounds": [
@@ -582,6 +643,7 @@
     {"chain": "sandman"},
     {"chain": "exciter"},
     {"chain": "wet_dry_wet"},
-    {"chain": "waterfall"}
+    {"chain": "waterfall"},
+    {"chain": "how_soon"}
   ]
 }

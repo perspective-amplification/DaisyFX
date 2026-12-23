@@ -64,7 +64,7 @@ const char* const kExpectedOrder[] = {
     "delay", "mod_delay", "slapback", "reverb", "parallel_delay", "chorus", "flanger",
     "phaser", "tremolo", "autowah", "autowah_v2", "motor_wah", "wah", "twelve_string",
     "drive", "compressor", "noise_gate", "tone_stack", "filter", "detune", "streets", "fly", "mysterious", "sandman",
-    "exciter", "wet_dry_wet", "waterfall",
+    "exciter", "wet_dry_wet", "waterfall", "how_soon",
 };
 constexpr size_t kExpectedCount = sizeof(kExpectedOrder) / sizeof(kExpectedOrder[0]);
 constexpr size_t kSandman = 23;
@@ -731,7 +731,7 @@ void TestConfigurationFits() {
         more.chains.push_back(e);
         added++;
     }
-    CHECK(reverbs == 8 && added == reverbs - 4 + 1);  // The default uses 4, so 4 more fit
+    CHECK(reverbs == 8 && added == reverbs - 5 + 1);  // The default uses 5, so 3 more fit
     CHECK(std::strstr(why, "reverb") != nullptr);
 
     config::Configuration unknown = c;

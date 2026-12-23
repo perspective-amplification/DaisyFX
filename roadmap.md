@@ -296,6 +296,7 @@ Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl
 - [x] Streets reworked in DaisyChains and copied here (2026-12-22): the dotted eighth forward, fewer repeats, and a Spread control. The owner found it definitely better on a pedal, loaded from the app. It has a new schema version, so sounds saved from the old one are invalid.
 - [x] Released 2026-12-22 as v1.8.1, with DaisyControl v1.18.1; the published files checked against the index, the GitHub release and the rehearsal build. The protocol is unchanged (version 23). Both pedals updated and working (the owner, 2026-12-22).
 - [ ] Waterfall added 2026-12-22 (asked for by the owner), a new chain in DaisyChains, at the end of `configs/default.json` with a sound: 27 entries, 28 sounds. With it the default uses four reverbs, all there were, so the reverb pool went from 4 to 8 the same day (asked for by the owner; 1.6 MB more external RAM, protocol unchanged, as `COSTS` already reports the limit). Tuned on a PC with the real effects; not yet heard or run on a pedal, and not released.
+- [ ] How Soon added 2026-12-23 (asked for by the owner), a new chain in DaisyChains, last in `configs/default.json` with a sound: 28 entries, 29 sounds, and five of the eight reverbs. Two tremolos in step, set by tap tempo. Tuned on a PC with the real effects; not yet heard or run on a pedal, and not released. If the owner wants them after hearing it: softer edges on the Tremolo's square wave, and restarting it on each tap.
 
 ## Restore the defaults
 

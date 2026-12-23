@@ -18,7 +18,7 @@
 // folder in them:
 //   cl /std:c++20 /EHsc /O2 /c /D_USE_MATH_DEFINES <includes> <sources> && lib /OUT:daisysp.lib *.obj
 // Then, with the same includes:
-//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\choruseffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
+//   cl /std:c++20 /EHsc /I. /Itests\host\stubs <includes> tests\host\factorychaintests.cpp effects\slapbackdelayeffect.cpp effects\moddelayeffect.cpp effects\choruseffect.cpp effects\tremoloeffect.cpp effects\detuneeffect.cpp effects\driveeffect.cpp effects\filtereffect.cpp effects\compressoreffect.cpp effects\twelvestringeffect.cpp effects\flangereffect.cpp effects\reverbeffect.cpp effects\autowaheffect.cpp effects\tonestackeffect.cpp effects\noisegateeffect.cpp effects\autowahv2effect.cpp effects\delayeffect.cpp effects\tempoeffect.cpp core\chain\chain.cpp core\config\config.cpp effects\blockeffect.cpp effects\chaineffect.cpp effects\effect.cpp effects\compoundeffect.cpp core\describe\description.cpp parameters\effectparameter.cpp parameters\enumparameter.cpp parameters\integerparameter.cpp parameters\timeparameter.cpp parameters\valueparameter.cpp core\link\cobs.cpp core\link\crc16.cpp core\link\link.cpp core\link\log.cpp daisysp.lib /Fe:factorychaintests.exe && factorychaintests.exe
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +32,7 @@
 #include "core/link/protocol.h"
 #include "effects/chaineffect.h"
 #include "effects/choruseffect.h"
+#include "effects/tremoloeffect.h"
 #include "effects/autowahv2effect.h"
 #include "effects/compressoreffect.h"
 #include "effects/flangereffect.h"
@@ -86,6 +87,7 @@ Effect* CreateHostPrimitive(const char* key) {
     if (std::strcmp(key, "filter") == 0) return new FilterEffect();
     if (std::strcmp(key, "detune") == 0) return new DetuneEffect();
     if (std::strcmp(key, "chorus") == 0) return new ChorusEffect();
+    if (std::strcmp(key, "tremolo") == 0) return new TremoloEffect();
     return nullptr;
 }
 
@@ -533,8 +535,29 @@ void TestWaterfall() {
     delete chain;
 }
 
+// Tap tempo sets both tremolos: sixteenths, and a third of that
+void TestHowSoon() {
+    const Setting settings[] = {{0, 0.0f}, {0, 15.0f}, {1, 0.0f}, {1, 1.0f}, {2, 0.0f}, {2, 1.0f}, {3, 0.0f}, {3, 1.0f},
+                                {4, 0.0f}, {4, 0.5f}, {5, 0.0f}, {5, 2.0f}, {6, 40.0f}, {6, 150.0f}, {255, 2.0f}};
+    ChainEffect* chain = CheckChain("how_soon", settings, sizeof(settings) / sizeof(settings[0]));
+    if (!chain) return;
+    Effect* fast = chain->GetNode(4);
+    Effect* slow = chain->GetNode(5);
+    CHECK(fast && slow && std::strcmp(fast->GetTypeKey(), "tremolo") == 0 && std::strcmp(slow->GetTypeKey(), "tremolo") == 0);
+    if (fast && slow) {
+        const float taps[][2] = {{60.0f, 60.0f}, {95.0f, 95.0f}, {150.0f, 150.0f}, {200.0f, 150.0f}};  // Past 150, the fast one's limit
+        for (const auto& t : taps) {
+            chain->SetTempo(t[0] / 60.0f);
+            chain->Update();
+            CHECK(std::fabs(fast->FindParameterById(1)->GetValue() - t[1] / 15.0f) < 1e-3f);
+            CHECK(std::fabs(slow->FindParameterById(1)->GetValue() - t[1] / 45.0f) < 1e-3f);
+        }
+    }
+    delete chain;
+}
+
 void TestRecords() {
-    CHECK(FactoryChains().size() == 8);  // The eight standard chains of the built-in configuration
+    CHECK(FactoryChains().size() == 9);  // The nine standard chains of the built-in configuration
     for (const Record& r : FactoryChains()) {
         chain::Spec spec;
         chain::Error e = chain::Decode(r.data, r.size, spec);
@@ -597,7 +620,7 @@ std::vector<float> RunStereo(Effect* e, const std::vector<float>& in) {
 }
 
 void TestLeavingClears() {
-    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet", "waterfall"};
+    const char* keys[] = {"fly", "mysterious", "parallel_delay", "streets", "sandman", "exciter", "wet_dry_wet", "waterfall", "how_soon"};
     const std::vector<float> in = TestSignal(48000, 4);
     const std::vector<float> silence(48000, 0.0f);
     for (const char* key : keys) {
@@ -680,6 +703,7 @@ int main() {
     TestFly();
     TestExciterAndWetDryWet();
     TestWaterfall();
+    TestHowSoon();
     TestMysterious();
     TestParallelDelay();
     TestStreets();
