@@ -300,6 +300,7 @@ Asked for by the owner 2026-12-22; planned and agreed the same day. DaisyControl
 - [ ] Compressor: a Follow setting (parameter 6), Self or Guitar, 2026-12-23. Guitar sets the gain from the pedal's clean input, as the noise gate does, for DaisyChains' Ducked Ambience, which asks for v1.9.0. Self is the default and gives the same output as before, sample for sample. The protocol does not change. Host tests pass; not yet run on a pedal, and not released.
 - [ ] Ducked Ambience added 2026-12-23 (asked for by the owner), a new chain in DaisyChains, last in `configs/default.json` with a sound: 29 entries, 30 sounds, and six reverbs. An echo and a reverb that drop while the guitar plays, using the compressor's Follow. Tuned on a PC with the real effects; not yet heard or run on a pedal, and not released.
 - [ ] Larger pools, 2026-12-23 (asked for by the owner): reverbs 8 to 16, slapbacks 4 to 8 and mod delays 2 to 8, as the default configuration had used both mod delays. 9.2 MB more external RAM, 43 of 64 MB; the delays stay at 32, as there was no need to trade them. Host tests pass; the fullest configuration (measurement check step 4) has not been run on a pedal since.
+- [ ] Release v1.9.0 with the above, prepared 2026-12-23, with DaisyControl v1.19.0. The protocol is unchanged (version 23). Prepared before any of it has run on a pedal, and without the Sandman rework, which waits for the owner to try it.
 
 ## Restore the defaults
 
