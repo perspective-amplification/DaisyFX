@@ -190,6 +190,24 @@ With Slide Harmony and Synth Lead added (32 entries, a build after v1.10.1, repo
 
 Slide Harmony takes about 65 us more than its parts timed alone. A likely cause, not checked, is the reverb and delay pushing the harmoniser's line out of the cache between blocks. Neither timing has two shifting voices: voice 2 rests at the defaults, and is at unison at the maximum.
 
+On the stereo build with DaisyFX v1.11.0 and its built-in configuration of 32 entries (reported by the owner, 2026-12-23; one startup): 197 KB of heap in use and 58 KB free, 26 KB above the reserve; each effect's heap and external RAM are as on the amp build, to within 30 bytes. The single effects match the stereo table above to within about two points. At defaults, and at maximum where it differs by more than 5 us:
+
+| Effect | Time |
+| --- | --- |
+| harmoniser | 61 us (one voice), 147 us (two, both an octave up): the same as on the amp build |
+| parallel_delay | 80 us, 63 us |
+| exciter | 138 us |
+| wet_dry_wet | 281 us |
+| ducked | 180 us, 186 us |
+| synth_lead | 375 us |
+| streets | 149 us |
+| fly | 321 us |
+| mysterious | 543 us |
+| sandman | 169 us, 197 us |
+| waterfall | 248 us |
+| how_soon | 222 us |
+| slide_harmony | 304 us, 288 us |
+
 In play, on stereo with v1.0.0 (2026-12-14, measurement check step 2), the audio callback's longest run on a guitar signal was a little above the silent timing: reverb 138 us, 12-string 129 us, drive 144 us, mod delay 56 us, slapback 41 us, tone stack 17 us. The callback includes work beyond the effect (the tone stack's 17 us against its 12 us). The heaviest: Mysterious 674 us (67% of the block, against 61% silent), fly 318 us, motor wah 299 us, autowah v2 287 us, phaser 196 us (at moderate settings; its silent maximum is 318 us), sandman 168 us, streets 133 us. Play added up to about 10% to the silent timing, Mysterious the most (63 us); `Update()` took 0 to 8 us. A sound switch passed audio through dry for at most 34 us. Since the pedal checks a chain against its silent timing, a chain just under the 85% refusal could reach about 93% in play: inside the block, with little room. Heavy chains in play (measurement check step 3, the [load ladder](../../configs/examples/load-ladder.json), on stereo with a test build of v1.0.0 and the buffer clearing, 2026-12-14): measured at startup and then the callback's longest run with a guitar and K1 turned, load_55 580 us then 619 us, load_66 684 then 726, load_73 767 then 810, load_77 823 then 867. Play added a nearly constant 39 to 45 us, about 4% of the block, rather than a share of the chain, so a chain just under the 85% refusal would run at about 89% in play. A chain's own measurement also moved between boots: load_73 measured 75% and 76%, and a chain of 81% from its parts measured 83% on one boot and 85% on another (see the roadmap).
 
 With the protocol version 18 build (v1.0.0-13-g1214bd7, stereo, 2026-12-14, measurement check steps 1 to 6), nearly everything matched v1.0.0. Built-in configuration: 95 KB of heap in use and 160 KB free (97 and 158 before); each effect's heap and external RAM unchanged, so clearing a left effect's buffers costs no memory; times within a point, the heaviest about a point up (Mysterious 62% at defaults, 63% at maximum). Sound switches passed audio through dry for at most 38 us (parallel_delay), Mysterious 25 us; no knob was turned, so there are no new figures in play. The fullest configuration: 139 KB in use and 116 KB free as before, the effects 105 KB of heap (103 KB before) and 29845 KB of external RAM, each chain within a few microseconds (7 choruses 430 us, 16 delays 401 us). The load ladder measured 15 to 18 us higher than with the earlier test build: load_55 595 us, load_66 699 us, load_73 785 us (78%), load_77 840 us (84%), the same on a startup after a power cycle (load_77 841 us), and in play load_77 reached 880 us, play again adding about 40 us; load_75 and load_77 both sounded clean (the owner, reported 2026-12-15). Since the fullest configuration's chains did not move, the rise is particular to those chains, perhaps from where their code now lies; why is not known. load_77 was then replaced in the ladder by load_75, further from the 85% refusal.
