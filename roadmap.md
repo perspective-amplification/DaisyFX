@@ -290,7 +290,7 @@ Agreed by the owner 2026-12-23, for the slide part of How Soon Is Now, reported 
    - With 20 effect types, `COSTS` no longer fits one page; the page layout is unchanged, and the app reads every page.
 2. [ ] **On a pedal** (the owner), with v1.10.0, released first because the stereo pedal is updated from the tablet: slide, single notes and chords by ear, on both builds, and the processor cost, not yet measured.
 3. [ ] **The slide chain**, in DaisyChains: harmoniser, long echo, reverb. The interval of voice 2 is chosen by ear.
-4. [ ] **Release** v1.10.0 with the effect alone (prepared 2026-12-23, before it has run on a pedal). Any changes from step 2, and the chain, follow in a later release, with a DaisyControl release that has the chain in its library.
+4. [ ] **Release**: v1.10.0, with the effect alone, was released 2026-12-23, before it had run on a pedal; the published files checked against the index and the rehearsal build. Any changes from step 2, and the chain, follow in a later release, with a DaisyControl release that has the chain in its library.
 
 Following a key is left for later, if fixed intervals prove too limited.
 
